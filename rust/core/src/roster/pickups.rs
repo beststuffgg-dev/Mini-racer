@@ -253,7 +253,6 @@ const HAYWAIN: Blueprint = Blueprint {
             Inlay::Knobs((0.04, 0.17), 4, 0.05),
             Inlay::Plate((0.42, 0.125), (0.32, 0.08), [0.24, 0.42, 0.34]),
         ],
-        ..Inside::PLAIN
     },
     details: &[
         // The wide mouth with two bars and a post, between the lamps.

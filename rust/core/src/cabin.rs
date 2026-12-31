@@ -145,11 +145,14 @@ fn fill_curves(shape: &BodyShape, paint: &mut Mesh, window: &Window) {
     let side = window.corners[0].x.signum();
     let own = |p: Vec3| Vec3::new(p.x.abs() * side, p.y, p.z);
     let [low, next_low, next_high, high] = window.corners;
-    let edges: [(Vec3, Vec3, &dyn Fn(f32) -> Vec3); 2] = [
-        (high, next_high, &|z| own(roof_at(shape, z, 1.0))),
-        (low, next_low, &|z| own(foot_at(shape, z))),
-    ];
-    for (from, to, curve) in edges {
+    for (from, to, roof) in [(high, next_high, true), (low, next_low, false)] {
+        let curve = |z: f32| {
+            own(if roof {
+                roof_at(shape, z, 1.0)
+            } else {
+                foot_at(shape, z)
+            })
+        };
         let at = |k: usize| from.lerp(to, k as f32 / STEPS as f32);
         for k in 0..STEPS {
             let (a, b) = (at(k), at(k + 1));

@@ -680,7 +680,6 @@ const FROSTBITE: Blueprint = Blueprint {
             Inlay::Knobs((0.14, 0.115), 3, 0.05),
             Inlay::Grip((0.42, 0.115), 0.26),
         ],
-        ..Inside::PLAIN
     },
     ..Blueprint::PLAIN
 };
