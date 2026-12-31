@@ -25,7 +25,7 @@ Design pillars, used to settle later arguments:
 | Tracks | Fixed seeds for the main section, random seeds elsewhere |
 | Progression | Career with in-game credits, no real-money purchases |
 | Art | Retro PS1 cars and textures; realistic sky, water and surfaces |
-| Touch steering | Left and right buttons, auto-accelerate on |
+| Touch controls | Two pucks on bars: left/right steers, up accelerates and down brakes, each with a dead area in the middle |
 | Cars | Original designs and names, generated from code, built with help from agents, with basic damage |
 | First build | Vertical slice |
 
@@ -81,7 +81,7 @@ Basic destruction, in three layers:
 
 1. **Dents:** vertices move inward around the impact point.
 2. **Parts:** bumpers, bonnet, doors and spoiler can loosen and fall off; glass cracks; lights break.
-3. **Effect on driving:** heavy damage cuts power or pulls the steering. A setting turns this off, leaving visual damage only.
+3. **Effect on driving:** harm grows with the energy of the crash, so knocks do almost nothing. A hurt engine loses power, then smokes and cuts out, and stops for good at 100%, which ends the stage. Each damaged wheel loses grip and drags, and a bent front wheel pulls the steering. A setting turns this off, leaving visual damage only.
 
 Cones, fences, signs and hay bales break or scatter when hit.
 
@@ -220,7 +220,7 @@ Planar reflection draws much of the scene twice, so it is tiered with the other 
 
 | Setting | Reflections | Refraction | Shadows | Target |
 | --- | --- | --- | --- | --- |
-| Low | Sky only | Off | Blob under cars | 30 fps on older phones `[P]` |
+| Low | Sky only | Off | Shortest range | 30 fps on older phones `[P]` |
 | Medium | Half-rate, low resolution, cars and large scenery | On | Short range | 60 fps on mid-range phones `[P]` |
 | High | Full-rate, higher resolution | On | Long range | 60 fps on Windows `[P]` |
 
@@ -228,9 +228,9 @@ Planar reflection draws much of the scene twice, so it is tiered with the other 
 
 | Action | Touch | Gamepad | Keyboard |
 | --- | --- | --- | --- |
-| Steer | Left and right buttons | Left stick | A/D or arrows |
-| Accelerate | Automatic (can be manual) | Right trigger | W or up |
-| Brake and reverse | Brake button | Left trigger | S or down |
+| Steer | Left puck, slides sideways on its bar | Left stick | A/D or arrows |
+| Accelerate | Right puck, up | Right trigger | W or up |
+| Brake and reverse | Right puck, down | Left trigger | S or down |
 | Drift and handbrake | Drift button | A / Cross | Space |
 | Reset car | Button | Y / Triangle | R |
 | Camera | Button | Right bumper | C |
@@ -304,6 +304,6 @@ Done when: the medium tier holds its frame-rate target on your phone.
 ## 13. Open questions
 
 - Is the art compromise in section 2 what you meant?
-- What phone will you test on, and which controller?
+- Which controller will you test with? (The test phone has a Tensor G6.)
 - Working title: keep "Mini Racer"?
 - Sound: original synthesised engine sounds, or CC0 recordings?

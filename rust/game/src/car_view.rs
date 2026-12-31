@@ -3,19 +3,23 @@
 use godot::classes::base_material_3d::{
     BillboardMode, Feature, Flags, ShadingMode, TextureParam, Transparency,
 };
+use godot::classes::geometry_instance_3d::ShadowCastingSetting;
+use godot::classes::light_3d::Param as LightParam;
 use godot::classes::{
     ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, Material as GodotMaterial,
-    MeshInstance3D, ParticleProcessMaterial, QuadMesh, StandardMaterial3D,
+    MeshInstance3D, ParticleProcessMaterial, QuadMesh, SpotLight3D, StandardMaterial3D,
 };
 use godot::prelude::*;
 use racer_core::car_model::{self, BodyShape, Material, Part};
-use racer_core::glam::Vec3;
-use racer_core::mesh::Mesh;
-use racer_core::track::Track;
+use racer_core::glam::{Vec2, Vec3};
+use racer_core::mesh::{Mesh, WHITE};
+use racer_core::track::{Season, Track};
 use racer_core::vehicle::{Car, Impact};
 use racer_core::{lerp, smoothstep, sound, texture};
 
 use crate::convert::{self, add_surface, quaternion, vector};
+use crate::effects::UNREFLECTED;
+use crate::settings::Quality;
 
 const LOOSE_LIFETIME: f32 = 12.0;
 
@@ -67,6 +71,9 @@ pub struct CarView {
     /// Outer node steers and moves with the suspension, inner one spins.
     wheels: Vec<(Gd<Node3D>, Gd<Node3D>)>,
     dust: Vec<Gd<GpuParticles3D>>,
+    /// Left and right, each with its light and perhaps a visible beam.
+    headlights: Vec<Gd<Node3D>>,
+    smoke: Gd<GpuParticles3D>,
     loose: Vec<Loose>,
     glass: Gd<StandardMaterial3D>,
     broken_lamp: Gd<StandardMaterial3D>,
@@ -75,7 +82,8 @@ pub struct CarView {
 }
 
 impl CarView {
-    pub fn build(shape: &BodyShape) -> CarView {
+    pub fn build(shape: &BodyShape, season: Season, quality: Quality) -> CarView {
+        let evening = season == Season::Winter;
         let mut paint = convert::material(Some(&car_model::livery(shape)), 0.32, 0.0);
         paint.set_feature(Feature::CLEARCOAT, true);
         paint.set_clearcoat(0.7);
@@ -88,7 +96,7 @@ impl CarView {
         head_lamp.set_feature(Feature::EMISSION, true);
         head_lamp.set_emission(Color::from_rgb(1.0, 0.95, 0.8));
         head_lamp.set_albedo(Color::from_rgb(0.7, 0.72, 0.7));
-        head_lamp.set_emission_energy_multiplier(0.2);
+        head_lamp.set_emission_energy_multiplier(if evening { 5.0 } else { 0.2 });
         let mut tail_lamp = convert::material(None, 0.2, 0.0);
         tail_lamp.set_albedo(Color::from_rgb(0.5, 0.03, 0.02));
         tail_lamp.set_feature(Feature::EMISSION, true);
@@ -163,11 +171,19 @@ impl CarView {
 
         let dust = (0..2)
             .map(|_| {
-                let node = dust_cloud();
+                let node = dust_cloud(season);
                 root.add_child(&node);
                 node
             })
             .collect();
+
+        let headlights = if evening {
+            add_headlights(&mut root, quality)
+        } else {
+            Vec::new()
+        };
+        let smoke = engine_smoke();
+        root.add_child(&smoke);
 
         let mut player = |samples: &[i16], repeat: bool| {
             let mut player = AudioStreamPlayer::new_alloc();
@@ -190,6 +206,8 @@ impl CarView {
             parts,
             wheels,
             dust,
+            headlights,
+            smoke,
             loose: Vec::new(),
             glass,
             broken_lamp,
@@ -224,6 +242,14 @@ impl CarView {
                 .set_texture(TextureParam::ALBEDO, &convert::texture(&texture::cracks()));
             self.glass.set_roughness(0.4);
             self.glass.set_metallic(0.0);
+        }
+
+        for (i, lamp) in self.headlights.iter_mut().enumerate() {
+            let side = if i == 0 { -0.6 } else { 0.6 };
+            let away = Vec3::new(side, 0.7, -1.9) - point;
+            if severity * smoothstep(1.4, 0.3, away.length()) > 0.2 {
+                lamp.set_visible(false);
+            }
         }
 
         let mut i = 0;
@@ -352,6 +378,10 @@ impl CarView {
         }
         self.tail_lamp
             .set_emission_energy_multiplier(if braking { 3.0 } else { 0.35 });
+        let hurt = car.damage.engine;
+        self.smoke.set_emitting(hurt > 0.35);
+        self.smoke
+            .set_amount_ratio(smoothstep(0.3, 1.0, hurt).max(0.1));
 
         self.play(car, throttle, speed);
         self.move_loose_parts(track, delta);
@@ -372,7 +402,11 @@ impl CarView {
             .set_pitch_scale((car.rpm / sound::ENGINE_RPM).clamp(0.3, 3.0));
         self.sounds
             .engine
-            .set_volume_db(volume(0.28 + 0.3 * throttle));
+            .set_volume_db(volume(if car.engine_firing() {
+                0.28 + 0.3 * throttle
+            } else {
+                0.02
+            }));
         let rattle = smoothstep(1.0, 28.0, speed) * (0.4 + 0.6 * smoothstep(0.6, 2.5, slip));
         self.sounds
             .gravel
@@ -398,7 +432,120 @@ impl CarView {
     }
 }
 
-fn dust_cloud() -> Gd<GpuParticles3D> {
+/// Two lamps lighting the road, with visible beams in the cold air.
+fn add_headlights(root: &mut Gd<Node3D>, quality: Quality) -> Vec<Gd<Node3D>> {
+    let fog = quality == Quality::High && Quality::desktop_renderer();
+    [-0.6, 0.6]
+        .into_iter()
+        .map(|side| {
+            let mut holder = Node3D::new_alloc();
+            holder.set_position(Vector3::new(side, 0.72, -1.95));
+            holder.set_rotation_degrees(Vector3::new(-3.5, -side * 5.0, 0.0));
+            let mut lamp = SpotLight3D::new_alloc();
+            lamp.set_color(Color::from_rgb(1.0, 0.9, 0.7));
+            lamp.set_param(LightParam::ENERGY, 9.0);
+            lamp.set_param(LightParam::RANGE, 60.0);
+            lamp.set_param(LightParam::ATTENUATION, 0.9);
+            lamp.set_param(LightParam::SPOT_ANGLE, 27.0);
+            lamp.set_param(LightParam::SPOT_ATTENUATION, 1.3);
+            lamp.set_param(LightParam::VOLUMETRIC_FOG_ENERGY, 2.2);
+            lamp.set_shadow(quality == Quality::High);
+            holder.add_child(&lamp);
+            if !fog && quality != Quality::Low {
+                holder.add_child(&beam());
+            }
+            root.add_child(&holder);
+            holder
+        })
+        .collect()
+}
+
+/// A see-through cone standing in for light scattered by the air.
+fn beam() -> Gd<MeshInstance3D> {
+    const SIDES: u32 = 20;
+    const LENGTH: f32 = 13.0;
+    let mut cone = Mesh::default();
+    for (t, radius) in [(0.0, 0.09), (0.35, 1.0), (1.0, 2.7)] {
+        for k in 0..=SIDES {
+            let angle = k as f32 / SIDES as f32 * std::f32::consts::TAU;
+            let out = Vec3::new(angle.cos(), angle.sin() * 0.6, 0.0);
+            cone.vertex(
+                out * radius - Vec3::Z * LENGTH * t,
+                out.normalize(),
+                Vec2::new(0.0, t),
+                WHITE,
+            );
+        }
+    }
+    let row = SIDES + 1;
+    for ring in 0..2 {
+        for k in 0..SIDES {
+            let a = ring * row + k;
+            cone.indices
+                .extend([a, a + 1, a + row + 1, a, a + row + 1, a + row]);
+        }
+    }
+    let material = convert::shader_material("res://shaders/beam.gdshader");
+    let mut shape = ArrayMesh::new_gd();
+    add_surface(&mut shape, &cone, &material.upcast());
+    let mut node = MeshInstance3D::new_alloc();
+    node.set_mesh(&shape);
+    node.set_layer_mask(UNREFLECTED);
+    node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+    node
+}
+
+/// Dark smoke from under the bonnet of a hurt engine.
+fn engine_smoke() -> Gd<GpuParticles3D> {
+    let mut smoke = puffs(Puffs {
+        colour: Color::from_rgb(0.2, 0.2, 0.21),
+        amount: 40,
+        lifetime: 1.8,
+        direction: Vector3::new(0.0, 1.0, 0.3),
+        gravity: Vector3::new(0.3, 1.2, 0.0),
+        speed: (0.6, 1.6),
+        size: 0.5,
+    });
+    smoke.set_position(Vector3::new(0.0, 0.9, -1.4));
+    smoke
+}
+
+struct Puffs {
+    colour: Color,
+    amount: i32,
+    lifetime: f64,
+    direction: Vector3,
+    gravity: Vector3,
+    speed: (f32, f32),
+    size: f32,
+}
+
+/// Dust, or snow thrown up by the tyres.
+fn dust_cloud(season: Season) -> Gd<GpuParticles3D> {
+    puffs(match season {
+        Season::Summer => Puffs {
+            colour: Color::from_rgb(0.66, 0.57, 0.45),
+            amount: 48,
+            lifetime: 1.5,
+            direction: Vector3::new(0.0, 0.7, 1.0),
+            gravity: Vector3::new(0.4, 0.25, 0.0),
+            speed: (1.0, 3.2),
+            size: 1.0,
+        },
+        // Heavier: thrown higher, then falls back.
+        Season::Winter => Puffs {
+            colour: Color::from_rgb(0.88, 0.92, 1.0),
+            amount: 72,
+            lifetime: 1.1,
+            direction: Vector3::new(0.0, 0.9, 1.0),
+            gravity: Vector3::new(0.3, -2.6, 0.0),
+            speed: (1.6, 5.0),
+            size: 0.7,
+        },
+    })
+}
+
+fn puffs(kind: Puffs) -> Gd<GpuParticles3D> {
     let mut look = StandardMaterial3D::new_gd();
     look.set_transparency(Transparency::ALPHA);
     look.set_shading_mode(ShadingMode::PER_VERTEX);
@@ -421,27 +568,27 @@ fn dust_cloud() -> Gd<GpuParticles3D> {
     };
     use godot::classes::particle_process_material::Parameter;
     let mut motion = ParticleProcessMaterial::new_gd();
-    motion.set_direction(Vector3::new(0.0, 0.7, 1.0));
+    motion.set_direction(kind.direction);
     motion.set_spread(28.0);
-    motion.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, 1.0);
-    motion.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, 3.2);
-    motion.set_gravity(Vector3::new(0.4, 0.25, 0.0));
+    motion.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, kind.speed.0);
+    motion.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, kind.speed.1);
+    motion.set_gravity(kind.gravity);
     motion.set_param_min(Parameter::DAMPING, 1.0);
     motion.set_param_max(Parameter::DAMPING, 2.0);
     motion.set_param_min(Parameter::ANGLE, 0.0);
     motion.set_param_max(Parameter::ANGLE, 360.0);
-    motion.set_param_min(Parameter::SCALE, 0.55);
-    motion.set_param_max(Parameter::SCALE, 1.0);
+    motion.set_param_min(Parameter::SCALE, 0.55 * kind.size);
+    motion.set_param_max(Parameter::SCALE, kind.size);
     motion.set_param_texture(
         Parameter::SCALE,
         &curve(&[(0.0, 0.5), (0.3, 1.7), (1.0, 3.6)]),
     );
     motion.set_alpha_curve(&curve(&[(0.0, 0.0), (0.06, 0.62), (0.4, 0.3), (1.0, 0.0)]));
-    motion.set_color(Color::from_rgb(0.66, 0.57, 0.45));
+    motion.set_color(kind.colour);
 
     let mut cloud = GpuParticles3D::new_alloc();
-    cloud.set_amount(48);
-    cloud.set_lifetime(1.5);
+    cloud.set_amount(kind.amount);
+    cloud.set_lifetime(kind.lifetime);
     cloud.set_process_material(&motion);
     cloud.set_draw_pass_mesh(0, &quad);
     cloud.set_use_local_coordinates(false);

@@ -1,5 +1,5 @@
 use racer_core::scenery::Scenery;
-use racer_core::track::{GENERATOR_VERSION, ROAD_REACH, Track};
+use racer_core::track::{GENERATOR_VERSION, ROAD_REACH, Season, Track};
 
 /// Reduces a track to one number, so any change to it is noticed.
 fn fingerprint(track: &Track) -> u64 {
@@ -18,7 +18,7 @@ fn many_seeds_give_usable_stages() {
         .map(|part| {
             std::thread::spawn(move || {
                 for seed in (part..1200).step_by(4) {
-                    let track = Track::generate(seed);
+                    let track = Track::generate(seed, Season::Summer);
                     assert!((2700.0..3500.0).contains(&track.length()), "seed {seed}");
                     for pair in track.points.windows(2) {
                         let slope = (pair[1].pos.y - pair[0].pos.y).abs() / 2.0;
@@ -34,8 +34,8 @@ fn many_seeds_give_usable_stages() {
 
 #[test]
 fn ground_has_no_cliffs() {
-    for seed in 1..6 {
-        let track = Track::generate(seed);
+    for (seed, season) in (1..6).flat_map(|s| [(s, Season::Summer), (s, Season::Winter)]) {
+        let track = Track::generate(seed, season);
         for i in (0..track.points.len()).step_by(3) {
             let p = track.points[i];
             let mut last = None;
@@ -61,7 +61,7 @@ fn ground_has_no_cliffs() {
 #[test]
 fn road_is_clear_of_trees() {
     for seed in 1..5 {
-        let track = Track::generate(seed);
+        let track = Track::generate(seed, Season::Summer);
         let scenery = Scenery::generate(&track);
         assert!(scenery.trees.len() > 1000, "{} trees", scenery.trees.len());
         println!(
@@ -81,7 +81,9 @@ fn road_is_clear_of_trees() {
 /// raise `GENERATOR_VERSION` and update the numbers.
 #[test]
 fn known_seeds_have_not_changed() {
-    let prints: Vec<u64> = [1, 2, 3].map(|s| fingerprint(&Track::generate(s))).into();
+    let prints: Vec<u64> = [1, 2, 3]
+        .map(|s| fingerprint(&Track::generate(s, Season::Summer)))
+        .into();
     assert_eq!(GENERATOR_VERSION, 1);
     assert_eq!(
         prints,
@@ -91,4 +93,43 @@ fn known_seeds_have_not_changed() {
             0x6335_23f8_bf94_a53f
         ]
     );
+}
+
+#[test]
+fn lakes_are_beside_the_road_and_level() {
+    for seed in 1..60 {
+        let track = Track::generate(seed, Season::Winter);
+        let lake = track
+            .lake
+            .unwrap_or_else(|| panic!("seed {seed} has no lake"));
+        let nearest = track
+            .points
+            .iter()
+            .map(|p| lake.outside(p.pos.x, p.pos.z))
+            .fold(f32::MAX, f32::min);
+        assert!(
+            (10.0..45.0).contains(&nearest),
+            "seed {seed}: {nearest} m away"
+        );
+        for k in 0..200 {
+            let angle = k as f32 * 0.7;
+            let out = lake.shore(angle) * (k as f32 / 200.0) * 0.9;
+            let at = lake.centre + racer_core::glam::Vec2::from_angle(angle) * out;
+            assert!(
+                (track.height(at.x, at.y) - lake.level).abs() < 0.01,
+                "seed {seed}"
+            );
+        }
+        // The banks must be climbable, not walls.
+        for k in 0..64 {
+            let angle = k as f32 * 0.1;
+            let shore = lake.shore(angle);
+            for step in 0..15 {
+                let at = |r: f32| lake.centre + racer_core::glam::Vec2::from_angle(angle) * r;
+                let (a, b) = (at(shore + step as f32), at(shore + step as f32 + 1.0));
+                let climb = track.height(b.x, b.y) - track.height(a.x, a.y);
+                assert!(climb.abs() < 1.6, "seed {seed}: bank climbs {climb} in 1 m");
+            }
+        }
+    }
 }

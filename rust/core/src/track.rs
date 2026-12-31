@@ -22,6 +22,8 @@ const START_S: f32 = 30.0;
 const RUN_OFF: f32 = 90.0;
 const GRID_CELL: f32 = ROAD_REACH;
 const MAX_ATTEMPTS: u32 = 200;
+/// Width of the bank between a lake and the land around it.
+const SHORE: f32 = 13.0;
 
 /// Corner radius for pace note severities 1 (hairpin) to 6 (almost straight).
 const RADII: [f32; 6] = [13.0, 21.0, 33.0, 52.0, 82.0, 130.0];
@@ -38,6 +40,13 @@ const SEVERITY_WEIGHTS: [f32; 6] = [0.07, 0.13, 0.2, 0.25, 0.2, 0.15];
 /// The road may not turn further than this from its starting direction, which
 /// keeps a stage from looping back over itself.
 const MAX_HEADING: f32 = 110.0 * PI / 180.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Season {
+    #[default]
+    Summer,
+    Winter,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct TrackPoint {
@@ -128,6 +137,48 @@ pub const GRASS: Surface = Surface {
     dust: 0.25,
 };
 
+pub const SNOW: Surface = Surface {
+    grip: 0.8,
+    peak_slip: 0.24,
+    slide: 0.94,
+    rolling: 0.03,
+    bumps: 0.008,
+    dust: 1.0,
+};
+/// Snow polished to ice by traffic. Studded tyres still find some hold.
+pub const ICY_ROAD: Surface = Surface {
+    grip: 0.6,
+    peak_slip: 0.17,
+    slide: 0.9,
+    rolling: 0.012,
+    bumps: 0.002,
+    dust: 0.3,
+};
+pub const DEEP_SNOW: Surface = Surface {
+    grip: 0.62,
+    peak_slip: 0.3,
+    slide: 0.95,
+    rolling: 0.12,
+    bumps: 0.025,
+    dust: 1.0,
+};
+pub const LAKE_ICE: Surface = Surface {
+    grip: 0.42,
+    peak_slip: 0.16,
+    slide: 0.9,
+    rolling: 0.01,
+    bumps: 0.001,
+    dust: 0.12,
+};
+pub const LAKE_BED: Surface = Surface {
+    grip: 0.5,
+    peak_slip: 0.3,
+    slide: 0.95,
+    rolling: 0.5,
+    bumps: 0.03,
+    dust: 0.0,
+};
+
 impl Surface {
     fn mix(self, other: Surface, t: f32) -> Surface {
         Surface {
@@ -150,18 +201,63 @@ pub struct Ground {
     pub half_width: f32,
     pub tarmac: f32,
     pub dirt: f32,
+    /// 0 on land, rising to 1 a few metres out on the lake.
+    pub lake: f32,
+    pub season: Season,
+}
+
+/// The road's own surface. In winter the sealed sections are the icy ones.
+fn road_surface(season: Season, tarmac: f32, dirt: f32) -> Surface {
+    match season {
+        Season::Summer => GRAVEL.mix(DIRT, dirt).mix(TARMAC, tarmac),
+        Season::Winter => SNOW.mix(ICY_ROAD, tarmac),
+    }
 }
 
 impl Ground {
     pub fn surface(&self) -> Surface {
-        let road = GRAVEL.mix(DIRT, self.dirt).mix(TARMAC, self.tarmac);
+        let road = road_surface(self.season, self.tarmac, self.dirt);
+        let (verge, lake) = match self.season {
+            Season::Summer => (GRASS, LAKE_BED),
+            Season::Winter => (DEEP_SNOW, LAKE_ICE),
+        };
         let edge = self.half_width;
-        road.mix(GRASS, smoothstep(edge - 0.2, edge + 0.6, self.distance))
+        road.mix(verge, smoothstep(edge - 0.2, edge + 0.6, self.distance))
+            .mix(lake, smoothstep(0.0, 0.3, self.lake))
+    }
+}
+
+/// A lake beside the road.
+#[derive(Clone, Copy, Debug)]
+pub struct Lake {
+    pub centre: Vec2,
+    pub radius: f32,
+    /// Height of the water or ice.
+    pub level: f32,
+    /// Varies the outline.
+    phase: f32,
+}
+
+impl Lake {
+    /// Distance from the centre to the shore in a direction.
+    pub fn shore(&self, angle: f32) -> f32 {
+        let wave = 0.09 * libm::sinf(2.0 * angle + self.phase)
+            + 0.05 * libm::sinf(3.0 * angle + self.phase * 2.3)
+            + 0.025 * libm::sinf(7.0 * angle + self.phase * 0.7);
+        self.radius * (1.0 + wave)
+    }
+
+    /// Distance outside the shore; negative on the lake.
+    pub fn outside(&self, x: f32, z: f32) -> f32 {
+        let from = Vec2::new(x, z) - self.centre;
+        from.length() - self.shore(libm::atan2f(from.y, from.x))
     }
 }
 
 pub struct Track {
     pub seed: u32,
+    pub season: Season,
+    pub lake: Option<Lake>,
     pub points: Vec<TrackPoint>,
     pub notes: Vec<PaceNote>,
     pub start: f32,
@@ -178,8 +274,9 @@ struct Layout {
 }
 
 impl Track {
-    /// Generates a stage. The same seed always gives the same stage.
-    pub fn generate(seed: u32) -> Track {
+    /// Generates a stage. The same seed always gives the same road, whatever
+    /// the season.
+    pub fn generate(seed: u32, season: Season) -> Track {
         let mut rng = Rng::stream(seed, GENERATOR_VERSION);
         let hills = Noise::new(rng.next_u64() as u32);
 
@@ -189,7 +286,7 @@ impl Track {
             if comes_too_close(&path) {
                 continue;
             }
-            return Track::build(seed, hills, layout, path, &mut rng);
+            return Track::build(seed, season, hills, layout, path, &mut rng);
         }
         // Tests cover thousands of seeds without getting near the limit.
         unreachable!("no valid stage found for seed {seed}");
@@ -197,6 +294,7 @@ impl Track {
 
     fn build(
         seed: u32,
+        season: Season,
         hills: Noise,
         layout: Layout,
         path: Vec<(Vec2, f32)>,
@@ -244,15 +342,68 @@ impl Track {
                 .push(i as u32);
         }
 
-        Track {
+        let mut track = Track {
             seed,
+            season,
+            lake: None,
             notes: layout.notes,
             start: START_S,
             finish: (count - 1) as f32 * STEP - RUN_OFF,
             points,
             hills,
             grid,
+        };
+        track.lake = track.find_lake();
+        track
+    }
+
+    /// Looks for the flattest place beside the road that a lake fits in.
+    fn find_lake(&self) -> Option<Lake> {
+        const TRIES: u32 = 160;
+        let mut rng = Rng::stream(self.seed, 0x1A4E);
+        let mut best: Option<(f32, Lake)> = None;
+        for _ in 0..TRIES {
+            let s = self.start + self.length() * rng.range(0.08, 0.9);
+            let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
+            let radius = rng.range(42.0, 66.0);
+            let phase = rng.range(0.0, 2.0 * PI);
+            let point = self.at(s);
+            // The widest part of the outline plus the bank, clear of the road.
+            let reach = radius * 1.12 + SHORE + 3.0;
+            let centre = flat(point.pos + point.right() * side * (reach + 5.0));
+            if self
+                .points
+                .iter()
+                .any(|p| flat(p.pos).distance(centre) < reach + 3.0)
+            {
+                continue;
+            }
+            let ring: Vec<f32> = (0..16)
+                .map(|k| {
+                    let a = k as f32 / 8.0 * PI;
+                    let at = centre + Vec2::new(libm::cosf(a), libm::sinf(a)) * reach;
+                    self.height(at.x, at.y)
+                })
+                .collect();
+            let low = ring.iter().copied().fold(f32::MAX, f32::min);
+            let high = ring.iter().copied().fold(f32::MIN, f32::max);
+            let level = low.min(point.pos.y - 0.8) - 0.5;
+            let score = (high - low) + 1.5 * (point.pos.y - level) - radius * 0.04;
+            if best.as_ref().is_none_or(|(s, _)| score < *s) {
+                let lake = Lake {
+                    centre,
+                    radius,
+                    level,
+                    phase,
+                };
+                best = Some((score, lake));
+            }
         }
+        best.map(|(_, lake)| lake)
+    }
+
+    pub fn road_grip(&self, point: &TrackPoint) -> f32 {
+        road_surface(self.season, point.tarmac, point.dirt).grip
     }
 
     pub fn length(&self) -> f32 {
@@ -314,6 +465,25 @@ impl Track {
 
     /// Ground height and surface at a spot.
     pub fn ground(&self, x: f32, z: f32) -> Ground {
+        let mut ground = self.land(x, z);
+        if let Some(lake) = &self.lake {
+            let reach = lake.radius * 1.17 + SHORE;
+            if lake.centre.distance_squared(Vec2::new(x, z)) < reach * reach {
+                let outside = lake.outside(x, z);
+                let bank = smoothstep(0.0, SHORE, outside);
+                let bed = lake.level + 0.12 - 1.9 * smoothstep(1.5, -14.0, outside);
+                ground.height = lerp(bed, ground.height, bank);
+                ground.lake = smoothstep(0.0, -5.0, outside);
+                if self.season == Season::Winter && outside < 0.0 {
+                    ground.height = ground.height.max(lake.level);
+                }
+            }
+        }
+        ground
+    }
+
+    /// The ground as it is without the lake.
+    fn land(&self, x: f32, z: f32) -> Ground {
         let hill = hill_height(&self.hills, x, z);
         let wild = Ground {
             height: hill + self.undergrowth(x, z),
@@ -321,6 +491,8 @@ impl Track {
             half_width: 4.0,
             tarmac: 0.0,
             dirt: 0.0,
+            lake: 0.0,
+            season: self.season,
         };
 
         // Height averaged over every nearby piece of road. This stays smooth
@@ -354,13 +526,20 @@ impl Track {
         );
         let ditch = smoothstep(edge + 0.3, edge + 2.8, distance)
             * smoothstep(edge + 6.0, edge + 2.8, distance);
+        // A ditch, or in winter the bank left by the snow plough.
+        let edge_height = match self.season {
+            Season::Summer => -0.22,
+            Season::Winter => 0.42,
+        };
         let away = smoothstep(edge + 1.5, 20.0, distance);
         Ground {
-            height: lerp(road, hill, away) - 0.22 * ditch + self.undergrowth(x, z) * away,
+            height: lerp(road, hill, away) + edge_height * ditch + self.undergrowth(x, z) * away,
             distance,
             half_width: edge,
             tarmac: point.tarmac,
             dirt: point.dirt,
+            lake: 0.0,
+            season: self.season,
         }
     }
 

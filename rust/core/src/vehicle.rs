@@ -19,7 +19,7 @@ const GRAVITY: f32 = 9.81;
 /// car stays calm.
 const SLIP_SPEED_FLOOR: f32 = 3.0;
 /// Hits slower than this do no damage.
-const DAMAGE_SPEED: f32 = 2.5;
+const DAMAGE_SPEED: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Controls {
@@ -70,7 +70,7 @@ impl CarSpec {
     pub fn rally_hatch() -> Self {
         Self {
             mass: 1240.0,
-            inertia: Vec3::new(1750.0, 1650.0, 560.0),
+            inertia: Vec3::new(1750.0, 1450.0, 560.0),
             com_height: 0.5,
             half_track: 0.79,
             front_axle: 1.24,
@@ -90,7 +90,7 @@ impl CarSpec {
             brake_front: 0.6,
             drag: 0.62,
             downforce: 0.9,
-            grip: 1.0,
+            grip: 1.5,
             half_size: Vec3::new(0.88, 0.62, 2.0),
         }
     }
@@ -155,16 +155,42 @@ pub struct Impact {
 impl Impact {
     /// 0 for a harmless touch, 1 for a wreck.
     pub fn severity(&self) -> f32 {
-        ((self.speed - DAMAGE_SPEED) / 20.0).clamp(0.0, 1.0)
+        ((self.speed - DAMAGE_SPEED) / 26.0).clamp(0.0, 1.0)
     }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Damage {
-    /// Lost engine power, 0 to 1.
+    /// 0 is fine, 1 is dead.
     pub engine: f32,
-    /// Constant steering pull; positive pulls right.
-    pub steering: f32,
+    /// Bent suspension and torn tyres, 0 to 1, in the usual wheel order.
+    pub wheels: [f32; 4],
+}
+
+impl Damage {
+    /// Records a hit at a point relative to the centre of mass. Harm grows
+    /// with the energy of the crash, so a knock at walking pace does nothing.
+    pub fn add(&mut self, point: Vec3, speed: f32, half_size: Vec3) {
+        let harm = 0.4 * ((speed - 4.0).max(0.0) / 30.0).powi(2);
+        let along = point.z / half_size.z;
+        self.engine = (self.engine + harm * smoothstep(0.2, 1.0, -along)).min(1.0);
+        for (i, wheel) in self.wheels.iter_mut().enumerate() {
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let end = if i < 2 { -0.7 } else { 0.7 };
+            let near = smoothstep(-0.3, 0.8, point.x / half_size.x * side)
+                * smoothstep(0.9, 0.2, (along - end).abs());
+            *wheel = (*wheel + harm * 1.2 * near).min(1.0);
+        }
+    }
+
+    pub fn engine_dead(&self) -> bool {
+        self.engine >= 1.0
+    }
+
+    /// Constant steering pull towards the worse front wheel.
+    fn pull(&self) -> f32 {
+        0.05 * (self.wheels[1] - self.wheels[0])
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -183,6 +209,8 @@ pub struct Car {
     pub steer_angle: f32,
     pub damage: Damage,
     shift_timer: f32,
+    /// Runs from 0 to 1 over and over; a hurt engine misses its start.
+    misfire: f32,
     broken_signs: Vec<usize>,
 }
 
@@ -210,6 +238,7 @@ impl Car {
             rpm: 1000.0,
             steer_angle: 0.0,
             damage: Damage::default(),
+            misfire: 0.0,
             shift_timer: 0.0,
             broken_signs: Vec::new(),
         };
@@ -233,6 +262,12 @@ impl Car {
         for wheel in &mut self.wheels {
             wheel.spin = 0.0;
         }
+    }
+
+    /// Whether the engine is pulling, rather than broken or cutting out.
+    pub fn engine_firing(&self) -> bool {
+        let hurt = self.damage.engine;
+        !self.damage.engine_dead() && self.misfire >= 0.6 * smoothstep(0.55, 1.0, hurt)
     }
 
     pub fn forward(&self) -> Vec3 {
@@ -320,15 +355,15 @@ impl Car {
         let fast = speed.abs().max(1.0);
         let wheelbase = self.spec.front_axle + self.spec.rear_axle;
         // Enough lock for the tightest turn possible at this speed, plus slip.
-        let limit = (wheelbase * 1.1 * GRAVITY / (fast * fast) + 0.15).min(0.58);
+        let limit = (wheelbase * 1.1 * self.spec.grip * GRAVITY / (fast * fast) + 0.15).min(0.58);
         let mut target = input.clamp(-1.0, 1.0) * limit;
         if speed > 6.0 {
             let sideways = self.vel.dot(self.rot * Vec3::X);
             let slide = sideways.atan2(speed);
             target += (slide * 0.6).clamp(-0.5, 0.5);
         }
-        target += self.damage.steering;
-        let rate = if input == 0.0 { 4.5 } else { 3.2 };
+        target += self.damage.pull();
+        let rate = 6.0;
         let change = (target - self.steer_angle).clamp(-rate * DT, rate * DT);
         self.steer_angle = (self.steer_angle + change).clamp(-0.65, 0.65);
     }
@@ -396,7 +431,14 @@ impl Car {
         if self.shift_timer > 0.0 || clutch_open || spin * ratio * TO_RPM > spec.redline {
             return 0.0;
         }
-        let power = 1.0 - 0.4 * self.damage.engine;
+        // A hurt engine loses power slowly at first, then starts to cut out.
+        let hurt = self.damage.engine;
+        self.misfire = (self.misfire + DT * lerp(5.0, 9.0, hurt)) % 1.0;
+        let power = if self.engine_firing() {
+            1.0 - 0.5 * hurt * hurt
+        } else {
+            0.0
+        };
         let direction = self.gear.signum() as f32;
         let engine_brake = if throttle < 0.05 && spin > 5.0 {
             -45.0
@@ -454,7 +496,17 @@ impl Car {
             let side = self.rot * Vec3::new(heading.cos(), 0.0, heading.sin());
             let (roll, drift) = (velocity.dot(ahead), velocity.dot(side));
             let floor = roll.abs().max(SLIP_SPEED_FLOOR);
-            let grip = load * wheel.surface.grip * spec.grip;
+            if !handbrake {
+                // Traction control: a tyre that is busy turning gets less
+                // drive, so full throttle does not push the car wide.
+                let turning = (drift / floor / wheel.surface.peak_slip).abs();
+                let spinning = (wheel.spin * spec.wheel_radius - roll) * drive.signum()
+                    / (floor * wheel.surface.peak_slip * 0.7);
+                let allowed = lerp(1.2, 0.35, smoothstep(0.15, 0.8, turning));
+                shaft -= drive * share * smoothstep(allowed * 0.6, allowed * 1.4, spinning);
+            }
+            let hurt = self.damage.wheels[i];
+            let grip = load * wheel.surface.grip * spec.grip * (1.0 - 0.4 * hurt);
             let peak_long = wheel.surface.peak_slip * 0.7;
 
             let slip_long = (wheel.spin * spec.wheel_radius - roll) / floor / peak_long;
@@ -487,7 +539,7 @@ impl Car {
             wheel.spin = spin;
 
             if wheel.grounded {
-                let rolling = -roll.clamp(-1.0, 1.0) * load * wheel.surface.rolling;
+                let rolling = -roll.clamp(-1.0, 1.0) * load * (wheel.surface.rolling + 0.06 * hurt);
                 let grip_force = ahead * (push_long + rolling) + side * push_side;
                 // Acting above the road, so hard cornering leans the car
                 // instead of tipping it over.
@@ -508,7 +560,7 @@ impl Car {
         let calm = if controls.handbrake {
             0.3
         } else {
-            1.5 - 0.7 * controls.steer.abs()
+            1.5 - 1.3 * controls.steer.abs()
         };
         self.ang -= up * yaw * (calm * grounded * DT).min(1.0);
         let tumble = self.ang - up * self.ang.dot(up);
@@ -649,11 +701,9 @@ impl Car {
         if severity == 0.0 && sign.is_none() {
             return;
         }
-        let half = self.spec.half_size;
-        let front = smoothstep(0.2, 1.0, -local_point.z / half.z);
-        self.damage.engine = (self.damage.engine + severity * front * 0.6).min(1.0);
-        let pull = severity * front * 0.07 * (local_point.x / half.x);
-        self.damage.steering = (self.damage.steering + pull).clamp(-0.05, 0.05);
+        if sign.is_none() {
+            self.damage.add(local_point, speed, self.spec.half_size);
+        }
         impacts.push(impact);
     }
 }

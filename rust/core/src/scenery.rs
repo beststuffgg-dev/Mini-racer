@@ -7,7 +7,7 @@ use glam::{Vec2, Vec3};
 use crate::noise::Noise;
 use crate::rng::Rng;
 use crate::smoothstep;
-use crate::track::{NoteKind, STEP, Track};
+use crate::track::{NoteKind, STEP, Season, Track};
 
 /// How far from the road trees are placed.
 pub const FOREST_DEPTH: f32 = 90.0;
@@ -152,7 +152,10 @@ impl Scenery {
             );
             let forest = self.forest(x, z);
             let ground = track.ground(x, z);
-            if roll > 0.03 + 0.55 * forest
+            // Keep the roadside of the lake open enough to see it.
+            let shore = track.lake.map_or(f32::MAX, |lake| lake.outside(x, z));
+            if roll > 0.03 + 0.55 * forest * smoothstep(1.0, 16.0, shore)
+                || shore < 2.0
                 || ground.distance < ground.half_width + TREE_CLEARANCE
                 || self
                     .obstacles_near(x, z)
@@ -195,12 +198,17 @@ impl Scenery {
             );
             let ground = track.ground(x, z);
             let from_edge = ground.distance - ground.half_width;
-            if from_edge < 0.35 || ground.distance >= GRASS_REACH {
+            if from_edge < 0.35 || ground.distance >= GRASS_REACH || ground.lake > 0.0 {
                 continue;
             }
             let patches = 0.55 + 0.45 * self.density.at(x / 7.0, z / 7.0);
             let shade = 1.0 - 0.65 * self.forest(x, z) * smoothstep(3.0, 9.0, from_edge);
-            if roll > patches * shade {
+            // Only the tallest stalks stand out of the snow.
+            let showing = match track.season {
+                Season::Summer => 1.0,
+                Season::Winter => 0.16 * smoothstep(1.6, 3.5, from_edge),
+            };
+            if roll > patches * shade * showing {
                 continue;
             }
             self.grass.push(Plant {

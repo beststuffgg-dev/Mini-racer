@@ -5,10 +5,15 @@ render_mode cull_disabled;
 //
 // COLOR: brightness; alpha is how far the wind moves the point.
 
-uniform sampler2D leaves : source_color, filter_linear_mipmap;
+uniform sampler2D leaves : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 glow : source_color = vec3(0.3, 0.4, 0.08);
 uniform float wind = 0.25;
 uniform float variety = 0.25;
+// Snow lying on whatever faces up.
+uniform float snow = 0.0;
+// Tint, and how much of the picture's own colour is lost first.
+uniform vec3 tone = vec3(1.0);
+uniform float faded = 0.0;
 // Number of pictures side by side; the one to show is INSTANCE_CUSTOM.x.
 uniform float pictures = 1.0;
 
@@ -54,7 +59,10 @@ void fragment() {
 	if (!IN_SHADOW_PASS && smoothstep(clear_view * 0.6, clear_view, to_camera) < speckle) {
 		discard;
 	}
-	ALBEDO = leaf.rgb * COLOR.rgb * tint;
+	vec3 facing = normalize((INV_VIEW_MATRIX * vec4(FRONT_FACING ? NORMAL : -NORMAL, 0.0)).xyz);
+	float lying = snow * smoothstep(0.35, 0.95, facing.y) * smoothstep(0.6, 1.0, COLOR.r);
+	leaf.rgb = mix(leaf.rgb, vec3(dot(leaf.rgb, vec3(0.3, 0.6, 0.1))), faded) * tone;
+	ALBEDO = mix(leaf.rgb * COLOR.rgb * tint, vec3(0.82, 0.87, 0.93), lying);
 	BACKLIGHT = glow * COLOR.rgb;
 	// The engine flips normals on back faces; both sides should match here.
 	NORMAL = normalize(FRONT_FACING ? NORMAL : -NORMAL);

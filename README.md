@@ -2,15 +2,15 @@
 
 A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
 
-The project is at milestone 1: one car on randomly generated summer gravel stages, with pace notes, best times and damage.
+The project is in milestone 2: one car on randomly generated stages in summer and on winter evenings, with lakes, pace notes, best times and damage. Spring, autumn, more plants and more road surfaces come next.
 
 ## Controls
 
 | | Keyboard | Controller | Touch |
 | --- | --- | --- | --- |
-| Steer | A/D or left/right | Left stick or D-pad | Arrow buttons |
-| Accelerate | W or up | Right trigger | Automatic (can be turned off in the pause menu) |
-| Brake, reverse | S or down | Left trigger | Brake |
+| Steer | A/D or left/right | Left stick or D-pad | Slide the left puck sideways |
+| Accelerate | W or up | Right trigger | Slide the right puck up |
+| Brake, reverse | S or down | Left trigger | Slide the right puck down |
 | Handbrake | Space | A | Drift |
 | Back to the road | R | Y | Reset |
 | Change view | C | Right shoulder | View |
@@ -40,6 +40,6 @@ To run the game on Linux: `cargo build` inside `rust/`, then `godot --path godot
 
 Inside `rust/`, `cargo test -p racer_core` runs the tests, and `cargo run -p racer_core --example preview -- folder` saves pictures of the generated trees and textures.
 
-The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, `--touch` shows the touch buttons, and `--at=500` starts 500 m along the stage.
+The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, `--look=80` watches the car from one side, `--touch` shows the touch controls, and `--at=500` starts 500 m along the stage. `--summer`, `--winter`, `--low`, `--medium` and `--high` override the saved settings.
 
 Test APKs are signed with Godot's local debug key. An APK built on another machine has a different key, so uninstall the old one before installing it.

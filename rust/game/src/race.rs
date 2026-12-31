@@ -1,6 +1,7 @@
 //! Runs a rally stage from countdown to finish.
 
 use godot::classes::notify::Node3DNotification;
+use godot::classes::viewport::Msaa;
 use godot::classes::{
     AudioStreamPlayer, Button, Camera3D, Control, DisplayServer, INode3D, InputEvent, Label,
     Node3D, Os,
@@ -11,15 +12,18 @@ use racer_core::driver::Driver;
 use racer_core::glam::Vec3;
 use racer_core::rng::Rng;
 use racer_core::scenery::Scenery;
-use racer_core::track::Track;
-use racer_core::vehicle::{Car, CarSpec, Controls, DT, Impact};
+use racer_core::track::{Season, Track};
+use racer_core::vehicle::{Car, CarSpec, Controls, DT, Damage, Impact};
 use racer_core::{lerp, smoothstep, sound};
 
 use crate::car_view::CarView;
 use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
+use crate::effects::MotionBlur;
 use crate::hud::{Hud, HudState};
 use crate::records::{self, Times, format_time};
+use crate::settings::{Quality, Settings, season_name};
+use crate::trail::Trails;
 use crate::world::World;
 
 const COUNTDOWN: f32 = 3.0;
@@ -52,7 +56,10 @@ struct Stage {
     car: Car,
     last_car: Car,
     view: CarView,
+    trails: Trails,
     time: f32,
+    /// How long the engine has been broken.
+    dead_for: f32,
     progress: f32,
     splits: Times,
     best: Times,
@@ -70,6 +77,9 @@ struct Switches {
     touch: bool,
     /// Circle the car with the camera, to look at its model.
     orbit: bool,
+    look: f32,
+    season: Option<Season>,
+    quality: Option<Quality>,
     seed: Option<u32>,
     start_at: Option<f32>,
 }
@@ -83,8 +93,16 @@ impl Switches {
             match name {
                 "--demo" => switches.demo = true,
                 "--crash" => switches.crash = true,
+                "--look" => {
+                    switches.look = value.parse::<f32>().unwrap_or(0.0).to_radians();
+                }
                 "--orbit" => switches.orbit = true,
                 "--touch" => switches.touch = true,
+                "--summer" => switches.season = Some(Season::Summer),
+                "--winter" => switches.season = Some(Season::Winter),
+                "--low" => switches.quality = Some(Quality::Low),
+                "--medium" => switches.quality = Some(Quality::Medium),
+                "--high" => switches.quality = Some(Quality::High),
                 "--seed" => switches.seed = value.parse().ok(),
                 "--at" => switches.start_at = value.parse().ok(),
                 _ => godot_warn!("Unknown switch {argument}"),
@@ -116,7 +134,11 @@ pub struct Race {
     #[export]
     new_stage_button: OnEditor<Gd<Button>>,
     #[export]
-    accelerate_button: OnEditor<Gd<Button>>,
+    season_button: OnEditor<Gd<Button>>,
+    #[export]
+    quality_button: OnEditor<Gd<Button>>,
+    #[export]
+    blur_button: OnEditor<Gd<Button>>,
     #[export]
     beeper: OnEditor<Gd<AudioStreamPlayer>>,
 
@@ -126,6 +148,10 @@ pub struct Race {
     stage: Option<Stage>,
     input: PlayerInput,
     switches: Switches,
+    settings: Settings,
+    blur: Option<MotionBlur>,
+    /// Smoothed frames per second.
+    fps: f32,
     view: View,
     unspent: f32,
     camera_heading: Vec3,
@@ -146,7 +172,9 @@ impl INode3D for Race {
             resume_button: OnEditor::default(),
             restart_button: OnEditor::default(),
             new_stage_button: OnEditor::default(),
-            accelerate_button: OnEditor::default(),
+            season_button: OnEditor::default(),
+            quality_button: OnEditor::default(),
+            blur_button: OnEditor::default(),
             beeper: OnEditor::default(),
             phase: Phase::Loading(3),
             paused: false,
@@ -154,6 +182,9 @@ impl INode3D for Race {
             stage: None,
             input: PlayerInput::new(),
             switches: Switches::default(),
+            settings: Settings::load(),
+            blur: None,
+            fps: 60.0,
             view: View::Chase,
             unspent: 0.0,
             camera_heading: Vec3::NEG_Z,
@@ -165,6 +196,10 @@ impl INode3D for Race {
     fn ready(&mut self) {
         controls::register_actions();
         self.switches = Switches::read();
+        self.settings = Settings::load();
+        self.settings.season = self.switches.season.unwrap_or(self.settings.season);
+        self.settings.quality = self.switches.quality.unwrap_or(self.settings.quality);
+        self.blur = Some(MotionBlur::new(&mut self.camera));
         self.seed = self.switches.seed.unwrap_or(1);
         self.input.touch |= self.switches.touch;
         self.menu.set_visible(false);
@@ -185,12 +220,31 @@ impl INode3D for Race {
                 let now = godot::classes::Time::singleton().get_ticks_usec();
                 race.load(1 + Rng::new(now).below(9999) as u32);
             });
-        self.accelerate_button
+        self.season_button
             .signals()
             .pressed()
             .connect_other(&this, |race: &mut Self| {
-                race.input.auto_accelerate = !race.input.auto_accelerate;
-                race.label_settings();
+                race.settings.season = match race.settings.season {
+                    Season::Summer => Season::Winter,
+                    Season::Winter => Season::Summer,
+                };
+                race.settings_changed();
+                race.load(race.seed);
+            });
+        self.quality_button
+            .signals()
+            .pressed()
+            .connect_other(&this, |race: &mut Self| {
+                race.settings.quality = race.settings.quality.next();
+                race.settings_changed();
+                race.load(race.seed);
+            });
+        self.blur_button
+            .signals()
+            .pressed()
+            .connect_other(&this, |race: &mut Self| {
+                race.settings.motion_blur = !race.settings.motion_blur;
+                race.settings_changed();
             });
         self.label_settings();
     }
@@ -262,25 +316,35 @@ impl Race {
         if let Some(mut stage) = self.stage.take() {
             stage.world.root.queue_free();
             stage.view.root.queue_free();
+            stage.trails.root.queue_free();
             stage.view.debris().clone().queue_free();
         }
         self.phase = Phase::Loading(3);
     }
 
     fn start_stage(&mut self) {
-        let track = Track::generate(self.seed);
+        let Settings {
+            season, quality, ..
+        } = self.settings;
+        self.apply_quality();
+        let track = Track::generate(self.seed, season);
         let scenery = Scenery::generate(&track);
-        let world = World::build(&track, &scenery);
+        let world = World::build(&track, &scenery, quality);
         let start = self.switches.start_at.unwrap_or(track.start);
         let car = Car::on_road(CarSpec::rally_hatch(), &track, start);
-        let view = CarView::build(&BodyShape::rally_hatch());
+        let view = CarView::build(&BodyShape::rally_hatch(), season, quality);
+        let trails = Trails::new(season, quality);
+        self.base_mut().add_child(&trails.root);
+        if let Some(blur) = &mut self.blur {
+            blur.cut();
+        }
         self.base_mut().add_child(&world.root);
         self.base_mut().add_child(view.debris());
         self.base_mut().add_child(&view.root);
 
         self.camera_heading = car.forward();
         self.stage = Some(Stage {
-            best: records::best(self.seed),
+            best: records::best(self.seed, season),
             progress: start,
             last_car: car.clone(),
             track,
@@ -288,7 +352,9 @@ impl Race {
             world,
             car,
             view,
+            trails,
             time: 0.0,
+            dead_for: 0.0,
             splits: Times::default(),
             split_shown: None,
             stuck_for: 0.0,
@@ -317,7 +383,7 @@ impl Race {
                 ..Default::default()
             },
             Phase::Racing if self.switches.demo => {
-                Driver { skill: 0.62 }.drive(&stage.car, &stage.track)
+                Driver { skill: 0.56 }.drive(&stage.car, &stage.track)
             }
             Phase::Racing => self.input.read(),
             // Roll to a stop under control after the finish.
@@ -378,15 +444,39 @@ impl Race {
         }
 
         stage.time += DT;
+        if stage.car.damage.engine_dead() {
+            stage.dead_for += DT;
+            if stage.dead_for > 2.5 {
+                self.phase = Phase::Finished;
+                self.open_menu("Engine failed", "Out of the stage", false);
+                return;
+            }
+        }
         let car = &stage.car;
         let place = stage.track.locate(car.pos.x, car.pos.z);
         let on_course = place.is_some_and(|(_, side)| side.abs() < 18.0) && car.up().y > 0.25;
-        stage.stuck_for = if on_course { 0.0 } else { stage.stuck_for + DT };
+        // Playing on the ice is fine; driving into the water is not.
+        let on_lake = stage
+            .track
+            .lake
+            .is_some_and(|lake| lake.outside(car.pos.x, car.pos.z) < 0.0);
+        let (sunk, on_ice) = match self.settings.season {
+            Season::Summer => {
+                let level = stage.track.lake.map_or(f32::MIN, |lake| lake.level);
+                (on_lake && car.pos.y < level + 0.1, false)
+            }
+            Season::Winter => (false, on_lake && car.up().y > 0.25),
+        };
+        stage.stuck_for = if on_course || on_ice {
+            0.0
+        } else {
+            stage.stuck_for + DT
+        };
         let cut = place.is_some_and(|(s, _)| s > stage.progress + LONGEST_CUT);
         if let Some((s, _)) = place.filter(|_| on_course && !cut) {
             stage.progress = s;
         }
-        if cut || stage.stuck_for > 2.5 {
+        if cut || sunk || stage.stuck_for > 2.5 {
             self.put_back_on_road();
             return;
         }
@@ -419,7 +509,7 @@ impl Race {
             None => "First time on this stage".into(),
         };
         if best.is_none_or(|best| time < best) && !self.switches.demo {
-            records::save(self.seed, &stage.splits);
+            records::save(self.seed, self.settings.season, &stage.splits);
         }
         self.open_menu(&format!("Finish {}", format_time(time)), &details, false);
     }
@@ -431,6 +521,9 @@ impl Race {
             stage.stuck_for = 0.0;
             self.camera_heading = stage.car.forward();
         }
+        if let Some(blur) = &mut self.blur {
+            blur.cut();
+        }
     }
 
     fn set_paused(&mut self, paused: bool) {
@@ -440,13 +533,15 @@ impl Race {
                 stage.view.mute();
             }
             let title = format!("Stage {}", self.seed);
-            self.open_menu(&title, "Paused", true);
+            let details = format!("Paused   {:.0} fps", self.fps);
+            self.open_menu(&title, &details, true);
         } else {
             self.menu.set_visible(false);
         }
     }
 
     fn open_menu(&mut self, title: &str, details: &str, can_resume: bool) {
+        self.input.let_go_of_all();
         self.menu_title.set_text(title);
         self.menu_details.set_text(details);
         self.resume_button.set_visible(can_resume);
@@ -460,13 +555,34 @@ impl Race {
     }
 
     fn label_settings(&mut self) {
-        let state = if self.input.auto_accelerate {
-            "on"
-        } else {
-            "off"
-        };
-        self.accelerate_button
-            .set_text(&format!("Touch auto-accelerate: {state}"));
+        let Settings {
+            season,
+            quality,
+            motion_blur,
+        } = self.settings;
+        let blur = if motion_blur { "on" } else { "off" };
+        self.season_button
+            .set_text(&format!("Season: {}", season_name(season)));
+        self.quality_button
+            .set_text(&format!("Graphics: {}", quality.name()));
+        self.blur_button.set_text(&format!("Motion blur: {blur}"));
+    }
+
+    fn settings_changed(&mut self) {
+        self.settings.save();
+        self.label_settings();
+    }
+
+    fn apply_quality(&mut self) {
+        let quality = self.settings.quality;
+        if let Some(mut screen) = self.base().get_viewport() {
+            screen.set_scaling_3d_scale(quality.render_scale());
+            screen.set_msaa_3d(if quality == Quality::Low {
+                Msaa::DISABLED
+            } else {
+                Msaa::MSAA_2X
+            });
+        }
     }
 
     fn show_frame(&mut self, controls: &Controls, delta: f32) {
@@ -488,8 +604,37 @@ impl Race {
             braking,
             delta,
         );
+        stage.trails.update(&stage.car, &stage.track);
         self.move_camera(blend, delta);
+        self.update_effects(delta);
         self.show_hud();
+    }
+
+    /// Everything that follows the camera, once it is in place.
+    fn update_effects(&mut self, delta: f32) {
+        self.fps += (1.0 / delta.max(1e-3) - self.fps) * (delta * 2.0).min(1.0);
+        let screen = self.hud.get_size();
+        let Some(stage) = &mut self.stage else {
+            return;
+        };
+        if let Some(mirror) = &mut stage.world.mirror {
+            mirror.follow(&self.camera, screen);
+        }
+        if let Some(snow) = &mut stage.world.snowfall {
+            // Ahead of the camera, further at speed, so there is always snow
+            // to drive into.
+            let ahead = self.camera_heading * 8.0 + stage.car.vel * 0.7;
+            snow.set_global_position(self.camera.get_global_position() + vector(ahead));
+        }
+        if let Some(blur) = &mut self.blur {
+            blur.update(
+                &self.settings,
+                &self.camera,
+                stage.view.root.get_global_transform(),
+                stage.car.vel.length(),
+                delta,
+            );
+        }
     }
 
     fn move_camera(&mut self, blend: f32, delta: f32) {
@@ -511,6 +656,15 @@ impl Race {
             let eye = pos + Vec3::new(angle.sin() * 4.6, 1.1, angle.cos() * 4.6);
             self.camera.set_fov(50.0);
             self.camera.look_at_from_position(vector(eye), vector(pos));
+            return;
+        }
+        if self.switches.look != 0.0 {
+            // Towards one side of the road, from above the far side of the car.
+            let turn = racer_core::glam::Quat::from_rotation_y(self.switches.look);
+            let way = turn * rot * Vec3::NEG_Z;
+            let eye = pos - way * 6.0 + Vec3::Y * 2.4;
+            self.camera
+                .look_at_from_position(vector(eye), vector(eye + way * 10.0 - Vec3::Y));
             return;
         }
         if self.view == View::Bonnet {
@@ -547,11 +701,7 @@ impl Race {
     fn show_hud(&mut self) {
         let size = self.hud.get_size();
         let inset = side_inset(size);
-        self.input
-            .arrange(Vector2::new(size.x - inset * 2.0, size.y));
-        for spot in &mut self.input.layout {
-            spot.centre.x += inset;
-        }
+        self.input.arrange(size, inset);
         let Some(stage) = &mut self.stage else {
             return;
         };
@@ -566,7 +716,8 @@ impl Race {
             Phase::Racing if stage.time < 0.9 => "Go!".into(),
             _ => String::new(),
         };
-        let buttons = if self.input.touch && self.phase != Phase::Finished {
+        let touch = self.input.touch && self.phase != Phase::Finished;
+        let buttons = if touch {
             let layout = &self.input.layout;
             layout
                 .iter()
@@ -591,13 +742,28 @@ impl Race {
             speed_kmh: stage.car.speed() * 3.6,
             gear: stage.car.gear,
             revs: stage.car.rpm / stage.car.spec.redline,
-            damage: stage.car.damage.engine,
+            damage: broken_parts(&stage.car.damage),
             message,
             buttons,
+            sliders: touch.then_some([self.input.steer, self.input.pedal]),
             inset,
         };
         self.hud.bind_mut().show(state);
     }
+}
+
+/// Parts with damage worth mentioning.
+fn broken_parts(damage: &Damage) -> Vec<(&'static str, f32)> {
+    let wheels = [
+        "Front left wheel",
+        "Front right wheel",
+        "Rear left wheel",
+        "Rear right wheel",
+    ];
+    std::iter::once(("Engine", damage.engine))
+        .chain(wheels.into_iter().zip(damage.wheels))
+        .filter(|(_, share)| *share >= 0.05)
+        .collect()
 }
 
 /// Width lost to camera cut-outs on either side, in interface units.

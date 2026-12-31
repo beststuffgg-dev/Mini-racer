@@ -1,6 +1,6 @@
 use racer_core::driver::Driver;
 use racer_core::scenery::Scenery;
-use racer_core::track::Track;
+use racer_core::track::{Season, Track};
 use racer_core::vehicle::{Car, CarSpec, Controls, DT, Impact};
 
 struct Run {
@@ -12,8 +12,8 @@ struct Run {
     furthest_off: f32,
 }
 
-fn bot_run(seed: u32, skill: f32) -> Run {
-    let track = Track::generate(seed);
+fn bot_run(seed: u32, season: Season, skill: f32) -> Run {
+    let track = Track::generate(seed, season);
     let scenery = Scenery::generate(&track);
     let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
     let driver = Driver { skill };
@@ -50,12 +50,15 @@ fn bot_run(seed: u32, skill: f32) -> Run {
 #[test]
 fn bot_finishes_stages_cleanly() {
     let threads: Vec<_> = (1..=12)
-        .map(|seed| std::thread::spawn(move || (seed, bot_run(seed, 0.62))))
+        .flat_map(|seed| [(seed, Season::Summer), (seed, Season::Winter)])
+        .map(|(seed, season)| {
+            std::thread::spawn(move || (seed, season, bot_run(seed, season, 0.56)))
+        })
         .collect();
     for thread in threads {
-        let (seed, run) = thread.join().unwrap();
+        let (seed, season, run) = thread.join().unwrap();
         println!(
-            "seed {seed}: {:.1}s finished={} hits={} top={:.0}km/h air={:.1}s off={:.1}m",
+            "seed {seed} {season:?}: {:.1}s finished={} hits={} top={:.0}km/h air={:.1}s off={:.1}m",
             run.time,
             run.finished,
             run.impacts,
@@ -63,12 +66,12 @@ fn bot_finishes_stages_cleanly() {
             run.air_time,
             run.furthest_off
         );
-        assert!(run.finished, "seed {seed} did not finish");
+        assert!(run.finished, "seed {seed} {season:?} did not finish");
     }
 }
 
 fn flat_out(seconds: f32, controls: impl Fn(f32, &Car) -> Controls) -> (Car, Track) {
-    let track = Track::generate(3);
+    let track = Track::generate(3, Season::Summer);
     let scenery = Scenery::generate(&track);
     let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
     for i in 0..(seconds / DT) as usize {
@@ -156,7 +159,7 @@ fn handbrake_swings_the_tail() {
 fn crashes_stay_on_the_ground() {
     let mut hard_hits = 0;
     for seed in 1..=4 {
-        let track = Track::generate(seed);
+        let track = Track::generate(seed, Season::Summer);
         let scenery = Scenery::generate(&track);
         for start in 1..12 {
             let mut car = Car::on_road(CarSpec::rally_hatch(), &track, start as f32 * 235.0);
@@ -189,4 +192,115 @@ fn crashes_stay_on_the_ground() {
         }
     }
     assert!(hard_hits > 10, "only {hard_hits} hard hits");
+}
+
+/// Hardest sideways pull, in g, while turning fully from about 60 km/h.
+fn cornering(throttle: f32) -> f32 {
+    let (mut sum, mut count) = (0.0, 0);
+    for seed in 1..=6 {
+        let track = Track::generate(seed, Season::Summer);
+        let scenery = Scenery::generate(&track);
+        let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
+        for i in 0..(3.4 / DT) as usize {
+            let turning = i as f32 * DT > 2.2;
+            let controls = Controls {
+                steer: f32::from(u8::from(turning)),
+                throttle: if turning { throttle } else { 0.75 },
+                ..Default::default()
+            };
+            let before = car.vel;
+            car.step(&controls, &track, &scenery, &mut Vec::new());
+            let ground = track.ground(car.pos.x, car.pos.z);
+            // On grass or against a tree says nothing about cornering.
+            if ground.distance > ground.half_width - 1.0 {
+                if turning {
+                    break;
+                }
+                continue;
+            }
+            if i as f32 * DT > 2.45 {
+                let across = car
+                    .vel
+                    .with_y(0.0)
+                    .normalize()
+                    .cross(racer_core::glam::Vec3::Y);
+                sum += (car.vel - before).dot(across) / DT / 9.81;
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 60, "only {count} steps on the road");
+    sum / count as f32
+}
+
+#[test]
+fn corners_hard_even_on_full_throttle() {
+    let (power, coasting) = (cornering(1.0), cornering(0.2));
+    println!("cornering: {power:.2} g on full throttle, {coasting:.2} g easing off");
+    assert!(power > 1.05, "{power:.2} g on full throttle");
+    assert!(coasting > 1.0, "{coasting:.2} g easing off");
+}
+
+/// Seconds from full lock to turning at 25 degrees a second, at 70 km/h.
+#[test]
+fn turns_in_quickly() {
+    let track = Track::generate(3, Season::Summer);
+    let scenery = Scenery::generate(&track);
+    let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
+    let mut waited = None;
+    for _ in 0..(6.0 / DT) as usize {
+        if car.speed() > 70.0 / 3.6 && waited.is_none() {
+            waited = Some(0.0);
+        }
+        let controls = Controls {
+            throttle: 1.0,
+            steer: f32::from(u8::from(waited.is_some())),
+            ..Default::default()
+        };
+        car.step(&controls, &track, &scenery, &mut Vec::new());
+        if let Some(time) = &mut waited {
+            *time += DT;
+            if car.ang.y.abs() > 25f32.to_radians() {
+                break;
+            }
+        }
+    }
+    let waited = waited.expect("reaches 70 km/h");
+    println!("turn-in: {waited:.2} s");
+    assert!(waited < 0.2, "{waited:.2} s");
+}
+
+/// One knock hardly matters, a big crash hurts, and several kill the engine.
+#[test]
+fn damage_builds_up_until_the_engine_stops() {
+    let track = Track::generate(1, Season::Summer);
+    let scenery = Scenery::generate(&track);
+    let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
+    let nose = racer_core::glam::Vec3::new(0.5, 0.0, -2.0);
+    car.damage.add(nose, 20.0 / 3.6, car.spec.half_size);
+    assert!(car.damage.engine < 0.02, "{}", car.damage.engine);
+    car.damage.add(nose, 60.0 / 3.6, car.spec.half_size);
+    assert!(
+        (0.05..0.2).contains(&car.damage.engine),
+        "{}",
+        car.damage.engine
+    );
+    assert!(car.damage.wheels[1] > car.damage.wheels[0]);
+    assert!(car.damage.wheels[3] < 0.02);
+    for _ in 0..3 {
+        car.damage.add(nose, 120.0 / 3.6, car.spec.half_size);
+    }
+    assert!(car.damage.engine_dead());
+    let flat_out = Controls {
+        throttle: 1.0,
+        ..Default::default()
+    };
+    for _ in 0..(4.0 / DT) as usize {
+        car.step(&flat_out, &track, &scenery, &mut Vec::new());
+    }
+    assert!(
+        car.speed().abs() < 3.0,
+        "still drives at {} m/s",
+        car.speed()
+    );
 }

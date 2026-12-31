@@ -7,6 +7,8 @@ use glam::{Quat, Vec2, Vec3};
 use crate::mesh::{Colour, Mesh};
 use crate::rng::Rng;
 use crate::scenery::Species;
+use crate::texture::{self, Image};
+use crate::track::Season;
 use crate::{lerp, smoothstep};
 
 /// How much detail to build. Far trees use a flat picture instead.
@@ -26,11 +28,13 @@ pub struct TreeMesh {
 }
 
 impl TreeMesh {
-    pub fn grow(species: Species, variant: usize, detail: Detail) -> TreeMesh {
+    /// Broadleaf trees are bare in winter; the same tree keeps the same limbs
+    /// in every season.
+    pub fn grow(species: Species, variant: usize, detail: Detail, season: Season) -> TreeMesh {
         let mut rng = Rng::new(1000 * (species as u64 + 1) + variant as u64);
         match species {
             Species::Spruce => spruce(&mut rng, detail),
-            Species::Oak => oak(&mut rng, detail),
+            Species::Oak => oak(&mut rng, detail, season == Season::Winter),
         }
     }
 
@@ -39,6 +43,16 @@ impl TreeMesh {
         self.leaves.positions.iter().fold(Vec2::ZERO, |e, p| {
             e.max(Vec2::new(p.x.abs().max(p.z.abs()), p.y))
         }) * 1.02
+    }
+}
+
+/// The picture on a species' leaf cards.
+pub fn sprig(species: Species, season: Season) -> Image {
+    match (species, season) {
+        (Species::Spruce, Season::Summer) => texture::spruce_sprig(),
+        (Species::Spruce, Season::Winter) => texture::snowy(&texture::spruce_sprig()),
+        (Species::Oak, Season::Summer) => texture::oak_sprig(),
+        (Species::Oak, Season::Winter) => texture::bare_twig(),
     }
 }
 
@@ -178,7 +192,7 @@ struct Limb {
     level: u32,
 }
 
-fn oak(rng: &mut Rng, detail: Detail) -> TreeMesh {
+fn oak(rng: &mut Rng, detail: Detail, bare: bool) -> TreeMesh {
     let near = detail == Detail::Near;
     let height = rng.range(8.5, 11.5);
     let mut limbs = vec![Limb {
@@ -269,8 +283,13 @@ fn oak(rng: &mut Rng, detail: Detail) -> TreeMesh {
         let depth = at.distance(centre) / size;
         let out = (at - centre).normalize_or(Vec3::Y);
         let length = rng.range(1.35, 1.9) * grow;
-        let light = lerp(0.42, 1.02, smoothstep(0.25, 0.95, depth))
-            * lerp(0.72, 1.05, smoothstep(-0.5, 0.6, out.y));
+        let light = if bare {
+            // Nothing to cast shade inside a bare crown.
+            0.95
+        } else {
+            lerp(0.42, 1.02, smoothstep(0.25, 0.95, depth))
+                * lerp(0.72, 1.05, smoothstep(-0.5, 0.6, out.y))
+        };
         let sway = 0.25 + 0.4 * depth;
         let turn = rng.range(0.0, PI);
         for k in 0..2 {
@@ -279,10 +298,12 @@ fn oak(rng: &mut Rng, detail: Detail) -> TreeMesh {
                 rng.range(-0.5, 0.7),
                 rng.range(-1.0, 1.0),
             );
-            let ahead = (direction * 0.6 + out * 0.8 + wander * 0.65).normalize() * length;
+            // Twigs carry on from their branch; leaves turn to the outside.
+            let (along, scatter) = if bare { (1.6, 0.35) } else { (0.6, 0.65) };
+            let ahead = (direction * along + out * 0.8 + wander * scatter).normalize() * length;
             let around = ahead.normalize().any_orthonormal_vector();
             let side = Quat::from_axis_angle(ahead.normalize(), turn + k as f32 * 1.57) * around;
-            let base = at - ahead * 0.38;
+            let base = at - ahead * if bare { 0.05 } else { 0.38 };
             card(
                 &mut leaves,
                 base,

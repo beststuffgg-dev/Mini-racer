@@ -55,16 +55,20 @@ pub fn add_surface(
     target.surface_set_material(last, material);
 }
 
-pub fn texture(image: &texture::Image) -> Gd<ImageTexture> {
+pub fn image(image: &texture::Image) -> Gd<Image> {
     let data = PackedByteArray::from(image.rgba.as_slice());
-    let mut picture = Image::create_from_data(
+    Image::create_from_data(
         image.width as i32,
         image.height as i32,
         false,
         Format::RGBA8,
         &data,
     )
-    .expect("image size matches its data");
+    .expect("image size matches its data")
+}
+
+pub fn texture(picture: &texture::Image) -> Gd<ImageTexture> {
+    let mut picture = image(picture);
     picture.generate_mipmaps();
     ImageTexture::create_from_image(&picture).expect("image is valid")
 }

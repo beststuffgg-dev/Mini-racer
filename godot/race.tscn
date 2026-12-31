@@ -49,7 +49,7 @@ Button/styles/pressed = SubResource("button_pressed")
 Button/styles/focus = SubResource("button_focus")
 PanelContainer/styles/panel = SubResource("panel")
 
-[node name="Race" type="Race" node_paths=PackedStringArray("camera", "hud", "loading", "menu", "menu_title", "menu_details", "resume_button", "restart_button", "new_stage_button", "accelerate_button", "beeper")]
+[node name="Race" type="Race" node_paths=PackedStringArray("camera", "hud", "loading", "menu", "menu_title", "menu_details", "resume_button", "restart_button", "new_stage_button", "season_button", "quality_button", "blur_button", "beeper")]
 camera = NodePath("Camera")
 hud = NodePath("UI/Hud")
 loading = NodePath("UI/Loading")
@@ -59,7 +59,9 @@ menu_details = NodePath("UI/Menu/Panel/Items/Details")
 resume_button = NodePath("UI/Menu/Panel/Items/Resume")
 restart_button = NodePath("UI/Menu/Panel/Items/Restart")
 new_stage_button = NodePath("UI/Menu/Panel/Items/NewStage")
-accelerate_button = NodePath("UI/Menu/Panel/Items/Accelerate")
+season_button = NodePath("UI/Menu/Panel/Items/Season")
+quality_button = NodePath("UI/Menu/Panel/Items/Quality")
+blur_button = NodePath("UI/Menu/Panel/Items/Blur")
 beeper = NodePath("Beeper")
 
 [node name="Camera" type="Camera3D" parent="."]
@@ -105,7 +107,7 @@ theme = SubResource("theme")
 custom_minimum_size = Vector2(500, 0)
 
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Panel"]
-theme_override_constants/separation = 14
+theme_override_constants/separation = 10
 
 [node name="Title" type="Label" parent="UI/Menu/Panel/Items"]
 theme_override_font_sizes/font_size = 64
@@ -122,5 +124,11 @@ text = "Restart stage"
 [node name="NewStage" type="Button" parent="UI/Menu/Panel/Items"]
 text = "New random stage"
 
-[node name="Accelerate" type="Button" parent="UI/Menu/Panel/Items"]
-text = "Touch auto-accelerate: on"
+[node name="Season" type="Button" parent="UI/Menu/Panel/Items"]
+text = "Season"
+
+[node name="Quality" type="Button" parent="UI/Menu/Panel/Items"]
+text = "Graphics"
+
+[node name="Blur" type="Button" parent="UI/Menu/Panel/Items"]
+text = "Motion blur"

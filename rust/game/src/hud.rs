@@ -1,11 +1,13 @@
 //! Everything drawn over the race: pace notes, clock, speed and touch buttons.
 
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
 use godot::classes::{Control, Font, IControl, ResourceLoader};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use racer_core::track::{NoteKind, PaceNote};
 
-use crate::controls::{ButtonSpot, TouchButton};
+use crate::controls::{ButtonSpot, Slider, TouchButton};
 use crate::records::format_time;
 
 const PANEL: Color = Color::from_rgba(0.06, 0.08, 0.1, 0.82);
@@ -39,9 +41,12 @@ pub struct HudState {
     pub gear: i32,
     /// Engine speed as a share of its limit.
     pub revs: f32,
-    pub damage: f32,
+    /// Name and percentage of each broken part.
+    pub damage: Vec<(&'static str, f32)>,
     pub message: String,
     pub buttons: Vec<(ButtonSpot, bool)>,
+    /// Steering and pedal, when touch is in use.
+    pub sliders: Option<[Slider; 2]>,
     /// Space to keep clear of camera cut-outs at the left and right.
     pub inset: f32,
 }
@@ -72,6 +77,10 @@ impl IControl for Hud {
         self.draw_progress(&state, size);
         for (spot, held) in &state.buttons {
             self.draw_button(spot, *held);
+        }
+        if let Some([steer, pedal]) = &state.sliders {
+            self.draw_slider(steer, ACCENT, ACCENT);
+            self.draw_slider(pedal, GOOD, DANGER);
         }
         if !state.message.is_empty() {
             let at = Vector2::new(size.x / 2.0, size.y * 0.42);
@@ -205,7 +214,7 @@ impl Hud {
                 let mut hill = PackedVector2Array::new();
                 for i in 0..=12 {
                     let t = i as f32 / 12.0 * 2.0 - 1.0;
-                    let y = 8.0 - 26.0 * (0.5 + 0.5 * (t * std::f32::consts::PI).cos());
+                    let y = 8.0 - 26.0 * (0.5 + 0.5 * (t * PI).cos());
                     hill.push(middle + Vector2::new(t * 40.0, y) * scale);
                 }
                 self.base_mut()
@@ -297,21 +306,17 @@ impl Hud {
         let colour = if revs > 0.92 { DANGER } else { INK };
         self.base_mut().draw_rect(bar(revs), colour);
 
-        if state.damage > 0.02 {
-            let text = format!("Engine damage {:.0}%", state.damage * 100.0);
-            // Below the panel at the top of the screen, above it at the bottom.
-            let damage_y = if state.buttons.is_empty() {
-                at.y - 12.0
-            } else {
-                at.y + height + 32.0
-            };
-            self.text(
-                &text,
-                Vector2::new(at.x + width, damage_y),
-                26,
-                DANGER,
-                RIGHT,
-            );
+        // Below the panel at the top of the screen, above it at the bottom.
+        let (first, step) = if state.buttons.is_empty() {
+            (at.y - 14.0, -30.0)
+        } else {
+            (at.y + height + 32.0, 30.0)
+        };
+        for (i, (part, share)) in state.damage.iter().enumerate() {
+            let text = format!("{part} {:.0}% damaged", share * 100.0);
+            let colour = if *share > 0.5 { DANGER } else { ACCENT };
+            let place = Vector2::new(at.x + width, first + step * i as f32);
+            self.text(&text, place, 26, colour, RIGHT);
         }
     }
 
@@ -336,6 +341,78 @@ impl Hud {
         self.base_mut().draw_colored_polygon(&car, ACCENT);
     }
 
+    /// A rounded bar, given by its middle and half its length.
+    fn draw_bar(&mut self, middle: Vector2, half: Vector2, radius: f32, colour: Color) {
+        let along = half.normalized();
+        let turn = along.angle();
+        let mut outline = PackedVector2Array::new();
+        for (end, start) in [(half, turn - FRAC_PI_2), (-half, turn + FRAC_PI_2)] {
+            for k in 0..=12 {
+                let angle = start + PI * k as f32 / 12.0;
+                outline.push(middle + end + Vector2::from_angle(angle) * radius);
+            }
+        }
+        self.base_mut().draw_colored_polygon(&outline, colour);
+    }
+
+    fn draw_slider(&mut self, slider: &Slider, forward: Color, back: Color) {
+        let travel = slider.travel;
+        let along = travel.normalized();
+        let across = Vector2::new(-along.y, along.x);
+        let r = Slider::THICKNESS;
+        self.draw_bar(
+            slider.centre,
+            travel,
+            r,
+            Color::from_rgba(0.06, 0.08, 0.1, 0.5),
+        );
+        // The still zone in the middle.
+        let still = travel * slider.dead;
+        for side in [-1.0, 1.0] {
+            let at = slider.centre + still * side;
+            self.base_mut()
+                .draw_line_ex(
+                    at - across * r * 0.55,
+                    at + across * r * 0.55,
+                    Color::from_rgba(1.0, 1.0, 1.0, 0.45),
+                )
+                .width(3.0)
+                .done();
+            let tip = slider.centre + travel * side + along * side * r * 0.45;
+            let arrow = PackedVector2Array::from(&[
+                tip,
+                tip - along * side * 20.0 + across * 14.0,
+                tip - along * side * 20.0 - across * 14.0,
+            ]);
+            self.base_mut()
+                .draw_colored_polygon(&arrow, Color::from_rgba(1.0, 1.0, 1.0, 0.55));
+        }
+
+        let value = slider.value();
+        let colour = if value >= 0.0 { forward } else { back };
+        let puck = slider.centre + travel * slider.puck;
+        if value != 0.0 {
+            let from = slider.centre + still * value.signum();
+            let middle = (from + puck) / 2.0;
+            self.draw_bar(middle, (puck - from) / 2.0, 9.0, colour);
+        }
+        let fill = if value == 0.0 { INK } else { colour };
+        let strength = if slider.held { 0.95 } else { 0.7 };
+        self.base_mut().draw_circle(
+            puck,
+            Slider::PUCK,
+            Color {
+                a: strength,
+                ..fill
+            },
+        );
+        self.base_mut()
+            .draw_arc_ex(puck, Slider::PUCK - 12.0, 0.0, TAU, 40, PANEL)
+            .width(3.0)
+            .antialiased(true)
+            .done();
+    }
+
     fn draw_button(&mut self, spot: &ButtonSpot, held: bool) {
         let (centre, r) = (spot.centre, spot.radius);
         let fill = if held {
@@ -354,24 +431,14 @@ impl Hud {
                 centre,
                 r,
                 0.0,
-                std::f32::consts::TAU,
+                TAU,
                 40,
                 Color::from_rgba(1.0, 1.0, 1.0, 0.6),
             )
             .width(2.5)
             .antialiased(true)
             .done();
-        let mut arrow = |side: f32| {
-            let points = PackedVector2Array::from(&[
-                centre + Vector2::new(side * r * 0.5, 0.0),
-                centre + Vector2::new(-side * r * 0.28, -r * 0.44),
-                centre + Vector2::new(-side * r * 0.28, r * 0.44),
-            ]);
-            self.base_mut().draw_colored_polygon(&points, ink);
-        };
         let word = match spot.button {
-            TouchButton::Left => return arrow(-1.0),
-            TouchButton::Right => return arrow(1.0),
             TouchButton::Pause => {
                 for x in [-9.0, 3.0] {
                     let bar = Rect2::new(centre + Vector2::new(x, -12.0), Vector2::new(6.0, 24.0));
@@ -379,9 +446,7 @@ impl Hud {
                 }
                 return;
             }
-            TouchButton::Brake => "Brake",
             TouchButton::Drift => "Drift",
-            TouchButton::Accelerate => "Go",
             TouchButton::Reset => "Reset",
             TouchButton::Camera => "View",
         };

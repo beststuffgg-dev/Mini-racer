@@ -8,7 +8,8 @@ use std::path::Path;
 use racer_core::car_model::{self, BodyShape};
 use racer_core::scenery::{Species, TREE_VARIANTS};
 use racer_core::texture::{self, Image};
-use racer_core::tree::{Detail, TreeMesh};
+use racer_core::track::Season;
+use racer_core::tree::{self, Detail, TreeMesh};
 
 fn save(folder: &Path, name: &str, image: &Image) {
     let mut file = fs::File::create(folder.join(format!("{name}.pam"))).unwrap();
@@ -31,6 +32,7 @@ fn main() {
         ("tarmac", texture::tarmac()),
         ("meadow", texture::meadow()),
         ("bark", texture::bark()),
+        ("snow", texture::snow()),
     ] {
         save(folder, name, &ground.colour);
         save(folder, &format!("{name}_normal"), &ground.normal);
@@ -38,6 +40,7 @@ fn main() {
     save(folder, "grass", &texture::grass_tuft());
     save(folder, "cracks", &texture::cracks());
     save(folder, "puff", &texture::puff());
+    save(folder, "ice", &texture::ice_marks());
 
     let shape = BodyShape::rally_hatch();
     save(folder, "livery", &car_model::livery(&shape));
@@ -54,14 +57,17 @@ fn main() {
     println!("car: {total} triangles + 4 wheels of {wheel}");
 
     let bark = texture::bark().colour.opaque();
-    for (species, name, sprig) in [
-        (Species::Spruce, "spruce", texture::spruce_sprig()),
-        (Species::Oak, "oak", texture::oak_sprig()),
+    for (species, season, name) in [
+        (Species::Spruce, Season::Summer, "spruce"),
+        (Species::Oak, Season::Summer, "oak"),
+        (Species::Spruce, Season::Winter, "winter_spruce"),
+        (Species::Oak, Season::Winter, "winter_oak"),
     ] {
+        let sprig = tree::sprig(species, season);
         save(folder, &format!("{name}_sprig"), &sprig);
         for variant in 0..TREE_VARIANTS {
             for (detail, level) in [(Detail::Near, "near"), (Detail::Middle, "middle")] {
-                let tree = TreeMesh::grow(species, variant, detail);
+                let tree = TreeMesh::grow(species, variant, detail, season);
                 println!(
                     "{name} {variant} {level}: {} wood + {} leaf triangles, extent {}",
                     tree.wood.triangles(),

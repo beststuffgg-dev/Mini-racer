@@ -16,13 +16,9 @@ pub const RESET: &str = "race_reset";
 pub const CAMERA: &str = "race_camera";
 pub const PAUSE: &str = "race_pause";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
-    Left,
-    Right,
-    Brake,
     Drift,
-    Accelerate,
     Reset,
     Camera,
     Pause,
@@ -36,12 +32,68 @@ pub struct ButtonSpot {
     pub radius: f32,
 }
 
+/// A puck held under the thumb and slid along a bar. Around the middle of the
+/// bar it does nothing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Slider {
+    pub centre: Vector2,
+    /// Which way the puck moves for a value of 1; as long as its travel.
+    pub travel: Vector2,
+    /// Share of the travel, either side of the middle, that does nothing.
+    pub dead: f32,
+    /// Where the puck is, -1 to 1.
+    pub puck: f32,
+    pub held: bool,
+}
+
+impl Slider {
+    /// Half the bar's thickness.
+    pub const THICKNESS: f32 = 44.0;
+    pub const PUCK: f32 = 56.0;
+
+    fn place(&mut self, finger: Vector2) {
+        let along = (finger - self.centre).dot(self.travel) / self.travel.length_squared();
+        self.puck = along.clamp(-1.0, 1.0);
+        self.held = true;
+    }
+
+    fn release(&mut self) {
+        self.puck = 0.0;
+        self.held = false;
+    }
+
+    /// The puck's position with the dead middle taken out, -1 to 1.
+    pub fn value(&self) -> f32 {
+        let past = (self.puck.abs() - self.dead).max(0.0) / (1.0 - self.dead);
+        past.copysign(self.puck)
+    }
+
+    /// Whether a finger landing here takes hold of the puck. Thumbs are
+    /// imprecise, so the area is larger than the bar.
+    fn catches(&self, finger: Vector2) -> bool {
+        let reach = self.travel.abs() + Vector2::splat(Self::PUCK + 34.0);
+        let away = (finger - self.centre).abs();
+        away.x < reach.x && away.y < reach.y
+    }
+}
+
+/// What a finger took hold of when it landed. It keeps hold until it lifts,
+/// even if it slides away.
+#[derive(Clone, Copy, PartialEq)]
+enum Hold {
+    Steer,
+    Pedal,
+    Button(TouchButton),
+}
+
 pub struct PlayerInput {
-    /// Whether to show on-screen buttons: true until another device is used.
+    /// Whether to show on-screen controls: true until another device is used.
     pub touch: bool,
-    pub auto_accelerate: bool,
     pub layout: Vec<ButtonSpot>,
-    fingers: HashMap<i32, Vector2>,
+    pub steer: Slider,
+    /// Up accelerates, down brakes.
+    pub pedal: Slider,
+    fingers: HashMap<i32, Hold>,
 }
 
 /// Sets up the named actions. Safe to call more than once.
@@ -107,36 +159,34 @@ impl PlayerInput {
     pub fn new() -> Self {
         Self {
             touch: DisplayServer::singleton().is_touchscreen_available(),
-            auto_accelerate: true,
             layout: Vec::new(),
+            steer: Slider::default(),
+            pedal: Slider::default(),
             fingers: HashMap::new(),
         }
     }
 
-    /// Places the on-screen buttons for a screen of this size.
-    pub fn arrange(&mut self, size: Vector2) {
-        let spot = |button, x: f32, y: f32, radius| ButtonSpot {
+    /// Places the on-screen controls on a screen of this size, keeping
+    /// `inset` clear at the left and right.
+    pub fn arrange(&mut self, size: Vector2, inset: f32) {
+        let from_right = |x: f32, y: f32| Vector2::new(size.x - inset - x, y);
+        let spot = |button, centre, radius| ButtonSpot {
             button,
-            // Negative values count from the right or bottom edge.
-            centre: Vector2::new(
-                if x < 0.0 { size.x + x } else { x },
-                if y < 0.0 { size.y + y } else { y },
-            ),
+            centre,
             radius,
         };
         self.layout = vec![
-            spot(TouchButton::Left, 125.0, -125.0, 82.0),
-            spot(TouchButton::Right, 320.0, -125.0, 82.0),
-            spot(TouchButton::Brake, -125.0, -125.0, 82.0),
-            spot(TouchButton::Drift, -310.0, -110.0, 66.0),
-            spot(TouchButton::Pause, -56.0, 56.0, 34.0),
-            spot(TouchButton::Camera, -142.0, 56.0, 34.0),
-            spot(TouchButton::Reset, -228.0, 56.0, 34.0),
+            spot(TouchButton::Drift, from_right(310.0, size.y - 110.0), 66.0),
+            spot(TouchButton::Pause, from_right(56.0, 56.0), 34.0),
+            spot(TouchButton::Camera, from_right(142.0, 56.0), 34.0),
+            spot(TouchButton::Reset, from_right(228.0, 56.0), 34.0),
         ];
-        if !self.auto_accelerate {
-            self.layout
-                .push(spot(TouchButton::Accelerate, -140.0, -310.0, 78.0));
-        }
+        self.steer.centre = Vector2::new(inset + 250.0, size.y - 120.0);
+        self.steer.travel = Vector2::new(150.0, 0.0);
+        self.steer.dead = 0.12;
+        self.pedal.centre = from_right(120.0, size.y - 220.0);
+        self.pedal.travel = Vector2::new(0.0, -125.0);
+        self.pedal.dead = 0.16;
     }
 
     /// Follows fingers and notices which device is in use. Returns a button
@@ -145,13 +195,15 @@ impl PlayerInput {
         if let Ok(touch) = event.clone().try_cast::<InputEventScreenTouch>() {
             self.touch = true;
             if touch.is_pressed() {
-                let at = touch.get_position();
-                self.fingers.insert(touch.get_index(), at);
-                return self.button_at(at);
+                return self.take_hold(touch.get_index(), touch.get_position());
             }
-            self.fingers.remove(&touch.get_index());
+            self.let_go(touch.get_index());
         } else if let Ok(drag) = event.clone().try_cast::<InputEventScreenDrag>() {
-            self.fingers.insert(drag.get_index(), drag.get_position());
+            match self.fingers.get(&drag.get_index()) {
+                Some(Hold::Steer) => self.steer.place(drag.get_position()),
+                Some(Hold::Pedal) => self.pedal.place(drag.get_position()),
+                _ => {}
+            }
         } else if event.clone().try_cast::<InputEventKey>().is_ok()
             || event.clone().try_cast::<InputEventJoypadButton>().is_ok()
             || event
@@ -166,43 +218,71 @@ impl PlayerInput {
                 .is_ok_and(|key| key.get_keycode() == Key::BACK);
             if !back {
                 self.touch = false;
-                self.fingers.clear();
+                self.let_go_of_all();
             }
         }
         None
+    }
+
+    fn take_hold(&mut self, finger: i32, at: Vector2) -> Option<TouchButton> {
+        let free = |hold| !self.fingers.values().any(|h| *h == hold);
+        // Buttons first: the drift button sits close to the pedal.
+        let hold = if let Some(button) = self.button_at(at) {
+            Hold::Button(button)
+        } else if self.steer.catches(at) && free(Hold::Steer) {
+            self.steer.place(at);
+            Hold::Steer
+        } else if self.pedal.catches(at) && free(Hold::Pedal) {
+            self.pedal.place(at);
+            Hold::Pedal
+        } else {
+            return None;
+        };
+        self.fingers.insert(finger, hold);
+        match hold {
+            Hold::Button(button) => Some(button),
+            _ => None,
+        }
+    }
+
+    fn let_go(&mut self, finger: i32) {
+        match self.fingers.remove(&finger) {
+            Some(Hold::Steer) => self.steer.release(),
+            Some(Hold::Pedal) => self.pedal.release(),
+            _ => {}
+        }
+    }
+
+    /// Forgets every finger, for when a menu opens over the controls.
+    pub fn let_go_of_all(&mut self) {
+        self.fingers.clear();
+        self.steer.release();
+        self.pedal.release();
     }
 
     fn button_at(&self, at: Vector2) -> Option<TouchButton> {
         self.layout
             .iter()
             .map(|spot| (spot, spot.centre.distance_to(at) / spot.radius))
-            // Thumbs are imprecise, so near misses count.
-            .filter(|(_, d)| *d < 1.3)
+            // Near misses count.
+            .filter(|(_, d)| *d < 1.2)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(spot, _)| spot.button)
     }
 
     pub fn is_touched(&self, button: TouchButton) -> bool {
-        self.touch
-            && self
-                .fingers
-                .values()
-                .any(|at| self.button_at(*at) == Some(button))
+        self.fingers.values().any(|h| *h == Hold::Button(button))
     }
 
     pub fn read(&self) -> vehicle::Controls {
         if self.touch {
-            let held = |button| f32::from(u8::from(self.is_touched(button)));
-            let brake = held(TouchButton::Brake);
-            let throttle = if self.auto_accelerate {
-                1.0 - brake
-            } else {
-                held(TouchButton::Accelerate)
-            };
+            let (steer, pedal) = (self.steer.value(), self.pedal.value());
             return vehicle::Controls {
-                steer: held(TouchButton::Right) - held(TouchButton::Left),
-                throttle,
-                brake,
+                // Gentler near the middle, full lock at the end.
+                steer: steer.abs().powf(1.25).copysign(steer),
+                // Full power well before the end, so the thumb can relax.
+                throttle: (pedal * 1.35).clamp(0.0, 1.0),
+                brake: (-pedal * 1.2).clamp(0.0, 1.0),
                 handbrake: self.is_touched(TouchButton::Drift),
             };
         }

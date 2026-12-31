@@ -1,9 +1,12 @@
 mod car_view;
 mod controls;
 mod convert;
+mod effects;
 mod hud;
 mod race;
 mod records;
+mod settings;
+mod trail;
 mod world;
 
 use godot::prelude::*;

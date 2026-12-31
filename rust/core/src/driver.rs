@@ -22,7 +22,7 @@ impl Driver {
         let right = car.rot * Vec3::X;
         let angle = to.dot(right).atan2(to.dot(car.forward()));
 
-        let limit = self.safe_speed(track, s, speed);
+        let limit = self.safe_speed(car, track, s);
         Controls {
             steer: (angle * 2.6).clamp(-1.0, 1.0),
             throttle: if speed < limit { 1.0 } else { 0.0 },
@@ -32,14 +32,16 @@ impl Driver {
     }
 
     /// Fastest speed now that still allows braking for every corner ahead.
-    fn safe_speed(&self, track: &Track, s: f32, speed: f32) -> f32 {
-        let braking = 6.0 * self.skill;
+    fn safe_speed(&self, car: &Car, track: &Track, s: f32) -> f32 {
+        let speed = car.speed().max(0.0);
+        let here = track.road_grip(&track.at(s));
+        let braking = 6.0 * here * car.spec.grip * self.skill;
         let ahead = 20.0 + speed * speed / (2.0 * braking);
         let mut limit = f32::MAX;
         let mut distance = 0.0;
         while distance < ahead {
             let point = track.at(s + distance);
-            let grip = 9.81 * (1.0 + 0.35 * point.tarmac - 0.1 * point.dirt) * self.skill;
+            let grip = 9.81 * track.road_grip(&point) * car.spec.grip * self.skill;
             let corner = (grip / point.curvature.abs().max(1e-4)).sqrt();
             limit = limit.min((corner * corner + 2.0 * braking * distance).sqrt());
             distance += STEP;

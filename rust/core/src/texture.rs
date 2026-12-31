@@ -6,6 +6,7 @@ use glam::{Vec2, Vec3};
 use crate::mesh::Mesh;
 use crate::noise::Noise;
 use crate::rng::Rng;
+use crate::track::Season;
 use crate::{lerp, smoothstep};
 
 #[derive(Clone)]
@@ -423,6 +424,167 @@ pub fn spruce_sprig() -> Image {
     let mut image = image.halve().halve();
     image.bleed();
     image
+}
+
+/// Snow lying on a bough, thickest along the twigs.
+pub fn snowy(sprig: &Image) -> Image {
+    let noise = Noise::new(62);
+    let (w, h) = (sprig.width, sprig.height);
+    let cover = |x: i32, y: i32| {
+        let inside = x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h;
+        if inside {
+            sprig.get(x as usize, y as usize)[3]
+        } else {
+            0.0
+        }
+    };
+    Image::paint(w, h, |x, y| {
+        let [r, g, b, a] = sprig.get(x, y);
+        // How closely packed the needles are here.
+        let mut packed = 0.0;
+        for dx in -2..=2 {
+            for dy in -2..=2 {
+                packed += cover(x as i32 + dx * 2, y as i32 + dy * 2) / 25.0;
+            }
+        }
+        let lumps = noise.fbm(x as f32 / 22.0, y as f32 / 22.0, 3);
+        let snow = smoothstep(0.42, 0.8, packed + lumps * 0.45) * 0.92;
+        let light = 0.82 + 0.16 * noise.at(x as f32 / 5.0, y as f32 / 5.0);
+        [
+            lerp(r * 0.8, 0.86 * light, snow),
+            lerp(g * 0.8, 0.91 * light, snow),
+            lerp(b * 0.95, 0.98 * light, snow),
+            a,
+        ]
+    })
+}
+
+/// A leafless twig dividing again and again, with frost on its upper side.
+pub fn bare_twig() -> Image {
+    const S: f32 = 1024.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(52);
+    let mut twigs = vec![(
+        Vec2::new(S * 0.5, S * 0.995),
+        -std::f32::consts::FRAC_PI_2,
+        S * 0.24,
+        10.0f32,
+        0,
+    )];
+    while let Some((from, angle, length, width, level)) = twigs.pop() {
+        let mut at = from;
+        let mut heading = angle;
+        for k in 0..4 {
+            heading += rng.range(-0.16, 0.16);
+            let next = at + Vec2::from_angle(heading) * length / 4.0;
+            let (a, b) = (
+                width * (1.0 - 0.1 * k as f32),
+                width * (0.9 - 0.1 * k as f32),
+            );
+            let light = rng.range(0.8, 1.15);
+            stroke(&mut image, at, next, (a, b), |_| {
+                [0.2 * light, 0.155 * light, 0.125 * light]
+            });
+            let frost = Vec2::new(0.0, -a * 0.6);
+            stroke(
+                &mut image,
+                at + frost,
+                next + frost,
+                (a * 0.6, b * 0.6),
+                |_| [0.76, 0.81, 0.88],
+            );
+            at = next;
+            if level < 4 && k > 0 {
+                let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                twigs.push((
+                    at,
+                    heading + side * rng.range(0.45, 0.85),
+                    length * rng.range(0.6, 0.8),
+                    (width * 0.62).max(3.2),
+                    level + 1,
+                ));
+            }
+        }
+    }
+    let mut image = image.halve().halve();
+    image.bleed();
+    image
+}
+
+/// Wind-packed snow: soft lumps with a fine grain.
+pub fn snow() -> GroundTexture {
+    let (lumps, grain) = (Noise::tiling(101, 5), Noise::tiling(102, 128));
+    ground_texture(
+        5.0,
+        move |u, v| {
+            0.5 + 0.42 * lumps.fbm(u * 5.0, v * 5.0, 4) + 0.045 * grain.at(u * 128.0, v * 128.0)
+        },
+        |_, _, h| {
+            let light = 0.84 + 0.14 * h;
+            [light * 0.955, light * 0.98, light]
+        },
+    )
+}
+
+/// Lake ice seen from above: how white the cracks and bubbles are (red),
+/// deeper cracks (green), and dusting snow (blue).
+pub fn ice_marks() -> Image {
+    let (cells, fine, broad) = (
+        Noise::tiling(111, 5),
+        Noise::tiling(112, 12),
+        Noise::tiling(113, 4),
+    );
+    // Close to 1 along the border between two cells.
+    let crack = |cells: Noise, count: i32, u: f32, v: f32, width: f32| {
+        let wander = 0.22 * fine.fbm(u * 12.0, v * 12.0, 3);
+        let p = Vec2::new(u, v) * count as f32 + wander;
+        let (cx, cy) = (p.x.floor() as i32, p.y.floor() as i32);
+        let (mut first, mut second) = (f32::MAX, f32::MAX);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                let hash = cells.hash(cx + dx, cy + dy);
+                let part = |shift: u32| ((hash >> shift) & 255) as f32 / 255.0;
+                let centre = Vec2::new((cx + dx) as f32 + part(0), (cy + dy) as f32 + part(8));
+                let d = p.distance(centre);
+                if d < first {
+                    second = first;
+                    first = d;
+                } else if d < second {
+                    second = d;
+                }
+            }
+        }
+        smoothstep(width, 0.0, second - first)
+    };
+    Image::paint(512, 512, |x, y| {
+        let (u, v) = (x as f32 / 512.0, y as f32 / 512.0);
+        let bubbles = smoothstep(0.55, 0.8, pebbles(cells, 40, u, v).0)
+            * smoothstep(0.1, 0.5, broad.fbm(u * 4.0, v * 4.0, 3));
+        let sharp = crack(cells, 5, u, v, 0.028).max(crack(fine, 12, u, v, 0.03) * 0.45);
+        [
+            (sharp + bubbles * 0.5).min(1.0),
+            crack(broad, 4, u, v, 0.12),
+            0.5 + 0.62 * broad.fbm(u * 4.0, v * 4.0, 5),
+            1.0,
+        ]
+    })
+}
+
+/// Film-like colour grading: what a screen colour turns into.
+pub fn grade(season: Season, colour: Vec3) -> Vec3 {
+    let light = colour.dot(Vec3::new(0.3, 0.59, 0.11));
+    let (shadows, highlights, saturation) = match season {
+        Season::Summer => (Vec3::new(0.98, 1.0, 1.02), Vec3::new(1.03, 1.0, 0.95), 1.05),
+        Season::Winter => (Vec3::new(0.95, 1.0, 1.05), Vec3::new(1.05, 1.0, 0.94), 0.94),
+    };
+    let tint = shadows.lerp(highlights, smoothstep(0.15, 0.75, light));
+    let rich = Vec3::splat(light).lerp(colour, saturation) * tint;
+    // A gentle S curve.
+    let curve = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        lerp(x, x * x * (3.0 - 2.0 * x), 0.25)
+    };
+    Vec3::new(curve(rich.x), curve(rich.y), curve(rich.z))
 }
 
 /// A clump of blades with a few seed heads.
