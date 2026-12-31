@@ -25,7 +25,7 @@ The final balancing is still to come. [PLAN.md](PLAN.md) has the full design and
 
 **Windows** (64-bit): unpack `RoadwayRacer-windows.zip` and start `RoadwayRacer.exe`. Keep `mini_racer.dll` in the same folder.
 
-**Mac** (macOS 11 or later): unpack `RoadwayRacer.zip` and open the app. Apple does not know its maker, so the first time macOS refuses: go to System Settings, Privacy & Security, and choose Open Anyway.
+**Mac** (made for an M1 or newer with macOS 13 or later; Intel Macs are untested): unpack `RoadwayRacer.zip` and open the app. Apple does not know its maker, so the first time macOS refuses: go to System Settings, Privacy & Security, and choose Open Anyway.
 
 If the game stutters, choose a lower quality or resolution in the settings.
 

@@ -45,8 +45,9 @@ jobs:
           game="$(ls "$app"/Contents/MacOS/* | head -1)"
           "$game" --headless --fixed-fps 30 --quit-after 5400 -- --demo --low --stage --seed=4 2>&1 | tee shots/drive.log
           grep -q "finished in" shots/drive.log
-          # This machine's graphics chip is a pretend one that cannot take the
-          # larger shaders of the desktop renderer, so the phone's is tried too.
+          # This machine's graphics chip is a pretend one that takes only 16
+          # samplers for each shader, so its pictures lack the road and some
+          # paint. Chips from the M1 on have no such limit.
           for way in forward_plus mobile; do
             "$game" --rendering-method $way --resolution 1280x720 --write-movie "$PWD/shots/$way.png" --fixed-fps 30 --quit-after 90 -- --demo --medium --stage --seed=4 --at=450 > shots/$way.log 2>&1 || true
             find shots -name "$way*.png" | sort | sed '$d' | xargs rm -f
