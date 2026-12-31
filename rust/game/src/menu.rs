@@ -2,7 +2,7 @@
 //! covers a paused or finished race.
 
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit};
+use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit, Os};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use racer_core::garage::Model;
@@ -181,6 +181,9 @@ impl Menu {
             .connect_other(race, |race: &mut Race, text| {
                 race.enter_code(&text.to_string());
             });
+        // iPhone apps cannot close themselves.
+        root.get_node_as::<Control>("%Quit")
+            .set_visible(!Os::singleton().has_feature("ios"));
         if let Some(mut theme) = root.get_theme() {
             look::dress(&mut theme);
         }

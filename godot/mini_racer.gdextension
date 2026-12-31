@@ -10,3 +10,7 @@ windows.debug.x86_64 = "res://../rust/target/x86_64-pc-windows-gnu/release/mini_
 windows.release.x86_64 = "res://../rust/target/x86_64-pc-windows-gnu/release/mini_racer.dll"
 android.debug.arm64 = "res://../rust/target/aarch64-linux-android/release/libmini_racer.so"
 android.release.arm64 = "res://../rust/target/aarch64-linux-android/release/libmini_racer.so"
+macos.debug = "res://apple/macos/libmini_racer.dylib"
+macos.release = "res://apple/macos/libmini_racer.dylib"
+ios.debug = "res://apple/ios/libmini_racer.dylib"
+ios.release = "res://apple/ios/libmini_racer.dylib"
