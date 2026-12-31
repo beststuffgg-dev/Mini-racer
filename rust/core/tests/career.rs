@@ -308,7 +308,6 @@ fn prepared(entry: Entry) -> CarSpec {
         (Course::Circuit, Season::Winter) => 6,
         (Course::Offroad, Season::Winter) => 5,
         (Course::Offroad, _) => 4,
-        (Course::Street, Season::Winter) => 5,
         (Course::Circuit | Course::Street, _) => 1,
         _ => 0,
     };
@@ -342,6 +341,7 @@ fn a_good_driver_can_work_up_through_the_career() {
             "{course:?} {season:?} {}: places {places:?}",
             entry.is_second()
         );
+        assert_ne!(places[0], 1, "too easy: {entry:?}");
         if places[2..]
             .iter()
             .all(|place| *place > entry.place_needed())

@@ -32,7 +32,27 @@ const RATINGS: [f32; 4] = [285.0, 305.0, 325.0, 350.0];
 const SECOND_RATING: f32 = 10.0;
 const SECOND_RAISE: f32 = 1.2;
 /// How close to the limit they dare to go, compared to a quick race.
-const NERVES: [f32; 4] = [0.86, 0.88, 0.885, 0.88];
+/// Measured for each road, so that the winner takes about 0.94 of the pace in
+/// the first event of a kind, or a little more, and 0.92 in the last.
+#[rustfmt::skip]
+const NERVES: [f32; EVENTS] = [
+    1.0, 1.0, 1.0, 1.0,
+    0.75, 0.85, 0.89, 0.885,
+    0.81, 0.91, 0.86, 0.905,
+    0.785, 0.945, 0.835, 0.91,
+    1.0, 1.0, 1.0, 1.0,
+    1.0, 1.0, 1.0, 1.0,
+    0.845, 0.835, 0.835, 0.925,
+    0.86, 0.91, 0.82, 0.91,
+    0.815, 0.845, 0.885, 0.82,
+    1.0, 1.0, 1.0, 1.0,
+];
+/// Drag races are over in seconds, so they pay less.
+const DRAG_PRIZE: f32 = 0.5;
+/// What an event pays when it is done no better than before, as a share of the
+/// prize for winning it, and the same for a drag race.
+const AGAIN: f32 = 0.5;
+const DRAG_AGAIN: f32 = 0.2;
 /// How far ahead of opponents the player's car can get.
 const LEAD: f32 = 30.0;
 /// The most that repairs take, as a share of the prize.
@@ -69,7 +89,7 @@ pub const PARS: [f32; EVENTS] = [
     11.9, 11.6, 11.2, 11.2,
 ];
 /// Times of the others on a rally stage, compared to that.
-const PACES: [f32; 5] = [1.0, 1.03, 1.06, 1.1, 1.15];
+const PACES: [f32; 5] = [0.97, 1.02, 1.07, 1.12, 1.17];
 /// How much slower they all are in the first to fourth event.
 const EASE: [f32; 4] = [1.12, 1.08, 1.04, 1.0];
 
@@ -132,11 +152,7 @@ impl Entry {
 
     /// The place it takes to open the next one.
     pub fn place_needed(self) -> usize {
-        if self.event().course == Course::Drag {
-            1
-        } else {
-            3
-        }
+        if self.is_drag() { 1 } else { 3 }
     }
 
     pub fn rating(self) -> f32 {
@@ -145,13 +161,18 @@ impl Entry {
     }
 
     pub fn nerve(self) -> f32 {
-        NERVES[self.step()]
+        NERVES[self.0]
     }
 
     pub fn prize(self, place: usize) -> u32 {
         let prize = PRIZES[place.clamp(1, PRIZES.len()) - 1];
         let more = if self.is_second() { SECOND_RAISE } else { 1.0 };
-        (prize as f32 * RAISES[self.step()] * more / 10.0).round() as u32 * 10
+        let less = if self.is_drag() { DRAG_PRIZE } else { 1.0 };
+        in_tens(prize as f32 * RAISES[self.step()] * more * less)
+    }
+
+    fn is_drag(self) -> bool {
+        self.event().course == Course::Drag
     }
 
     /// What the driver who sets the pace takes, in a car like the rivals'.
@@ -180,6 +201,10 @@ impl Entry {
         (self.event().course == Course::Stage)
             .then(|| PACES.map(|pace| pace * self.par() * self.ease()))
     }
+}
+
+fn in_tens(credits: f32) -> u32 {
+    (credits / 10.0).round() as u32 * 10
 }
 
 /// How good opponents are for a player with a car of this `rating`.
@@ -356,13 +381,28 @@ impl Career {
         enough
     }
 
-    /// Settles an event. Each star pays the prize for the place once. Events
-    /// that were won before pay half, unless there are more stars than ever.
+    /// What each star would pay for this result. It is less if neither the
+    /// place nor the stars are better than before, and coming second again
+    /// never pays more than winning again.
+    pub fn worth(&self, entry: Entry, place: usize, stars: usize) -> u32 {
+        let prize = entry.prize(place);
+        let best = self.place(entry).unwrap_or(usize::MAX);
+        if place < best || stars > self.stars(entry) {
+            return prize;
+        }
+        let share = if entry.is_drag() { DRAG_AGAIN } else { AGAIN };
+        if best == 1 {
+            in_tens(prize as f32 * share)
+        } else {
+            prize.min(in_tens(entry.prize(1) as f32 * share))
+        }
+    }
+
+    /// Settles an event. Each star pays what it is worth once.
     pub fn finish(&mut self, entry: Entry, place: usize, time: f32, damage: &Damage) -> Payout {
         let stars = entry.targets().stars(time);
         let closed: Vec<Entry> = entry.opens().filter(|next| !self.is_open(*next)).collect();
-        let again = self.place(entry) == Some(1) && stars <= self.stars(entry);
-        let prize = entry.prize(place) / if again { 2 } else { 1 } * stars as u32;
+        let prize = self.worth(entry, place, stars) * stars as u32;
         let harm = damage.engine + damage.wheels.iter().sum::<f32>() / 4.0;
         let repairs = (600.0 * harm).min(prize as f32 * DEAREST) as u32 / 10 * 10;
         self.credits += prize - repairs;
@@ -554,6 +594,27 @@ mod tests {
         assert_eq!(drive(1, targets.three), (3, 1500));
         assert_eq!(career.stars(entry), 3);
         assert_eq!(career.next_up(Course::Circuit), Entry(24));
+    }
+
+    #[test]
+    fn doing_no_better_never_pays_more_than_winning_again() {
+        let fine = Damage::default();
+        for entry in [Entry(4), Entry(16)] {
+            let mut career = Career::default();
+            let mut drive = |place| career.finish(entry, place, 1.0, &fine).prize;
+            assert_eq!(drive(2), 3 * entry.prize(2));
+            let second = drive(2);
+            assert_eq!(drive(1), 3 * entry.prize(1));
+            assert!(second <= drive(1));
+        }
+        // Drag races are short, so doing them over and over pays little.
+        assert!(entry_again(16) * 4 < entry_again(4));
+    }
+
+    fn entry_again(entry: usize) -> u32 {
+        let mut career = Career::default();
+        career.finish(Entry(entry), 1, 1.0, &Damage::default());
+        career.worth(Entry(entry), 1, stars::MOST)
     }
 
     #[test]

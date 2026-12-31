@@ -80,7 +80,9 @@ impl Model {
     /// In credits. The quicker the car, the steeper it gets.
     pub fn price(self) -> u32 {
         let rating = Figures::of(&self.spec()).rating();
-        let price = 2500.0 * ((rating - 268.0) * 0.0152).exp();
+        let more = rating - 268.0;
+        let steep = if more > 0.0 { 0.0175 } else { 0.0152 };
+        let price = 2500.0 * (more * steep).exp();
         (price / 100.0).round() as u32 * 100
     }
 

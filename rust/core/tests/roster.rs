@@ -136,7 +136,7 @@ fn cars_keep_to_their_limits() {
         let spec = model.spec();
         assert!((500.0..3600.0).contains(&spec.mass), "{model:?}");
         assert!(spec.redline < 8001.0, "{model:?}: torque ends at 8000");
-        assert!((900..60_000).contains(&model.price()), "{model:?}");
+        assert!((900..95_000).contains(&model.price()), "{model:?}");
         for wanted in [285.0, 350.0] {
             let rating = Figures::of(&matched(&spec, wanted)).rating();
             assert!((rating - wanted).abs() < 3.0, "{model:?}: {rating}");

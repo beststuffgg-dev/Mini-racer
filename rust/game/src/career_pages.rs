@@ -259,14 +259,13 @@ impl CareerPages {
             } else {
                 format!(" {needed} opens {}.", closed.join(" and "))
             };
-            let worth = entry.prize(1);
-            let won = career.place(entry) == Some(1);
-            let pays = match (won, career.stars(entry)) {
-                (true, MOST) => format!("{} a star", thousands(worth / 2)),
-                (true, _) => format!("{} a star, half without a new one", thousands(worth)),
-                (false, _) => format!("{} a star", thousands(worth)),
-            };
-            format!("1st pays {pays}.{opens}")
+            let most = career.worth(entry, 1, MOST);
+            let again = career.worth(entry, 1, career.stars(entry));
+            let mut pays = format!("1st pays {} a star", thousands(most));
+            if again < most {
+                pays += &format!(", {} without a new one", thousands(again));
+            }
+            format!("{pays}.{opens}")
         } else {
             let before = entry.before().map_or(String::new(), |e| setting(e.event()));
             format!("Finish {before} {needed} to open this.")

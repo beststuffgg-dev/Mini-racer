@@ -17,7 +17,7 @@ Roadway Racer is a small street and rally racing game for Android, Windows and M
 - **Damage.** Parts bend, come loose and fall off, and it shows in how the car drives.
 - **A radio.** Six stations play synthwave, house, funk, rock, drum and bass, and arcade tunes. The game composes every song itself, so they do not run out.
 
-The final balancing is still to come. [PLAN.md](PLAN.md) has the full design and what is left to do.
+[PLAN.md](PLAN.md) has the full design and what is left to do.
 
 ## Installing
 

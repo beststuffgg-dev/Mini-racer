@@ -109,18 +109,21 @@ A test tries every part on every car where it should help and fails if it does n
 | Source or cost | Value `[P]` | Reason |
 | --- | --- | --- |
 | To start with | 500 and the rally hatch | The cheapest part at once, to learn what the garage does |
-| Win an event | 1,000 a star in summer, up to 2,000 in winter | Sets the scale for all prices |
+| Win an event | 1,000 a star in summer, up to 2,000 in winter, and a fifth more in the second event of a season | Sets the scale for all prices |
+| Drag races | Half of that | They are over in 12 seconds |
 | 2nd, 3rd, any other place | 60%, 45%, 30% | A bad race still moves you forward |
-| Another drive in an event already won, without a new star | 50% | Stops grinding one event being the best option |
+| Another drive with no better place and no new star | 50% once it is won, 20% in a drag race. Before that the usual prize, but no more than winning again | Stops grinding one event, or losing on purpose, being the best option |
 | Repairs | Up to 40% of the prize | Crashing costs, but never leaves you with less |
 | Parts | 400 to 2,800 | Half a win to nearly three |
 | Cars slower than the first one | 900 to 4,000 | A change of style for a win or two |
-| Quicker cars | 4,000 to 24,000 | Worked out from the rating, so the last bit of speed costs most |
-| The two fastest cars | 41,000 and 50,000 | Long-term goal |
+| Quicker cars | 4,000 to 39,000 | Worked out from the rating, so the last bit of speed costs most |
+| The two fastest cars | 61,600 and 91,000 | Long-term goal: all 40 events bring in about 30,000 for a careful driver, 96,000 for a good one and 175,000 with every star |
 
 Each kind of race has four events, one for each season: summer, spring, autumn and winter. The next one opens with a third place, or a win in a drag race. Rally places are decided by five set times. Outside the career, any car can be tried.
 
 Every finish earns one to three stars, by time. Each star pays the prize for the place once `[P]`. The pace is that of a careful computer driver: in a car like the rivals' for career events, and in your own for random roads. Two stars take 99% of its time and three stars 93% `[P]`; on the first three rally stages by day and at night there is up to 6% more time. In drag races the pace is perfect timing, and the shares are 108% and 103.5% `[P]`. An event that is already won pays half, unless it brings a new star. Random races pay 2 credits a star for each second of the pace, 50 at the least `[P]`, so about 240 for one star on a stage, against 300 to 1,000 in the easiest career event.
+
+How daring the rivals are is measured for each road, so that the winner takes about 94% of the pace in the first event of a kind and 92% in the last. Winning and three stars therefore take about the same drive. On a rally stage the time to beat is 97% of the pace and third place 107%, plus 12% in summer, 8% in spring and 4% in autumn.
 
 In the career a ghost drives at the pace of the next star. With three stars it is your own best drive.
 
@@ -313,7 +316,7 @@ Done when: the medium tier holds its frame-rate target on your phone.
 
 **5. Full roster.** 80 cars. Done: ten cars in each of eight classes, each with its own body, weight, power, gears, grip and driven wheels, and rivals from the class of the player's car. Tests drive every car round a circuit and an off-road loop, try every part on every car, and hold them to a triangle budget. Garage prices follow the rating. Every car also has an interior made to its measurements, with doors, seats, a wheel and dials that move. A test looks every way from each driver's seat for gaps.
 
-**6. Release.** Sound and music, balancing, settings polish, release builds. Done so far: a radio with six stations whose songs are composed while driving, volume settings for music and car, a handbrake that stops the car as well as sliding it, views that no longer cut into the car, simpler shapes in the distance that let everything be drawn further out, and builds with the release version of the engine. Also a career of picture cards with day and night events, a garage apart from the shop, vibration for lost grip and rough ground, settings for resolution, vibration and three kinds of touch steering, and a Mac version. An iPhone version was tried and dropped. All cars, and their insides, are now shaped after real ones that you approved, without badges or real names, and an airport pod joined the classics. Still to come: a last look at prices and rewards after you have driven a while, and a signing key of your own.
+**6. Release.** Sound and music, balancing, settings polish, release builds. Done so far: a radio with six stations whose songs are composed while driving, volume settings for music and car, a handbrake that stops the car as well as sliding it, views that no longer cut into the car, simpler shapes in the distance that let everything be drawn further out, and builds with the release version of the engine. Also a career of picture cards with day and night events, a garage apart from the shop, vibration for lost grip and rough ground, settings for resolution, vibration and three kinds of touch steering, and a Mac version. An iPhone version was tried and dropped. All cars, and their insides, are now shaped after real ones that you approved, without badges or real names, and an airport pod joined the classics. Races give stars by time, and prices, prizes and rivals have had their final balancing. Still to come: a signing key of your own.
 
 ## 13. Open questions
 
