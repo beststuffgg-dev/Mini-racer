@@ -156,6 +156,19 @@ unique_name_in_owner = true
 size_flags_horizontal = 3
 text = "New stage"
 
+[node name="Code" type="LineEdit" parent="UI/Menu/Panel/Items/Stage"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_colors/font_selected_color = Color(0.09, 0.07, 0.055, 1)
+theme_override_colors/selection_color = Color(1, 0.75, 0.3, 1)
+theme_override_colors/caret_color = Color(1, 0.75, 0.3, 1)
+tooltip_text = "Stage code: type one to drive that stage"
+placeholder_text = "Code"
+alignment = 1
+max_length = 8
+select_all_on_focus = true
+
 [node name="Cars" type="HBoxContainer" parent="UI/Menu/Panel/Items"]
 unique_name_in_owner = true
 theme_override_constants/separation = 8

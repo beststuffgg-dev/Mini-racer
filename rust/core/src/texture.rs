@@ -699,7 +699,11 @@ pub fn cobbles() -> Image {
     let stone = |x: usize, y: usize| {
         let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
         let row = v * ROWS as f32;
-        let shift = if (row as usize).is_multiple_of(2) { 0.0 } else { 0.5 };
+        let shift = if (row as usize).is_multiple_of(2) {
+            0.0
+        } else {
+            0.5
+        };
         let along = u * 8.0 + shift;
         let hash = cells.hash((along as i32) % 8, row as i32);
         let part = |by: u32| ((hash >> by) & 255) as f32 / 255.0;

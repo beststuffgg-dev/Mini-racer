@@ -103,4 +103,12 @@ pub fn dress(theme: &mut Gd<Theme>) {
         let style = style(&glass, Vector2::new(sideways, 10.0));
         theme.set_stylebox(state, kind, &style);
     }
+    for (state, rim) in [("normal", 0.0), ("focus", 0.9)] {
+        let glass = Glass {
+            rim,
+            ..pill([0.03, 0.025, 0.02], 0.7)
+        };
+        let style = style(&glass, Vector2::new(18.0, 10.0));
+        theme.set_stylebox(state, "LineEdit", &style);
+    }
 }

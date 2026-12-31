@@ -2,6 +2,7 @@ mod car_view;
 mod controls;
 mod convert;
 mod effects;
+mod ghost_view;
 mod hud;
 mod light;
 mod look;
@@ -11,6 +12,7 @@ mod plants;
 mod race;
 mod records;
 mod settings;
+mod switches;
 mod trail;
 mod world;
 

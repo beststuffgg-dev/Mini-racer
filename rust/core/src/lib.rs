@@ -5,8 +5,10 @@
 //! seconds, kilograms and radians.
 
 pub mod car_model;
+pub mod code;
 pub mod driver;
 pub mod garage;
+pub mod ghost;
 pub mod glass;
 pub mod ground;
 pub mod mesh;

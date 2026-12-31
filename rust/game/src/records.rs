@@ -1,13 +1,16 @@
-//! Best times, kept in the player's own folder.
+//! Best times and the drives that set them, kept in the player's own folder.
 
-use godot::classes::ConfigFile;
+use godot::classes::file_access::ModeFlags;
+use godot::classes::{ConfigFile, DirAccess, FileAccess};
 use godot::prelude::*;
 use racer_core::garage::Model;
+use racer_core::ghost::Ghost;
 use racer_core::track::{GENERATOR_VERSION, Season};
 
 use crate::settings::season_name;
 
 const FILE: &str = "user://times.cfg";
+const GHOSTS: &str = "user://ghosts";
 
 /// Time at each split, with the finish last.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -46,7 +49,7 @@ pub fn best(seed: u32, season: Season, car: Model) -> Times {
     )
 }
 
-pub fn save(seed: u32, season: Season, car: Model, times: &Times) {
+pub fn save(seed: u32, season: Season, car: Model, times: &Times, drive: &Ghost) {
     let mut file = ConfigFile::new_gd();
     let _ = file.load(FILE);
     let splits = PackedFloat32Array::from(times.0.as_slice());
@@ -55,6 +58,29 @@ pub fn save(seed: u32, season: Season, car: Model, times: &Times) {
     if result != godot::global::Error::OK {
         godot_error!("Could not save best times: {result:?}");
     }
+
+    let _ = DirAccess::make_dir_absolute(GHOSTS);
+    let path = ghost_file(seed, season, car);
+    let bytes = PackedByteArray::from(drive.to_bytes());
+    let saved =
+        FileAccess::open(&path, ModeFlags::WRITE).is_some_and(|mut file| file.store_buffer(&bytes));
+    if !saved {
+        godot_error!("Could not save the ghost {path}");
+    }
+}
+
+fn ghost_file(seed: u32, season: Season, car: Model) -> String {
+    format!("{GHOSTS}/{}.ghost", section(seed, season, car))
+}
+
+/// The drive that set the best time, if there is one.
+pub fn ghost(seed: u32, season: Season, car: Model) -> Option<Ghost> {
+    let path = ghost_file(seed, season, car);
+    if !FileAccess::file_exists(&path) {
+        return None;
+    }
+    let ghost = Ghost::from_bytes(FileAccess::get_file_as_bytes(&path).as_slice());
+    ghost.filter(|ghost| !ghost.is_empty())
 }
 
 pub fn format_time(seconds: f32) -> String {

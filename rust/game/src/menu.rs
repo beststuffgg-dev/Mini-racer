@@ -2,7 +2,7 @@
 //! panel and show different rows of it.
 
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, Control, HBoxContainer, Label, PanelContainer};
+use godot::classes::{Button, Control, HBoxContainer, Label, LineEdit, PanelContainer};
 use godot::prelude::*;
 use racer_core::garage::Model;
 use racer_core::ground::Season;
@@ -41,6 +41,7 @@ pub struct Menu {
     details: Gd<Label>,
     go: Gd<Button>,
     restart: Gd<Button>,
+    code: Gd<LineEdit>,
     cars: Vec<(Model, Gd<Button>)>,
     seasons: Vec<(Season, Gd<Button>)>,
     quality: Gd<Button>,
@@ -71,6 +72,12 @@ impl Menu {
                 .map(|(choice, node)| button(&root.get_path_to(&node).to_string(), choice))
                 .collect()
         };
+        let code = root.get_node_as::<LineEdit>("%Code");
+        code.signals()
+            .text_submitted()
+            .connect_other(race, |race: &mut Race, text| {
+                race.enter_code(&text.to_string());
+            });
         let cars = row("%Cars", Model::ALL.map(Choice::Car).to_vec());
         let seasons = row("%Seasons", Season::ALL.map(Choice::Season).to_vec());
         if let Some(mut theme) = root.get_theme() {
@@ -83,6 +90,7 @@ impl Menu {
             details: root.get_node_as("%Details"),
             go: button("%Go", Choice::Go),
             restart: button("%Restart", Choice::Restart),
+            code,
             cars: Model::ALL.into_iter().zip(cars).collect(),
             seasons: Season::ALL.into_iter().zip(seasons).collect(),
             quality: button("%Quality", Choice::Quality),
@@ -136,6 +144,15 @@ impl Menu {
             .filter(|_| at_title)
             .unwrap_or(first)
             .grab_focus();
+    }
+
+    pub fn show_code(&mut self, code: &str) {
+        self.code.set_text(code);
+    }
+
+    pub fn refuse_code(&mut self) {
+        self.details.set_text("No stage has that code");
+        self.code.select_all();
     }
 
     pub fn show_settings(&mut self, settings: &Settings) {

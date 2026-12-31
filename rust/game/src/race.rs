@@ -7,8 +7,9 @@ use godot::classes::{
     Node3D, Os,
 };
 use godot::prelude::*;
+use racer_core::code;
 use racer_core::driver::Driver;
-use racer_core::garage::Model;
+use racer_core::ghost::Ghost;
 use racer_core::glam::{Quat, Vec3};
 use racer_core::rng::Rng;
 use racer_core::scenery::{ObstacleKind, Scenery};
@@ -20,11 +21,13 @@ use crate::car_view::CarView;
 use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
 use crate::effects::MotionBlur;
+use crate::ghost_view::GhostView;
 use crate::hud::{Hud, HudState, Lamps};
 use crate::menu::{Choice, Menu, Occasion};
 use crate::pace::{self, Pace, Watch};
 use crate::records::{self, Times, format_time};
-use crate::settings::{Quality, Settings, season_name};
+use crate::settings::{Quality, Settings};
+use crate::switches::Switches;
 use crate::trail::Trails;
 use crate::world::World;
 
@@ -66,6 +69,10 @@ struct Stage {
     last_car: Car,
     view: CarView,
     trails: Trails,
+    /// The best drive here so far, on show.
+    rival: Option<GhostView>,
+    /// This drive.
+    recording: Ghost,
     time: f32,
     /// How long the engine has been broken.
     dead_for: f32,
@@ -75,66 +82,6 @@ struct Stage {
     split_shown: Option<(f32, f32)>,
     /// How long the car has been off the course or on its roof.
     stuck_for: f32,
-}
-
-/// Command line switches for testing, after `--`.
-#[derive(Default)]
-struct Switches {
-    demo: bool,
-    /// Drive straight on, into whatever is there.
-    crash: bool,
-    touch: bool,
-    /// Print what every tenth frame costs to draw.
-    stats: bool,
-    /// Circle the car with the camera, to look at its model.
-    orbit: bool,
-    look: f32,
-    /// Raises the eye while looking that way.
-    above: f32,
-    car: Option<Model>,
-    season: Option<Season>,
-    quality: Option<Quality>,
-    seed: Option<u32>,
-    start_at: Option<f32>,
-}
-
-impl Switches {
-    fn read() -> Self {
-        let mut switches = Self::default();
-        for argument in Os::singleton().get_cmdline_user_args().as_slice() {
-            let argument = argument.to_string();
-            let (name, value) = argument.split_once('=').unwrap_or((&argument, ""));
-            match name {
-                "--demo" => switches.demo = true,
-                "--crash" => switches.crash = true,
-                "--look" => {
-                    switches.look = value.parse::<f32>().unwrap_or(0.0).to_radians();
-                }
-                "--above" => switches.above = value.parse().unwrap_or(0.0),
-                "--stats" => switches.stats = true,
-                "--orbit" => switches.orbit = true,
-                "--touch" => switches.touch = true,
-                "--low" => switches.quality = Some(Quality::Low),
-                "--medium" => switches.quality = Some(Quality::Medium),
-                "--high" => switches.quality = Some(Quality::High),
-                "--car" => {
-                    switches.car = Model::ALL.into_iter().find(|m| m.id() == value);
-                }
-                "--seed" => switches.seed = value.parse().ok(),
-                "--at" => switches.start_at = value.parse().ok(),
-                _ => {
-                    let season = Season::ALL
-                        .into_iter()
-                        .find(|s| name == format!("--{}", season_name(*s)));
-                    if season.is_none() {
-                        godot_warn!("Unknown switch {argument}");
-                    }
-                    switches.season = season.or(switches.season);
-                }
-            }
-        }
-        switches
-    }
 }
 
 #[derive(GodotClass)]
@@ -221,6 +168,7 @@ impl INode3D for Race {
             !(self.switches.demo || self.switches.crash || self.switches.start_at.is_some());
         let mut menu = Menu::new(&self.menu_root, &self.to_gd());
         menu.show_settings(&self.settings);
+        menu.show_code(&code::encode(self.seed, self.settings.season));
         self.menu = Some(menu);
     }
 
@@ -309,7 +257,7 @@ impl Race {
             Choice::Restart => self.load(self.seed),
             Choice::NewStage => {
                 let now = godot::classes::Time::singleton().get_ticks_usec();
-                self.load(1 + Rng::new(now).below(9999) as u32);
+                self.load(1 + Rng::new(now).below(code::LAST_SEED as usize) as u32);
             }
             Choice::Car(car) => {
                 let changed = self.settings.car != car;
@@ -345,8 +293,21 @@ impl Race {
         }
     }
 
+    /// Goes to the stage whose code was typed in.
+    pub fn enter_code(&mut self, text: &str) {
+        if let Some((seed, season)) = code::decode(text) {
+            self.settings.season = season;
+            self.settings_changed();
+            self.load(seed);
+        } else {
+            self.menu().refuse_code();
+        }
+    }
+
     fn load(&mut self, seed: u32) {
         self.seed = seed;
+        let code = code::encode(seed, self.settings.season);
+        self.menu().show_code(&code);
         self.menu().close();
         self.loading.set_visible(true);
         self.hud.set_visible(false);
@@ -356,6 +317,9 @@ impl Race {
             stage.view.root.queue_free();
             stage.trails.root.queue_free();
             stage.view.debris().clone().queue_free();
+            if let Some(rival) = &mut stage.rival {
+                rival.root.queue_free();
+            }
         }
         self.phase = Phase::Loading(3);
     }
@@ -381,6 +345,12 @@ impl Race {
         self.base_mut().add_child(view.debris());
         self.base_mut().add_child(&view.root);
 
+        let rival = records::ghost(self.seed, season, model)
+            .map(|ghost| GhostView::build(ghost, &model.shape(), &car));
+        if let Some(rival) = &rival {
+            self.base_mut().add_child(&rival.root);
+        }
+
         self.camera_heading = car.forward();
         self.stage = Some(Stage {
             best: records::best(self.seed, season, model),
@@ -392,6 +362,8 @@ impl Race {
             car,
             view,
             trails,
+            rival,
+            recording: Ghost::default(),
             time: 0.0,
             dead_for: 0.0,
             splits: Times::default(),
@@ -461,6 +433,9 @@ impl Race {
         stage.view.mute();
         stage.view.rehearse(true);
         stage.trails.update(&stage.car, &stage.track);
+        if let Some(rival) = &mut stage.rival {
+            rival.rehearse(&stage.car);
+        }
         self.camera
             .look_at_from_position(vector(eye), vector(target));
         self.update_effects(DT);
@@ -590,6 +565,7 @@ impl Race {
             return;
         }
 
+        stage.recording.record(stage.time, &stage.car);
         stage.time += DT;
         if stage.car.damage.engine_dead() {
             stage.dead_for += DT;
@@ -661,6 +637,7 @@ impl Race {
                 self.settings.season,
                 self.settings.car,
                 &stage.splits,
+                &stage.recording,
             );
         }
         self.open_menu(
@@ -753,6 +730,15 @@ impl Race {
             delta,
         );
         stage.trails.update(&stage.car, &stage.track);
+        if let Some(rival) = &mut stage.rival {
+            let shown = matches!(self.phase, Phase::Countdown(_) | Phase::Racing);
+            let since = if self.phase == Phase::Racing {
+                self.unspent
+            } else {
+                0.0
+            };
+            rival.update(stage.time + since, shown);
+        }
         self.move_camera(blend, delta);
         self.update_effects(delta);
         if self.phase != Phase::Title {
