@@ -1,7 +1,7 @@
 //! Draws every car on one sheet for each class, with its figures:
 //! `cargo run --release -p racer_core --example cars -- some/folder`
-//! With the ids of cars after the folder it draws only those, each large and
-//! from six sides.
+//! With the ids of cars after the folder it draws only those, each large, from
+//! six sides and twice from inside.
 
 use std::fs;
 use std::io::Write;
@@ -9,7 +9,8 @@ use std::io::Write;
 use racer_core::car_model::{self, Material};
 use racer_core::figures::Figures;
 use racer_core::garage::Model;
-use racer_core::glam::{Quat, Vec3};
+use racer_core::glam::{Affine3A, Quat, Vec3};
+use racer_core::interior::{self, Cockpit};
 use racer_core::livery;
 use racer_core::mesh::Mesh;
 use racer_core::roster::Class;
@@ -40,9 +41,76 @@ struct Sheet {
     depth: Vec<f32>,
 }
 
-fn draw(sheet: &mut Sheet, corner: (usize, usize), model: Model, turn: Quat, size: Scale) {
+/// Where a view is seen from.
+#[derive(Clone, Copy)]
+enum View {
+    /// From far away, after this turn.
+    Outside(Quat),
+    /// From a place inside, looking down by an angle, with pixels to a unit at
+    /// a distance of one metre.
+    Inside(Vec3, f32, f32),
+}
+
+/// Nothing nearer than this is drawn from inside.
+const NEAR: f32 = 0.05;
+
+impl View {
+    /// Sees a point of the car. The last number grows towards the eye.
+    fn turned(self, p: Vec3) -> Vec3 {
+        match self {
+            View::Outside(turn) => turn * p,
+            View::Inside(eye, down, _) => Quat::from_rotation_x(down) * (p - eye),
+        }
+    }
+
+    fn eye(self) -> Vec3 {
+        match self {
+            View::Outside(_) => Vec3::ZERO,
+            View::Inside(eye, ..) => eye,
+        }
+    }
+
+    fn placed(self, q: Vec3, size: Scale) -> Vec3 {
+        let (wide, tall) = (size.wide as f32 / 2.0, size.tall as f32 / 2.0);
+        match self {
+            View::Outside(turn) => {
+                let middle = 0.62 * (turn * Vec3::Y).y;
+                Vec3::new(
+                    wide + q.x * size.metre,
+                    tall - (q.y - middle) * size.metre,
+                    q.z,
+                )
+            }
+            View::Inside(_, _, pixels) => {
+                let near = -1.0 / q.z;
+                Vec3::new(wide + q.x * near * pixels, tall - q.y * near * pixels, near)
+            }
+        }
+    }
+
+    /// The part of a triangle in front of the eye.
+    fn seen(self, p: [Vec3; 3]) -> Vec<Vec3> {
+        if matches!(self, View::Outside(_)) {
+            return p.to_vec();
+        }
+        let mut kept = Vec::new();
+        for k in 0..3 {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            if a.z < -NEAR {
+                kept.push(a);
+            }
+            if (a.z < -NEAR) != (b.z < -NEAR) {
+                kept.push(a.lerp(b, (-NEAR - a.z) / (b.z - a.z)));
+            }
+        }
+        kept
+    }
+}
+
+fn draw(sheet: &mut Sheet, corner: (usize, usize), model: Model, view: View, size: Scale) {
     let shape = model.shape();
     let skin = livery::livery(&shape);
+    let inside = matches!(view, View::Inside(..));
     let mut meshes: Vec<(Material, Mesh)> = car_model::body(&shape)
         .into_iter()
         .flat_map(|part| part.surfaces)
@@ -63,65 +131,89 @@ fn draw(sheet: &mut Sheet, corner: (usize, usize), model: Model, turn: Quat, siz
             meshes.push((material, mesh));
         }
     }
+    if inside {
+        meshes.extend(interior::interior(&shape).surfaces);
+        let cockpit = Cockpit::of(&shape);
+        let mut moving = |at, lean: f32, surfaces: Vec<(Material, Mesh)>| {
+            let place = Affine3A::from_rotation_translation(Quat::from_rotation_x(-lean), at);
+            for (material, mesh) in surfaces {
+                let mut placed = Mesh::default();
+                placed.append(&mesh, place);
+                meshes.push((material, placed));
+            }
+        };
+        let needle = || vec![(Material::Dial, interior::needle(cockpit.dial_radius))];
+        moving(
+            cockpit.wheel,
+            cockpit.wheel_lean,
+            interior::steering_wheel(&shape),
+        );
+        for dial in cockpit.dials {
+            moving(dial, cockpit.dial_lean, needle());
+        }
+    }
     let sun = Vec3::new(-0.45, 0.8, 0.5).normalize();
-    let place = |p: Vec3| {
-        let q = turn * p;
-        Vec3::new(
-            size.wide as f32 / 2.0 + q.x * size.metre,
-            size.tall as f32 * 0.5 - (q.y - 0.62 * (turn * Vec3::Y).y) * size.metre,
-            q.z,
-        )
-    };
     for (material, mesh) in &meshes {
         for face in mesh.indices.chunks(3) {
             let at = [0, 1, 2].map(|k| face[k] as usize);
-            let p = at.map(|i| place(mesh.positions[i]));
-            let [a, b, c] = at.map(|i| turn * mesh.positions[i]);
+            let turned = at.map(|i| view.turned(mesh.positions[i]));
+            let [a, b, c] = turned;
             let normal = (b - a).cross(c - a).normalize_or_zero();
-            let normal = if normal.z < 0.0 { -normal } else { normal };
-            let light = 0.45 + 0.65 * normal.dot(sun).max(0.0) + 0.15 * normal.y;
-            let area =
-                (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y);
-            if area.abs() < 1e-4 {
+            if inside
+                && (*material == Material::Glass
+                    || mesh.normals[at[0]].dot(view.eye() - mesh.positions[at[0]]) < 0.0)
+            {
                 continue;
             }
-            let bound = |f: fn(f32, f32) -> f32, axis: usize, most: usize| {
-                f(f(p[0][axis], p[1][axis]), p[2][axis]).clamp(0.0, most as f32 - 1.0) as usize
-            };
-            for y in bound(f32::min, 1, size.tall)..=bound(f32::max, 1, size.tall) {
-                for x in bound(f32::min, 0, size.wide)..=bound(f32::max, 0, size.wide) {
-                    let q = (x as f32 + 0.5, y as f32 + 0.5);
-                    let share = |i: usize, j: usize| {
-                        ((p[j].x - p[i].x) * (q.1 - p[i].y) - (q.0 - p[i].x) * (p[j].y - p[i].y))
-                            / area
-                    };
-                    let w = [share(1, 2), share(2, 0), share(0, 1)];
-                    if w.iter().any(|w| *w < 0.0) {
-                        continue;
-                    }
-                    let z = w[0] * p[0].z + w[1] * p[1].z + w[2] * p[2].z;
-                    let spot = (corner.1 + y) * sheet.width + corner.0 + x;
-                    if z <= sheet.depth[spot] {
-                        continue;
-                    }
-                    sheet.depth[spot] = z;
-                    let tint = mesh.colours[at[0]];
-                    let base = match material {
-                        Material::Paint => {
-                            let uv = mesh.uvs[at[0]] * w[0]
-                                + mesh.uvs[at[1]] * w[1]
-                                + mesh.uvs[at[2]] * w[2];
-                            let pixel = |v: f32, n: usize| ((v * n as f32) as usize).min(n - 1);
-                            let [r, g, b, _] =
-                                skin.get(pixel(uv.x, skin.width), pixel(uv.y, skin.height));
-                            [r, g, b]
+            let normal = if normal.z < 0.0 { -normal } else { normal };
+            let light = 0.45 + 0.65 * normal.dot(sun).max(0.0) + 0.15 * normal.y;
+            let kept = view.seen(turned);
+            for k in 1..kept.len().max(2) - 1 {
+                let p = [kept[0], kept[k], kept[k + 1]].map(|q| view.placed(q, size));
+                let area =
+                    (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y);
+                if area.abs() < 1e-4 {
+                    continue;
+                }
+                let bound = |f: fn(f32, f32) -> f32, axis: usize, most: usize| {
+                    f(f(p[0][axis], p[1][axis]), p[2][axis]).clamp(0.0, most as f32 - 1.0) as usize
+                };
+                for y in bound(f32::min, 1, size.tall)..=bound(f32::max, 1, size.tall) {
+                    for x in bound(f32::min, 0, size.wide)..=bound(f32::max, 0, size.wide) {
+                        let q = (x as f32 + 0.5, y as f32 + 0.5);
+                        let share = |i: usize, j: usize| {
+                            ((p[j].x - p[i].x) * (q.1 - p[i].y)
+                                - (q.0 - p[i].x) * (p[j].y - p[i].y))
+                                / area
+                        };
+                        let w = [share(1, 2), share(2, 0), share(0, 1)];
+                        if w.iter().any(|w| *w < 0.0) {
+                            continue;
                         }
-                        Material::Glass => [0.05, 0.08, 0.12],
-                        Material::HeadLamp => [1.0, 1.0, 0.85],
-                        Material::TailLamp => [0.9, 0.02, 0.02],
-                        _ => [tint[0], tint[1], tint[2]],
-                    };
-                    sheet.colour[spot] = base.map(|c| c * light);
+                        let z = w[0] * p[0].z + w[1] * p[1].z + w[2] * p[2].z;
+                        let spot = (corner.1 + y) * sheet.width + corner.0 + x;
+                        if z <= sheet.depth[spot] {
+                            continue;
+                        }
+                        sheet.depth[spot] = z;
+                        let tint = mesh.colours[at[0]];
+                        let base = match material {
+                            Material::Paint => {
+                                let uv = mesh.uvs[at[0]] * w[0]
+                                    + mesh.uvs[at[1]] * w[1]
+                                    + mesh.uvs[at[2]] * w[2];
+                                let pixel = |v: f32, n: usize| ((v * n as f32) as usize).min(n - 1);
+                                let [r, g, b, _] =
+                                    skin.get(pixel(uv.x, skin.width), pixel(uv.y, skin.height));
+                                [r, g, b]
+                            }
+                            Material::Glass => [0.05, 0.08, 0.12],
+                            Material::HeadLamp => [1.0, 1.0, 0.85],
+                            Material::TailLamp => [0.9, 0.02, 0.02],
+                            _ => [tint[0], tint[1], tint[2]],
+                        };
+                        sheet.colour[spot] = base.map(|c| c * light);
+                    }
                 }
             }
         }
@@ -153,7 +245,7 @@ impl Sheet {
 
 /// From six sides: the front end points left when seen from the side.
 fn draw_large(model: Model) -> Sheet {
-    let mut sheet = Sheet::new(LARGE.wide * 2, LARGE.tall * 3);
+    let mut sheet = Sheet::new(LARGE.wide * 2, LARGE.tall * 4);
     let (level, tilt) = (Quat::IDENTITY, Quat::from_rotation_x(0.3));
     let half = std::f32::consts::FRAC_PI_2;
     let views = [
@@ -163,10 +255,18 @@ fn draw_large(model: Model) -> Sheet {
         level,
         tilt * Quat::from_rotation_y(2.45),
         tilt * Quat::from_rotation_y(0.65),
+    ]
+    .map(View::Outside);
+    // As the driver, and from between the front seats.
+    let cockpit = Cockpit::of(&model.shape());
+    let behind = (cockpit.head + Vec3::new(0.0, 0.05, 0.22)).with_x(0.0);
+    let inside = [
+        View::Inside(cockpit.eye, 0.32, 420.0),
+        View::Inside(behind, 0.55, 300.0),
     ];
-    for (i, turn) in views.into_iter().enumerate() {
+    for (i, view) in views.into_iter().chain(inside).enumerate() {
         let corner = (i % 2 * LARGE.wide, i / 2 * LARGE.tall);
-        draw(&mut sheet, corner, model, turn, LARGE);
+        draw(&mut sheet, corner, model, view, LARGE);
     }
     sheet
 }
@@ -195,7 +295,7 @@ fn main() {
                 &mut sheet,
                 corner,
                 model,
-                pitch * Quat::from_rotation_y(2.45),
+                View::Outside(pitch * Quat::from_rotation_y(2.45)),
                 SMALL,
             );
             let behind = (corner.0 + SMALL.wide, corner.1);
@@ -203,7 +303,7 @@ fn main() {
                 &mut sheet,
                 behind,
                 model,
-                pitch * Quat::from_rotation_y(-0.65),
+                View::Outside(pitch * Quat::from_rotation_y(-0.65)),
                 SMALL,
             );
             report(model);

@@ -393,5 +393,36 @@ const RALLY_HATCH: Blueprint = Blueprint {
             colour: [0.03, 0.08, 0.3],
         },
     ],
+    // Angular, with yellow figures, a row of small dials and high-backed seats.
+    inside: Inside {
+        cowl: Cowl::Wide,
+        dials: (0.05, 0.125),
+        helm: Helm {
+            radius: 0.178,
+            thick: 0.017,
+            rim: [0.07, 0.07, 0.08],
+            spokes: &[180.0, 90.0, -90.0],
+            spoke: 0.04,
+            hub: 0.05,
+            square: false,
+        },
+        seats: Seats::Shell,
+        lever: Lever::Long,
+        dash: [0.16, 0.16, 0.18],
+        band: [0.11, 0.11, 0.12],
+        lining: [0.42, 0.43, 0.45],
+        seat: [0.2, 0.24, 0.25],
+        bright: [0.7, 0.12, 0.08],
+        tunnel: 0.14,
+        inlays: &[
+            Inlay::Vent((0.02, 0.105), (0.14, 0.045)),
+            Inlay::Vent((0.6, 0.105), (0.11, 0.045)),
+            Inlay::Vent((-0.6, 0.105), (0.11, 0.045)),
+            Inlay::Plate((0.36, 0.19), (0.34, 0.09), [0.2, 0.2, 0.215]),
+            Inlay::Plate((0.02, 0.175), (0.18, 0.05), [0.05, 0.05, 0.055]),
+            Inlay::Knobs((0.02, 0.225), 4, 0.045),
+        ],
+        ..Inside::PLAIN
+    },
     ..Blueprint::PLAIN
 };

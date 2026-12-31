@@ -226,5 +226,36 @@ const LANCET: Blueprint = Blueprint {
             },
         ),
     ],
+    // Round dials side by side in an upright dashboard, and no tunnel to speak of.
+    inside: Inside {
+        cowl: Cowl::Wide,
+        dials: (0.052, 0.115),
+        helm: Helm {
+            radius: 0.185,
+            thick: 0.016,
+            rim: [0.07, 0.07, 0.08],
+            spokes: &[180.0, 100.0, -100.0],
+            spoke: 0.05,
+            hub: 0.062,
+            square: true,
+        },
+        seats: Seats::High,
+        lever: Lever::Long,
+        dash: [0.15, 0.155, 0.17],
+        band: [0.12, 0.125, 0.14],
+        lining: [0.5, 0.5, 0.5],
+        seat: [0.23, 0.26, 0.32],
+        leather: true,
+        bright: [0.55, 0.55, 0.58],
+        tunnel: 0.07,
+        inlays: &[
+            Inlay::Vent((0.03, 0.1), (0.16, 0.035)),
+            Inlay::Vent((0.55, 0.1), (0.1, 0.035)),
+            Inlay::Plate((0.03, 0.165), (0.17, 0.05), [0.05, 0.05, 0.055]),
+            Inlay::Knobs((0.03, 0.215), 3, 0.05),
+            Inlay::Plate((0.38, 0.19), (0.36, 0.08), [0.19, 0.195, 0.21]),
+        ],
+        ..Inside::PLAIN
+    },
     ..Blueprint::PLAIN
 };
