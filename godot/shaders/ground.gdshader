@@ -7,6 +7,8 @@ shader_type spatial;
 // dirt or sand in the same way, how wooded it is, and how much lies under
 // water (when wet) or fallen leaves (when leafy).
 
+#include "res://shaders/road.gdshaderinc"
+
 uniform sampler2D gravel_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tarmac_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -46,6 +48,7 @@ void fragment() {
 	float woods = COLOR.b * smoothstep(230.0, 430.0, far) * 0.85;
 	vec4 broad = texture(noise_map, spot * 0.011);
 	vec4 local = texture(noise_map, spot * 0.09);
+	vec4 fine = texture(noise_map, spot * 0.31);
 	float distance_out = UV.x;
 	float edge = UV.y;
 	vec2 firm = clamp(vec2(COLOR.r, 1.0 - COLOR.r) * 2.0 - 1.0, 0.0, 1.0);
@@ -73,11 +76,36 @@ void fragment() {
 	stone_bumps = mix(stone_bumps, stone_bumps * 0.25 + vec2(0.8, 0.6) * ripple * 0.12 * smoothstep(40.0, 12.0, far), sandy);
 	// Wheels sweep two lines clean and pile stones up between and beside them.
 	float worn = smoothstep(0.75, 0.1, abs(distance_out - 1.05 - (local.g - 0.5) * 0.7));
-	loose *= mix(1.1, mix(0.74, 0.86, sandy), worn);
+	loose *= mix(1.12, mix(0.66, 0.76, sandy), worn);
+	// Larger stones lie where no wheel pushes them down.
+	vec4 lumps = texture(gravel_colour, spot * 0.19 + 0.37);
+	float lump = smoothstep(0.62, 0.78, lumps.a) * (1.0 - worn) * (1.0 - sandy);
+	loose = mix(loose, lumps.rgb * 1.15, lump);
+	// Holes, more of them where the wheels go. Damp earth shows in them.
+	float hole = smoothstep(0.6, 0.7, fine.r + 0.05 * worn) * (1.0 - 0.45 * sandy);
+	loose = mix(loose, vec3(0.2, 0.155, 0.115) * (0.6 + stones.a * 0.7), hole * 0.75);
+	loose *= mix(mix(0.8, 0.72, sandy), 1.14, smoothstep(0.35, 0.65, fine.b));
+	// In metres, for the light to tell.
+	float loose_relief = lump * 0.03 - worn * mix(0.1, 0.12, soft.x) - hole * 0.09;
 	stone_bumps *= mix(1.0, 0.45, worn);
 
 	vec4 seal = texture(tarmac_colour, spot * 0.5);
 	vec3 hard = seal.rgb * mix(0.85, 1.3, broad.a) * mix(1.0, 0.82, worn * 0.7);
+	// Dug up and filled again: darker, with a seam round it.
+	float filled = smoothstep(0.6, 0.612, local.b + (fine.g - 0.5) * 0.02);
+	float seam = filled * smoothstep(0.632, 0.618, local.b + (fine.g - 0.5) * 0.02);
+	hard = mix(hard, seal.rgb * 0.72, filled * 0.8);
+	// Cracks where the ground gave way, some of them sealed with tar.
+	float broken = smoothstep(0.54, 0.64, local.a) * (1.0 - filled);
+	float crack = cracks_in(fine.g, 0.013, far) * broken;
+	float tarred = cracks_in(fine.a, 0.03, far) * smoothstep(0.52, 0.6, broad.g) * (1.0 - filled);
+	// Potholes down to the stones underneath, and oil along the middle.
+	float pothole = smoothstep(0.735, 0.765, fine.r + 0.05 * smoothstep(edge - 1.6, edge, distance_out));
+	float oily = smoothstep(0.5, 0.75, fine.b) * smoothstep(0.9, 0.2, distance_out);
+	hard *= 1.0 - 0.3 * oily;
+	hard = mix(hard, vec3(0.016, 0.016, 0.018), max(max(crack * 0.85, tarred * 0.9), seam * 0.7));
+	hard = mix(hard, loose * 0.62, pothole);
+	float hard_relief = filled * 0.012 - crack * 0.012 + tarred * 0.004 - pothole * 0.05 - worn * 0.012;
 	// Dust and stones collect at the edge of the tarmac.
 	float dusty = smoothstep(edge - 1.3, edge, distance_out + local.b * 0.9);
 	float sealed = clamp(firm.x * 1.6 - 0.3 + (local.r - 0.5) * 0.5, 0.0, 1.0);
@@ -95,6 +123,9 @@ void fragment() {
 		hard = mix(rock, loose, dusty * 0.45);
 		hard_bumps = (stone.xy - 0.5) * 1.5;
 		sealed = clamp(firm.y * 1.6 - 0.3 + (stone.a - 0.5) * 0.5, 0.0, 1.0);
+		// A few stones have sunk.
+		hard_relief = -0.05 * smoothstep(0.55, 0.75, fine.r) - 0.03 * worn;
+		tarred = 0.0;
 	}
 
 	vec3 road = mix(loose, hard, sealed);
@@ -104,10 +135,22 @@ void fragment() {
 	float reach = edge + (local.g - 0.5) * 1.5 + (stones.a - meadow.a) * 0.7;
 	float is_road = smoothstep(reach + 0.28, reach - 0.28, distance_out);
 
+	// Bare earth and thrown up stones between the road and the grass.
+	float bared = smoothstep(reach + 1.5, reach + 0.3, distance_out + (fine.a - 0.5) * 1.8);
+	vec3 earth = mix(vec3(0.19, 0.14, 0.09) * (0.5 + meadow.a), stones.rgb * 0.8, smoothstep(0.5, 0.66, stones.a));
+	grass = mix(grass, earth, bared * 0.85);
+	bumps = mix(bumps, stone_bumps, bared * 0.8);
+
+	// Slopes of all the wear together, which no longer show from afar.
+	float relief = mix(mix(0.05 * bared, loose_relief, is_road), hard_relief, sealed * is_road);
+	vec2 dents = steepness(relief, spot) * smoothstep(60.0, 25.0, far);
+
 	vec3 colour = mix(grass, road, is_road);
-	vec2 slope = mix(bumps, road_bumps, is_road);
+	vec2 slope = mix(bumps, road_bumps, is_road) - dents;
+	float sunk = clamp(-relief * 9.0, 0.0, 0.6) * is_road;
 	float roughness = mix(1.0, mix(0.95, 0.72, sealed), is_road);
 	float specular = mix(0.12, 0.35, is_road);
+	roughness = mix(roughness, 0.42, tarred * sealed * is_road);
 
 	// Wet stones and tar are darker and shinier.
 	float damp = wet * is_road * mix(0.75, 1.0, broad.g);
@@ -116,7 +159,7 @@ void fragment() {
 
 	if (wet > 0.5) {
 		// Water fills the low places first; stones stand out at its rim.
-		float depth = COLOR.a * 1.15 + (local.r - 0.5) * 0.7 - (stones.a - 0.4) * 0.35 * (1.0 - sealed);
+		float depth = COLOR.a * 1.15 + sunk * 0.35 + (local.r - 0.5) * 0.7 - (stones.a - 0.4) * 0.35 * (1.0 - sealed);
 		float water = smoothstep(0.42, 0.56, depth) * is_road;
 		float murk = smoothstep(0.45, 1.0, depth);
 		vec2 rings = texture(noise_map, spot * 1.9 + vec2(TIME * 0.31, 0.0)).xy
@@ -147,6 +190,6 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	ROUGHNESS = roughness;
 	SPECULAR = specular * (1.0 - 0.7 * shade);
-	AO = mix(1.0, 0.72, COLOR.b * (1.0 - is_road));
+	AO = mix(1.0, 0.72, COLOR.b * (1.0 - is_road)) * (1.0 - sunk * 0.6);
 	AO_LIGHT_AFFECT = 0.4;
 }

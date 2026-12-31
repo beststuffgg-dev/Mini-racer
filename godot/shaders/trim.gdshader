@@ -1,8 +1,10 @@
 shader_type spatial;
 // Everything on a car that is not painted, in one go.
 //
-// COLOR.a tells what it is: 1 plastic, 0.8 glass, 0.6 metal, 0.4 a headlamp
-// and 0.2 a tail lamp. Lamps have their UV run from 0 to 1 across the glass.
+// COLOR.a tells what it is: 1 plastic, 0.8 glass, 0.6 metal, 0.4 a headlamp,
+// 0.2 a tail lamp and 0 a dial. Lamps have their UV run from 0 to 1 across the glass.
+// Indoors UV.x tells what plastic is covered in: 1 nothing, 2 cloth, 3 leather,
+// 4 carpet.
 #include "res://shaders/car.gdshaderinc"
 
 uniform float head_glow = 0.2;
@@ -10,11 +12,16 @@ uniform float tail_glow = 0.35;
 // Broken lamps are dark, and cracked windows white with cracks.
 uniform float broken = 0.0;
 uniform float cracked = 0.0;
+// How much light finds its way into the cabin through all windows together.
+uniform float indoors = 0.0;
 uniform sampler2D cracks : source_color, filter_linear_mipmap;
 
 varying vec3 place;
+// On the car itself, so that covers stay where they are.
+varying vec3 spot;
 
 void vertex() {
+	spot = VERTEX;
 	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -35,6 +42,31 @@ vec2 shift(vec3 at, vec2 uv, vec3 normal, vec3 view, float deep) {
 	return vec2(dot(inward, along) / max(dot(along, along), 1e-6), dot(inward, down) / max(dot(down, down), 1e-6));
 }
 
+// How light a cover is at a point of it, given in metres.
+float cover(vec2 at, int kind) {
+	// Threads and grain finer than a pixel are left out.
+	float size = max(fwidth(at.x), fwidth(at.y));
+	float near = smoothstep(0.0025, 0.0006, size);
+	float mottled = texture(noise_map, at * 2.3).r - 0.5;
+	float grain = texture(noise_map, at * 9.0).g - 0.5;
+	if (kind == 1) {
+		return 1.0 + mottled * 0.22 + grain * 0.35 * near;
+	}
+	if (kind == 4) {
+		return 0.9 + mottled * 0.5 + grain * 1.1 * near;
+	}
+	// Sewn in channels, with a seam between them.
+	float across = abs(fract(at.x / 0.062) - 0.5) * 2.0;
+	float seam = smoothstep(0.8, 0.97, across) * smoothstep(0.02, 0.004, size);
+	float swell = 1.08 - 0.22 * across * across;
+	if (kind == 2) {
+		vec2 thread = sin(at * 1500.0);
+		return (swell + mottled * 0.2 + thread.x * thread.y * 0.2 * near) * (1.0 - 0.45 * seam);
+	}
+	float crease = texture(noise_map, at * 4.5).b - 0.5;
+	return (swell + mottled * 0.3 + crease * 0.25 + grain * 0.2 * near) * (1.0 - 0.5 * seam);
+}
+
 void fragment() {
 	int kind = int(round(COLOR.a * 5.0));
 	vec3 tone = from_screen(COLOR.rgb);
@@ -51,6 +83,16 @@ void fragment() {
 	vec2 bulb = UV + shift(VERTEX, UV, n, v, 0.045);
 	// For every metre behind the glass of a lamp.
 	vec2 inward = shift(VERTEX, UV, n, v, 1.0);
+	if (indoors > 0.0) {
+		vec3 flat_on = abs(cross(dFdx(spot), dFdy(spot)));
+		vec2 at = spot.xz;
+		if (flat_on.x > max(flat_on.y, flat_on.z)) {
+			at = spot.zy;
+		} else if (flat_on.z > flat_on.y) {
+			at = spot.xy;
+		}
+		tone *= kind == 5 ? cover(at, int(round(UV.x))) : 1.0;
+	}
 
 	ALBEDO = tone;
 	ROUGHNESS = 0.7;
@@ -125,7 +167,11 @@ void fragment() {
 		ALBEDO = vec3(0.02, 0.0, 0.0);
 		EMISSION = seen + surroundings(way, place, 0.0) * (0.03 + 0.75 * gloss);
 		ROUGHNESS = 0.05;
+	} else if (kind == 0) {
+		// Lit from within, enough to be read by day.
+		ALBEDO = tone * 0.5;
+		EMISSION = tone * 0.55;
 	} else {
-		EMISSION = surroundings(way, place, 0.8) * tone * 0.12;
+		EMISSION = (surroundings(way, place, 0.8) * 0.12 + sky_low * indoors) * tone;
 	}
 }

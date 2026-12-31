@@ -287,24 +287,33 @@ fn add_tufts(
     let material = low_plant_material(image, dieback(season), 0.12, reach);
     let mut mesh = ArrayMesh::new_gd();
     add_surface(&mut mesh, &grass_clump(), &material);
-    scatter(root, &mesh, plants, reach, 1.0, GRASS_CHUNK);
+    scatter(
+        root,
+        &mesh,
+        plants,
+        reach,
+        1.0,
+        GRASS_CHUNK,
+        ShadowCastingSetting::OFF,
+    );
 }
 
 /// Where one plant is drawn, so that it can be changed later.
-struct Copy {
+pub struct Copy {
     batch: Gd<MultiMesh>,
     index: i32,
 }
 
 /// Puts copies of a low plant on the map in chunks. Gives back each plant's
 /// copy, in the order of `plants`.
-fn scatter(
+pub fn scatter(
     root: &mut Gd<Node3D>,
     mesh: &Gd<ArrayMesh>,
     plants: &[Plant],
     reach: f32,
     height: f32,
     size: f32,
+    shadows: ShadowCastingSetting,
 ) -> Vec<Copy> {
     let mut chunks: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     for (i, plant) in plants.iter().enumerate() {
@@ -322,7 +331,7 @@ fn scatter(
             from: 0.0,
             // Measured to the middle of the chunk; the shader does the rest.
             to: reach + size * 0.71,
-            shadows: ShadowCastingSetting::OFF,
+            shadows,
             layers: UNREFLECTED,
         }
         .add(
@@ -400,7 +409,15 @@ pub fn add_shrubs(
         let material = low_plant_material(&picture, look, wind, reach);
         let mut mesh = ArrayMesh::new_gd();
         add_surface(&mut mesh, &tree::shrub(kind, season), &material);
-        let copies = scatter(root, &mesh, &plants, reach, 2.5, SHRUB_CHUNK);
+        let copies = scatter(
+            root,
+            &mesh,
+            &plants,
+            reach,
+            2.5,
+            SHRUB_CHUNK,
+            ShadowCastingSetting::OFF,
+        );
         if kind == Shrub::Bush {
             bushes.extend(numbers.into_iter().zip(copies));
         }

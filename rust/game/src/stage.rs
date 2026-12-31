@@ -7,6 +7,7 @@ use racer_core::field::{Field, grid_place};
 use racer_core::garage::Model;
 use racer_core::ghost::Ghost;
 use racer_core::glam::Vec3;
+use racer_core::rock::Rock;
 use racer_core::scenery::{Board, ObstacleKind, Scenery};
 use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT, Impact};
@@ -192,6 +193,11 @@ impl Stage {
         for sign in signs.first().into_iter().chain(barrier) {
             let front = Vec3::new(sign.turn.sin(), 0.0, sign.turn.cos());
             sights.push((sign.pos + front * 9.0 + up, sign.pos));
+        }
+        for kind in Rock::ALL {
+            if let Some((_, _, rock)) = self.scenery.rocks.iter().find(|r| r.0 == kind) {
+                sights.push((rock.pos + Vec3::new(4.0, 2.0, 4.0), rock.pos));
+            }
         }
         if let Some(lake) = track.lake {
             let centre = Vec3::new(lake.centre.x, lake.level, lake.centre.y);

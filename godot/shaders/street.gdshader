@@ -5,6 +5,8 @@ shader_type spatial;
 // UV: distance from the middle of the street, and from there to the kerb.
 // COLOR.a: how much lies under puddles or leaves.
 
+#include "res://shaders/road.gdshaderinc"
+
 uniform sampler2D tarmac_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tarmac_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D paving_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -45,6 +47,14 @@ void fragment() {
 	float patched = smoothstep(0.62, 0.64, broad.b + (local.g - 0.5) * 0.05);
 	vec3 colour = mix(seal.rgb * mix(1.15, 1.6, broad.a) * mix(1.0, 0.7, patched), slab.rgb * 1.5, paved);
 	vec2 slope = mix((texture(tarmac_normal, spot * 0.5).xy - 0.5) * 0.5, (texture(paving_normal, spot * 0.3).xy - 0.5) * 0.8, paved);
+	// Seams round the patches, cracks, and holes in the oldest stretches.
+	vec4 fine = texture(noise_map, spot * 0.31);
+	float old = (1.0 - paved) * (1.0 - patched);
+	float seam = smoothstep(0.02, 0.006, abs(broad.b + (local.g - 0.5) * 0.05 - 0.63)) * (1.0 - paved);
+	float crack = cracks_in(fine.g, 0.013, far) * smoothstep(0.48, 0.6, local.a) * old;
+	float hole = smoothstep(0.7, 0.735, fine.r) * old;
+	colour *= 1.0 - 0.75 * max(max(crack, seam * 0.7), hole * 0.6);
+	slope -= steepness(patched * 0.012 * (1.0 - paved) - crack * 0.012 - hole * 0.05, spot) * smoothstep(60.0, 25.0, far);
 	// The kerb: a lighter stone edge with a gutter beside it.
 	float stone = smoothstep(-0.18 - soft, -0.18 + soft, kerb) * (1.0 - paved);
 	colour = mix(colour, vec3(0.42, 0.41, 0.39), stone);
@@ -53,7 +63,7 @@ void fragment() {
 
 	// A film of water everywhere, and puddles where it gathers.
 	float height = mix(seal.a, slab.a, paved);
-	float low = local.r * 0.6 + broad.g * 0.5 + 0.12 * gutter - 0.1 * paved + 0.35 * COLOR.a * (1.0 - leafy);
+	float low = local.r * 0.6 + broad.g * 0.5 + 0.12 * gutter - 0.1 * paved + 0.35 * COLOR.a * (1.0 - leafy) + 0.3 * hole;
 	float puddle = smoothstep(0.65, 0.76, low - 0.1 * height);
 	float wet = mix(0.55, 0.9, smoothstep(0.35, 0.6, low));
 	colour *= mix(1.0, 0.62, max(wet, puddle));

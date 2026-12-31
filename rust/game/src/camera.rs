@@ -15,6 +15,8 @@ enum View {
     Chase,
     Far,
     Bonnet,
+    /// From the driver's seat.
+    Inside,
 }
 
 /// What is in front of the camera this frame.
@@ -27,6 +29,8 @@ pub struct Shot<'a> {
     pub clock: f32,
     /// Where the view over the bonnet looks from, above the middle of the car.
     pub bonnet: Vec3,
+    /// Where the driver's head is, likewise.
+    pub driver: Vec3,
 }
 
 impl Shot<'_> {
@@ -57,12 +61,22 @@ impl Default for Rig {
 }
 
 impl Rig {
+    /// Looks out from the driver's seat.
+    pub fn sit_inside(&mut self) {
+        self.view = View::Inside;
+    }
+
     pub fn next_view(&mut self) {
         self.view = match self.view {
             View::Chase => View::Far,
             View::Far => View::Bonnet,
-            View::Bonnet => View::Chase,
+            View::Bonnet => View::Inside,
+            View::Inside => View::Chase,
         };
+    }
+
+    pub fn inside(&self) -> bool {
+        self.view == View::Inside
     }
 
     /// Looks back at the front of the car, which stands above the right half of
@@ -97,9 +111,17 @@ impl Rig {
         let shake = Vec3::new(clock.sin(), (clock * 1.3).cos(), 0.0) * self.shake * 0.25;
         camera.set_fov(lerp(64.0, 80.0, fast));
 
-        if self.view == View::Bonnet {
-            let eye = pos + rot * (shot.bonnet - Vec3::Y * car.spec.com_height + shake * 0.4);
-            let ahead = rot * Vec3::new(0.0, -0.06, -1.0);
+        if matches!(self.view, View::Bonnet | View::Inside) {
+            let inside = self.inside();
+            let seat = if inside { shot.driver } else { shot.bonnet };
+            let eye = pos + rot * (seat - Vec3::Y * car.spec.com_height + shake * 0.4);
+            // A driver looks a little into the corner.
+            let steer = lerp(shot.last.steer_angle, car.steer_angle, shot.blend);
+            let aside = if inside { steer * 0.35 } else { 0.0 };
+            let ahead = rot * Vec3::new(aside, if inside { -0.13 } else { -0.06 }, -1.0);
+            if inside {
+                camera.set_fov(lerp(60.0, 68.0, fast));
+            }
             camera
                 .look_at_from_position_ex(vector(eye), vector(eye + ahead * 10.0))
                 .up(vector(rot * Vec3::Y))

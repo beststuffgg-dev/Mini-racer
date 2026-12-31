@@ -183,9 +183,12 @@ impl MotionBlur {
         camera: &Gd<Camera3D>,
         car: Transform3D,
         speed: f32,
+        inside: bool,
         delta: f32,
     ) {
-        let wanted = if settings.motion_blur && settings.quality != Quality::Low {
+        // The simple kind would smear the car around the driver as well.
+        let blurs = self.detailed || !inside;
+        let wanted = if blurs && settings.motion_blur && settings.quality != Quality::Low {
             // From nothing at 30 km/h to all of it at 150, slowly at first.
             smoothstep(8.0, 42.0, speed).powf(1.5)
         } else {

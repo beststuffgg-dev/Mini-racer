@@ -12,6 +12,7 @@ use racer_core::code;
 use racer_core::drag::Habits;
 use racer_core::driver::Driver;
 use racer_core::garage::Model;
+use racer_core::interior::Cockpit;
 use racer_core::lerp;
 use racer_core::rng::Rng;
 use racer_core::sound;
@@ -149,6 +150,9 @@ impl INode3D for Race {
                 .map(|(pitch, seconds)| convert::sound(&sound::beep(pitch, seconds), false)),
         );
         self.blur = Some(MotionBlur::new(&mut self.camera));
+        if self.switches.inside {
+            self.rig.sit_inside();
+        }
         self.seed = self.switches.seed.unwrap_or(1);
         self.entry = self.switches.entry;
         self.career = profile::load();
@@ -834,6 +838,7 @@ impl Race {
                 &self.camera,
                 stage.view.root.get_global_transform(),
                 stage.car.vel.length(),
+                self.rig.inside(),
                 delta,
             );
         }
@@ -843,13 +848,15 @@ impl Race {
         let Some(stage) = &self.stage else {
             return;
         };
+        let shape = self.settings.car.shape();
         let shot = Shot {
             last: &stage.last_car,
             car: &stage.car,
             blend,
             track: &stage.track,
             clock: stage.time,
-            bonnet: self.settings.car.shape().bonnet_view(),
+            bonnet: shape.bonnet_view(),
+            driver: Cockpit::of(&shape).eye,
         };
         if self.phase == Phase::Title {
             self.rig.show_off(&mut self.camera, &shot);

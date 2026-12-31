@@ -118,7 +118,7 @@ impl Assembly {
                 let length = plans.track.lap().unwrap_or(plans.track.length());
                 format!("Laying {:.1} km of road", length / 1000.0)
             }
-            Piece::LowPlants => "Sowing grass and bushes".into(),
+            Piece::LowPlants => "Sowing grass and scattering rocks".into(),
             Piece::Furniture => format!(
                 "Putting up {} signs and the start line",
                 plans.scenery.signs.len()

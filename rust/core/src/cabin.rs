@@ -9,19 +9,98 @@ use crate::lerp;
 use crate::livery::PLAIN_UV;
 use crate::mesh::{Mesh, UNIT_SQUARE, WHITE};
 
+/// A window in its frame: the frame's corners, how wide it is, and which way
+/// the window faces.
+pub(crate) struct Window {
+    pub corners: [Vec3; 4],
+    pub border: f32,
+    pub outward: Vec3,
+}
+
+impl Window {
+    /// The corners of the glass.
+    pub(crate) fn opening(&self) -> [Vec3; 4] {
+        let p = self.corners;
+        std::array::from_fn(|i| {
+            let (next, last) = (p[(i + 1) % 4] - p[i], p[(i + 3) % 4] - p[i]);
+            let toward =
+                |edge: Vec3| edge.normalize_or_zero() * self.border.min(edge.length() * 0.35);
+            p[i] + toward(next) + toward(last)
+        })
+    }
+
+    /// Straight out of the glass.
+    pub(crate) fn normal(&self) -> Vec3 {
+        let p = self.corners;
+        let normal = (p[1] - p[0]).cross(p[3] - p[0]).normalize_or(Vec3::Y);
+        normal * self.outward.dot(normal).signum()
+    }
+}
+
+/// Where the roof is, from the middle (0) to its edges (-1 and 1).
+pub(crate) fn roof_at(shape: &BodyShape, z: f32, across: f32) -> Vec3 {
+    // Slightly domed.
+    let t = (z - shape.roof_front) / (shape.roof_rear - shape.roof_front);
+    let y = shape.roof_height - 0.05 * (2.0 * t - 0.9).powi(2) - 0.035 * across * across;
+    Vec3::new(shape.roof_half_width * across, y, z)
+}
+
+/// Where the windows stand on the body, on the right.
+pub(crate) fn foot_at(shape: &BodyShape, z: f32) -> Vec3 {
+    let y = shape.deck(z);
+    Vec3::new(shape.side(z, y) - 0.015, y, z)
+}
+
+/// All windows of a closed car.
+pub(crate) fn windows(shape: &BodyShape) -> Vec<Window> {
+    let (a, d) = (
+        foot_at(shape, shape.screen_base),
+        foot_at(shape, shape.window_rear),
+    );
+    let (b, c) = (
+        roof_at(shape, shape.roof_front, 1.0),
+        roof_at(shape, shape.roof_rear, 1.0),
+    );
+    let up = Vec3::Y * 0.3;
+    let mut all = vec![
+        Window {
+            corners: [mirrored(a), a, b, mirrored(b)],
+            border: 0.055,
+            outward: Vec3::NEG_Z + up,
+        },
+        Window {
+            corners: [mirrored(d), d, c, mirrored(c)],
+            border: 0.075,
+            outward: Vec3::Z + up,
+        },
+    ];
+    // Side windows, split by a pillar behind each door.
+    let pillars: Vec<(Vec3, Vec3)> = std::iter::once((a, b))
+        .chain(shape.doors.iter().map(|&z| {
+            let top = (z + 0.04).min(shape.roof_rear - 0.02);
+            (foot_at(shape, z), roof_at(shape, top, 1.0))
+        }))
+        .chain([(d, c)])
+        .collect();
+    for flip in [false, true] {
+        let place = |p: Vec3| if flip { mirrored(p) } else { p };
+        for pair in pillars.windows(2) {
+            let [(low, high), (next_low, next_high)] = [pair[0], pair[1]];
+            all.push(Window {
+                corners: [low, next_low, next_high, high].map(place),
+                border: 0.05,
+                outward: place(Vec3::X) + up,
+            });
+        }
+    }
+    all
+}
+
 /// Four-sided panel with a window let into it.
-fn window(paint: &mut Mesh, glass: &mut Mesh, p: [Vec3; 4], border: f32, outward: Vec3) {
-    let normal = (p[1] - p[0]).cross(p[3] - p[0]).normalize_or(Vec3::Y);
-    let normal = if normal.dot(outward) < 0.0 {
-        -normal
-    } else {
-        normal
-    };
-    let inset: [Vec3; 4] = std::array::from_fn(|i| {
-        let (next, last) = (p[(i + 1) % 4] - p[i], p[(i + 3) % 4] - p[i]);
-        let toward = |edge: Vec3| edge.normalize_or_zero() * border.min(edge.length() * 0.35);
-        p[i] + toward(next) + toward(last)
-    });
+fn window(paint: &mut Mesh, glass: &mut Mesh, window: &Window) {
+    let (p, outward) = (window.corners, window.outward);
+    let normal = window.normal();
+    let inset = window.opening();
     for i in 0..4 {
         let j = (i + 1) % 4;
         paint.quad(
@@ -40,62 +119,16 @@ fn window(paint: &mut Mesh, glass: &mut Mesh, p: [Vec3; 4], border: f32, outward
 }
 
 pub(crate) fn cabin(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark: &mut Mesh) {
-    let base = |z: f32| {
-        let y = shape.deck(z);
-        Vec3::new(shape.side(z, y) - 0.015, y, z)
-    };
-    let roof_at = |z: f32, across: f32| {
-        // Slightly domed.
-        let t = (z - shape.roof_front) / (shape.roof_rear - shape.roof_front);
-        let y = shape.roof_height - 0.05 * (2.0 * t - 0.9).powi(2) - 0.035 * across * across;
-        Vec3::new(shape.roof_half_width * across, y, z)
-    };
-
-    let (a, d) = (base(shape.screen_base), base(shape.window_rear));
-    let (b, c) = (
-        roof_at(shape.roof_front, 1.0),
-        roof_at(shape.roof_rear, 1.0),
-    );
-    let up = Vec3::Y * 0.3;
-
-    window(
-        paint,
-        glass,
-        [mirrored(a), a, b, mirrored(b)],
-        0.055,
-        Vec3::NEG_Z + up,
-    );
-    window(
-        paint,
-        glass,
-        [mirrored(d), d, c, mirrored(c)],
-        0.075,
-        Vec3::Z + up,
-    );
-
-    // Side windows, split by a pillar behind each door.
-    let rear_of_roof = shape.roof_rear;
-    let pillars: Vec<(Vec3, Vec3)> = std::iter::once((a, b))
-        .chain(shape.doors.iter().map(|&z| {
-            let top = (z + 0.04).min(rear_of_roof - 0.02);
-            (base(z), roof_at(top, 1.0))
-        }))
-        .chain([(d, c)])
-        .collect();
-    for flip in [false, true] {
-        let place = |p: Vec3| if flip { mirrored(p) } else { p };
-        let out = place(Vec3::X) + up;
-        for pair in pillars.windows(2) {
-            let [(low, high), (next_low, next_high)] = [pair[0], pair[1]];
-            let corners = [low, next_low, next_high, high].map(place);
-            window(paint, glass, corners, 0.05, out);
-        }
+    for each in windows(shape) {
+        window(paint, glass, &each);
     }
 
     let rows: Vec<Vec<Vec3>> = (0..=5)
         .map(|i| {
             let z = lerp(shape.roof_front, shape.roof_rear, i as f32 / 5.0);
-            (-3..=3).map(|k| roof_at(z, k as f32 / 3.0)).collect()
+            (-3..=3)
+                .map(|k| roof_at(shape, z, k as f32 / 3.0))
+                .collect()
         })
         .collect();
     sheet(paint, shape, &rows, true, WHITE, Vec3::Y);
@@ -109,7 +142,8 @@ pub(crate) fn cabin(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark:
         bed(shape, paint, dark);
     } else {
         // Deck between the rear window and the tail.
-        let edge = base(shape.rear) + Vec3::new(0.015, 0.0, 0.025);
+        let d = foot_at(shape, shape.window_rear);
+        let edge = foot_at(shape, shape.rear) + Vec3::new(0.015, 0.0, 0.025);
         paint.quad(
             [mirrored(d), d, edge, mirrored(edge)],
             [PLAIN_UV; 4],
@@ -259,10 +293,23 @@ pub(crate) fn cockpit(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dar
     let a = edge(shape.screen_base, 0.05);
     let b = Vec3::new(shape.roof_half_width, shape.roof_height, shape.roof_front);
     let screen = [mirrored(a), a, b, mirrored(b)];
-    window(paint, glass, screen, 0.04, Vec3::NEG_Z + Vec3::Y * 0.3);
-    // The glass is seen from behind as well.
+    // Seen from behind as well.
     let inside = screen.map(|p| p + Vec3::Z * 0.03);
-    window(paint, glass, inside, 0.04, Vec3::Z - Vec3::Y * 0.3);
+    for (corners, outward) in [
+        (screen, Vec3::NEG_Z + Vec3::Y * 0.3),
+        (inside, Vec3::Z - Vec3::Y * 0.3),
+    ] {
+        let border = 0.04;
+        window(
+            paint,
+            glass,
+            &Window {
+                corners,
+                border,
+                outward,
+            },
+        );
+    }
 
     let (from, to) = (shape.screen_base + 0.16, shape.doors[0] + 0.32);
     let floor = shape.sill + 0.12;

@@ -24,6 +24,8 @@ pub enum Material {
     Metal,
     HeadLamp,
     TailLamp,
+    /// Dials and switches, which shine by themselves.
+    Dial,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -36,13 +38,15 @@ pub enum Part {
     LampPod,
     LeftMirror,
     RightMirror,
+    /// Everything inside. Only the player's car has it.
+    Interior,
 }
 
 impl Part {
     /// Total hit severity it takes before falling off. The shell never does.
     pub fn strength(self) -> f32 {
         match self {
-            Part::Shell => f32::INFINITY,
+            Part::Shell | Part::Interior => f32::INFINITY,
             Part::Bonnet => 0.75,
             Part::FrontBumper => 0.35,
             Part::RearBumper => 0.35,

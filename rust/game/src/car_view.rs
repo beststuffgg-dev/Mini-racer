@@ -14,6 +14,7 @@ use godot::classes::{
 use godot::prelude::*;
 use racer_core::car_model::{self, Material, Part};
 use racer_core::glam::{Vec2, Vec3};
+use racer_core::interior;
 use racer_core::livery;
 use racer_core::mesh::{Mesh, WHITE};
 use racer_core::scenery::ObstacleKind;
@@ -24,6 +25,7 @@ use racer_core::{lerp, smoothstep, sound, texture};
 
 use crate::assembly::Setup;
 use crate::city_view::LAMPLIT;
+use crate::cockpit_view::CockpitView;
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::effects::{self, UNREFLECTED};
 use crate::finish::{self, Finish};
@@ -47,7 +49,41 @@ struct PartView {
     wear: f32,
 }
 
+impl PartSurface {
+    /// Of a mesh marked for its material.
+    fn new(mesh: Mesh, material: Gd<GodotMaterial>, kind: Material) -> PartSurface {
+        PartSurface {
+            original: mesh.clone(),
+            current: mesh,
+            material,
+            kind,
+        }
+    }
+}
+
 impl PartView {
+    fn build(
+        part: Part,
+        centre: Vec3,
+        surfaces: Vec<PartSurface>,
+        root: &mut Gd<Node3D>,
+    ) -> PartView {
+        let mesh = ArrayMesh::new_gd();
+        let mut node = MeshInstance3D::new_alloc();
+        node.set_mesh(&mesh);
+        root.add_child(&node);
+        let mut view = PartView {
+            part,
+            node,
+            mesh,
+            surfaces,
+            centre,
+            wear: 0.0,
+        };
+        view.refresh();
+        view
+    }
+
     fn refresh(&mut self) {
         self.mesh.clear_surfaces();
         for surface in &self.surfaces {
@@ -89,7 +125,9 @@ pub struct CarView {
     loose: Vec<Loose>,
     /// Everything but the paint.
     trim: Gd<ShaderMaterial>,
+    glass: Gd<ShaderMaterial>,
     broken_lamp: Gd<ShaderMaterial>,
+    cockpit: CockpitView,
     sounds: Sounds,
 }
 
@@ -98,53 +136,41 @@ impl CarView {
         let (shape, event, quality) = (&setup.shape(), setup.event, setup.quality);
         let (season, evening) = (event.season, event.dark());
         let paint = finish.paint(&livery::livery(shape));
-        let trim = finish.trim();
+        let (trim, glass) = (finish.trim(), finish.glass());
         let mut broken_lamp = finish.trim();
         broken_lamp.set_shader_parameter("broken", &1.0f32.to_variant());
+        let mut cabin = finish.trim();
+        cabin.set_shader_parameter("indoors", &0.4f32.to_variant());
+        let cabin: Gd<GodotMaterial> = cabin.upcast();
         let pick = |kind: Material| -> Gd<GodotMaterial> {
-            let material = if kind == Material::Paint {
-                &paint
-            } else {
-                &trim
+            let material = match kind {
+                Material::Paint => &paint,
+                Material::Glass => &glass,
+                _ => &trim,
             };
             material.clone().upcast()
         };
 
         let mut root = Node3D::new_alloc();
         root.set_name("Car");
-        let parts = car_model::body(shape)
+        let mut parts: Vec<PartView> = car_model::body(shape)
             .into_iter()
             .map(|part| {
                 let centre = part.centre();
-                let surfaces = part
-                    .surfaces
-                    .into_iter()
-                    .map(|(kind, mut mesh)| {
-                        finish::mark(kind, &mut mesh);
-                        PartSurface {
-                            original: mesh.clone(),
-                            current: mesh,
-                            material: pick(kind),
-                            kind,
-                        }
-                    })
-                    .collect();
-                let mesh = ArrayMesh::new_gd();
-                let mut node = MeshInstance3D::new_alloc();
-                node.set_mesh(&mesh);
-                root.add_child(&node);
-                let mut view = PartView {
-                    part: part.part,
-                    node,
-                    mesh,
-                    surfaces,
-                    centre,
-                    wear: 0.0,
-                };
-                view.refresh();
-                view
+                let surfaces = part.surfaces.into_iter().map(|(kind, mut mesh)| {
+                    finish::mark(kind, &mut mesh);
+                    PartSurface::new(mesh, pick(kind), kind)
+                });
+                PartView::build(part.part, centre, surfaces.collect(), &mut root)
             })
             .collect();
+        let inside = interior::interior(shape);
+        let centre = inside.centre();
+        let inside = finish::merged(inside.surfaces);
+        let inside = vec![PartSurface::new(inside, cabin.clone(), Material::Plastic)];
+        parts.push(PartView::build(Part::Interior, centre, inside, &mut root));
+
+        let cockpit = CockpitView::build(shape, &mut root, &cabin);
 
         let mut wheel_mesh = ArrayMesh::new_gd();
         for (kind, mut mesh) in wheel::wheel(shape) {
@@ -223,7 +249,9 @@ impl CarView {
             smoke,
             loose: Vec::new(),
             trim,
+            glass,
             broken_lamp,
+            cockpit,
             sounds,
         }
     }
@@ -266,7 +294,7 @@ impl CarView {
 
         let point = impact.local_point + Vec3::Y * car.spec.com_height;
         if severity > 0.3 {
-            self.trim
+            self.glass
                 .set_shader_parameter("cracked", &1.0f32.to_variant());
         }
 
@@ -392,6 +420,9 @@ impl CarView {
             }
             spinner.set_rotation(Vector3::new(-car.wheels[i].angle, 0.0, 0.0));
         }
+
+        self.cockpit
+            .show(lerp(last.steer_angle, car.steer_angle, blend), car);
 
         let speed = car.vel.length();
         for (side, cloud) in self.dust.iter_mut().enumerate() {

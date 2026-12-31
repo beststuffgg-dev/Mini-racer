@@ -4,8 +4,9 @@ use racer_core::glam::Vec2;
 
 use racer_core::city::HALF_STREET;
 use racer_core::ground::Paving;
+use racer_core::rock::Rock;
 use racer_core::scenery::{Scenery, Shrub, Species};
-use racer_core::track::{Course, GENERATOR_VERSION, LAPS, ROAD_REACH, STEP, Season, Track};
+use racer_core::track::{Course, Event, GENERATOR_VERSION, LAPS, ROAD_REACH, STEP, Season, Track};
 
 /// Reduces a track to one number, so any change to it is noticed.
 fn fingerprint(track: &Track) -> u64 {
@@ -79,6 +80,35 @@ fn road_is_clear_of_trees() {
         for tree in &scenery.trees {
             let ground = track.ground(tree.plant.pos.x, tree.plant.pos.z);
             assert!(ground.distance > ground.half_width + 2.0);
+        }
+    }
+}
+
+#[test]
+fn rocks_lie_beside_every_road() {
+    for course in Course::ALL {
+        for season in [Season::Summer, Season::Winter] {
+            let track = Track::of(Event {
+                course,
+                season,
+                seed: 3,
+            });
+            let scenery = Scenery::generate(&track);
+            if track.city.is_some() {
+                assert!(scenery.rocks.is_empty());
+                continue;
+            }
+            let count = |kind| scenery.rocks.iter().filter(|r| r.0 == kind).count();
+            let counts = Rock::ALL.map(count);
+            println!("{course:?} {season:?}: {counts:?} in {} m", track.length());
+            assert!(counts.iter().all(|c| *c > 8), "{course:?}: {counts:?}");
+            assert!(scenery.rocks.len() < 6000);
+            for (kind, _, plant) in &scenery.rocks {
+                let ground = track.ground(plant.pos.x, plant.pos.z);
+                let room = ground.distance - ground.half_width;
+                let needed = if *kind == Rock::Stones { 0.0 } else { 2.0 };
+                assert!(room > needed, "{kind:?} {room} m from the road");
+            }
         }
     }
 }

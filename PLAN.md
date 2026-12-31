@@ -17,7 +17,7 @@ Design pillars, used to settle later arguments:
 
 | Topic | Choice |
 | --- | --- |
-| View | 3D chase camera |
+| View | 3D chase camera, near or far, from the bonnet or from the driver's seat |
 | Handling | Arcade with depth |
 | Engine | Godot 4 with game code in Rust (godot-rust) |
 | Disciplines | Rally, street, circuit, off-road, drag |
@@ -299,14 +299,14 @@ Done when: it launches on your phone and PC, and your controller is detected on 
 **1. Vertical slice.** One car, one generated rally stage in summer with the first generated trees (one conifer, one broadleaf) and grass, touch, gamepad and keyboard, pace notes, timer, basic damage.
 Done when: you finish a stage on both platforms and the driving is fun enough to repeat. No content work starts before this.
 
-**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, every plant in the table in section 6, every road surface, aquaplaning, the twelve effects, quality tiers, a basic main menu, woods and shadows out to the horizon, start lamps, and a second car (rear-wheel-drive muscle coupe) to compare handling. Still to come: a frame-rate reading from the phone.
+**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, every plant in the table in section 6, every road surface, aquaplaning, the twelve effects, quality tiers, a basic main menu, rocks beside the road, worn road surfaces with ruts, holes, cracks and patches, woods and shadows out to the horizon, start lamps, and a second car (rear-wheel-drive muscle coupe) to compare handling. Still to come: a frame-rate reading from the phone.
 Done when: the medium tier holds its frame-rate target on your phone.
 
 **3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing. Done so far: a ghost of your best drive on rally stages, a five-letter code for every race, circuits with laps and kerbs, off-road loops with jumps, five rivals who overtake and bump, a menu with its own pages for the race and the car, street racing round the blocks of a wet city at night, cars with reflecting paint, chrome and lamps with depth, and drag races over a quarter mile with starts and gear changes to time. That completes this milestone.
 
 **4. Garage and career.** Upgrades, credits, saving, the 20 events. Done: all of these, with paint colours, tail lamps with real depth, and a loading screen that moves and tells what it is doing.
 
-**5. Full roster.** 80 cars. Done: ten cars in each of eight classes, each with its own body, weight, power, gears, grip and driven wheels, and rivals from the class of the player's car. Tests drive every car round a circuit and an off-road loop, try every part on every car, and hold them to a triangle budget. Garage prices follow the rating.
+**5. Full roster.** 80 cars. Done: ten cars in each of eight classes, each with its own body, weight, power, gears, grip and driven wheels, and rivals from the class of the player's car. Tests drive every car round a circuit and an off-road loop, try every part on every car, and hold them to a triangle budget. Garage prices follow the rating. Every car also has an interior made to its measurements, with doors, seats, a wheel and dials that move. A test looks every way from each driver's seat for gaps.
 
 **6. Release.** Sound and music, balancing, settings polish, release builds.
 

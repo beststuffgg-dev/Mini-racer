@@ -23,6 +23,8 @@ pub struct Switches {
     /// Circle the car with the camera, to look at its model.
     pub orbit: bool,
     pub look: f32,
+    /// Start in the driver's seat.
+    pub inside: bool,
     /// Raises the eye while looking that way.
     pub above: f32,
     pub course: Option<Course>,
@@ -48,6 +50,7 @@ impl Switches {
                     switches.look = value.parse::<f32>().unwrap_or(0.0).to_radians();
                 }
                 "--above" => switches.above = value.parse().unwrap_or(0.0),
+                "--inside" => switches.inside = true,
                 "--stats" => switches.stats = true,
                 "--orbit" => switches.orbit = true,
                 "--touch" => switches.touch = true,
@@ -99,6 +102,14 @@ impl Switches {
             let eye = pos + way * away + Vec3::Y * up;
             camera.set_fov(50.0);
             camera.look_at_from_position(vector(eye), vector(pos));
+            return true;
+        }
+        if self.inside && self.look != 0.0 {
+            // The driver turns their head, and looks down a little.
+            let eye = pos + rot * (shot.driver - Vec3::Y * shot.car.spec.com_height);
+            let way = rot * Quat::from_rotation_y(self.look) * Vec3::new(0.0, -0.55, -1.0);
+            camera.set_fov(75.0);
+            camera.look_at_from_position(vector(eye), vector(eye + way));
             return true;
         }
         if self.look != 0.0 || self.above != 0.0 {

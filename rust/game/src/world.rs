@@ -22,6 +22,7 @@ use crate::effects::{self, Mirror, UNREFLECTED};
 use crate::light;
 use crate::plans::Plans;
 use crate::plants::{self, Undergrowth};
+use crate::rocks;
 use crate::settings::Quality;
 
 const GROUND_CHUNK: f32 = 64.0;
@@ -98,6 +99,7 @@ impl World {
     pub fn grow_low_plants(&mut self, plans: &Plans, quality: Quality) {
         let season = plans.track.season;
         plants::add_grass(&mut self.root, &plans.scenery, season, quality);
+        rocks::add_rocks(&mut self.root, &plans.scenery, season, quality);
         self.shrubs = plants::add_shrubs(&mut self.root, &plans.scenery, season, quality);
     }
 

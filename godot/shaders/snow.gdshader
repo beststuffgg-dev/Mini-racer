@@ -6,6 +6,8 @@ render_mode depth_draw_opaque;
 // UV: distance from the centre line, half width of the road.
 // COLOR: icy share (0.5 is none, 0 and 1 are all), unused, how wooded it is, light reaching the ground.
 
+#include "res://shaders/road.gdshaderinc"
+
 uniform sampler2D snow_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D snow_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
@@ -64,11 +66,22 @@ void fragment() {
 	packed = mix(packed, vec3(0.2, 0.27, 0.34) * mix(0.8, 1.3, broad.g), ice * 0.82);
 	crumbs *= mix(1.0, 0.18, ice);
 
+	// Clods the plough left, holes, and grit in streaks.
+	vec4 fine = texture(noise_map, spot * 0.31);
+	float clod = smoothstep(0.58, 0.7, fine.g) * smoothstep(edge - 1.9, edge - 0.3, distance_out + local.b);
+	float hole = smoothstep(0.64, 0.74, fine.r) * (1.0 - ice);
+	float grit = smoothstep(0.52, 0.72, fine.b) * smoothstep(0.45, 0.6, texture(noise_map, spot * 1.7).g);
+	packed = mix(packed, vec3(0.2, 0.18, 0.16), grit * 0.5 * (1.0 - ice));
+	packed = mix(packed, deep * 0.92, clod);
+	packed *= 1.0 - 0.3 * hole;
+
 	float reach = edge + (local.g - 0.5) * 1.1;
 	float is_road = smoothstep(reach + 0.5, reach - 0.3, distance_out);
 
 	ALBEDO = mix(mix(deep, packed, is_road), canopy, woods) * mix(vec3(1.0), shade_tone, shade);
 	slope = mix(slope, crumbs, is_road);
+	float relief = (clod * 0.08 - worn * 0.1 - hole * 0.045) * is_road;
+	slope -= steepness(relief, spot) * smoothstep(60.0, 25.0, far);
 	vec3 normal = normalize(up + vec3(slope.x, 0.0, slope.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	ROUGHNESS = mix(0.88, mix(0.78, 0.16, ice), is_road);

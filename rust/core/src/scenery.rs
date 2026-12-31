@@ -7,6 +7,7 @@ use glam::{Vec2, Vec3};
 use crate::city::{City, HALF_STREET};
 use crate::noise::Noise;
 use crate::rng::Rng;
+use crate::rock::{self, Rock};
 use crate::smoothstep;
 use crate::track::{Course, NoteKind, STEP, Season, Track};
 
@@ -26,6 +27,8 @@ const ROUGH_SPACING: f32 = 2.4;
 const ROUGH_REACH: f32 = 62.0;
 const SHRUB_REACH: f32 = 42.0;
 const SHRUB_SPACING: f32 = 2.1;
+const ROCK_REACH: f32 = 46.0;
+const ROCK_SPACING: f32 = 2.6;
 const OBSTACLE_CELL: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -134,6 +137,8 @@ pub struct Scenery {
     pub grass: Vec<Plant>,
     pub flowers: Vec<Plant>,
     pub shrubs: Vec<(Shrub, Plant)>,
+    /// Each with the number of its shape.
+    pub rocks: Vec<(Rock, usize, Plant)>,
     pub signs: Vec<Sign>,
     pub lamps: Vec<Lamp>,
     obstacles: Vec<Obstacle>,
@@ -152,6 +157,7 @@ impl Scenery {
             grass: Vec::new(),
             flowers: Vec::new(),
             shrubs: Vec::new(),
+            rocks: Vec::new(),
             signs: Vec::new(),
             lamps: Vec::new(),
             obstacles: Vec::new(),
@@ -170,6 +176,7 @@ impl Scenery {
         scenery.plant_backdrop(track, &mut rng);
         scenery.plant_shrubs(track);
         scenery.plant_reeds(track);
+        scenery.strew_rocks(track);
         scenery
     }
 
@@ -537,6 +544,67 @@ impl Scenery {
             }
             let pos = Vec3::new(x, ground.height - 0.05, z);
             self.shrubs.push((shrub, Plant { pos, turn, scale }));
+        }
+    }
+
+    /// Rocks lie in fields of their own, where the soil is thin. Stones reach up
+    /// to the road.
+    fn strew_rocks(&mut self, track: &Track) {
+        let mut rng = Rng::stream(track.seed, 0x50C4);
+        // As for the trees.
+        let clearance = match track.course {
+            Course::Stage => TREE_CLEARANCE,
+            _ => TREE_CLEARANCE + 4.0,
+        };
+        for (spot, _) in spots_near_road(track, ROCK_REACH, ROCK_SPACING) {
+            let x = spot.x + rng.range(-0.5, 0.5) * ROCK_SPACING;
+            let z = spot.y + rng.range(-0.5, 0.5) * ROCK_SPACING;
+            let (roll, size) = (rng.unit(), rng.unit());
+            let turn = rng.range(0.0, std::f32::consts::TAU);
+            let variant = rng.below(rock::VARIANTS);
+            let field = smoothstep(0.0, 0.3, self.stands.at(x / 34.0 + 7.0, z / 34.0));
+            let large = 0.012 + 0.13 * field;
+            if roll > large + 0.05 + 0.3 * field {
+                continue;
+            }
+            let ground = track.ground(x, z);
+            let from_edge = ground.distance - ground.half_width;
+            if ground.lake > 0.0 || from_edge < 0.5 {
+                continue;
+            }
+            let kind = match roll {
+                r if r > large => Rock::Stones,
+                r if r > large * 0.6 => Rock::Slab,
+                _ => Rock::Boulder,
+            };
+            if kind == Rock::Stones && from_edge > 15.0 {
+                // Nobody would see them.
+                continue;
+            }
+            // Most are small, and the largest lie further out.
+            let scale = match kind {
+                Rock::Stones => 0.8 + 0.7 * size,
+                _ => 0.7 + (0.8 + 2.0 * smoothstep(4.0, 16.0, from_edge)) * size * size,
+            };
+            let place = Vec2::new(x, z);
+            if kind != Rock::Stones
+                && (from_edge < clearance + scale
+                    || self
+                        .obstacles_near(x, z)
+                        .any(|o| o.centre.distance(place) < o.radius + scale))
+            {
+                continue;
+            }
+            let along = Vec2::new(libm::cosf(turn), -libm::sinf(turn));
+            for (out, radius) in kind.footprint() {
+                self.add_obstacle(Obstacle {
+                    centre: place + along * *out * scale,
+                    radius: radius * scale,
+                    kind: ObstacleKind::Solid,
+                });
+            }
+            let pos = Vec3::new(x, ground.height, z);
+            self.rocks.push((kind, variant, Plant { pos, turn, scale }));
         }
     }
 

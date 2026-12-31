@@ -48,7 +48,11 @@ impl RivalViews {
             let team: Vec<&Rival> = field.rivals.iter().filter(|r| r.model == model).collect();
             let rubber = finish.trim();
             let mut wheel = ArrayMesh::new_gd();
-            add_surface(&mut wheel, &trim(wheel::wheel(&shape)), &rubber.upcast());
+            add_surface(
+                &mut wheel,
+                &finish::merged(wheel::wheel(&shape)),
+                &rubber.upcast(),
+            );
             let mut all = MultiMesh::new_gd();
             all.set_transform_format(TransformFormat::TRANSFORM_3D);
             all.set_mesh(&wheel);
@@ -67,7 +71,7 @@ impl RivalViews {
                     rest.push((kind, mesh));
                 }
             }
-            let rest = trim(rest);
+            let rest = finish::merged(rest);
             let voice = convert::sound(&sound::engine(model.voice()), true);
             for (i, rival) in team.into_iter().enumerate() {
                 let livery = livery::livery(&BodyShape {
@@ -165,14 +169,4 @@ impl RivalViews {
 
 fn place(pos: Vec3, rot: Quat) -> Transform3D {
     Transform3D::new(Basis::from_quaternion(quaternion(rot)), vector(pos))
-}
-
-/// Puts parts of several materials in one mesh.
-fn trim(parts: Vec<(Material, Mesh)>) -> Mesh {
-    let mut whole = Mesh::default();
-    for (kind, mut mesh) in parts {
-        finish::mark(kind, &mut mesh);
-        whole.append(&mesh, Affine3A::IDENTITY);
-    }
-    whole
 }

@@ -1,8 +1,29 @@
-# Roadway Racer
+<p align="center"><img src="godot/logo.svg" alt="Roadway Racer" width="520"></p>
 
-A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
+Roadway Racer is a small street and rally racing game for Android and Windows. Every road is generated from a five-letter code, so you can send a friend the code and race on the same one.
 
-Milestone 5 is done. There are 80 cars: ten each of hatchbacks, saloons, SUVs, sports cars, racing cars, rally cars, pickups and classics. The career has 20 events that pay credits, and the garage sells cars and upgrades. There are rally stages against the clock and your own ghost, and circuit, off-road and street races against five rivals from the class of your car, on randomly generated roads in all four seasons. Street races go round the blocks of a wet city at night. Drag races are a quarter mile against one rival, with a start and gear changes to time. Every race has a five-letter code, shown under Quick race in the menu, that can be shared and typed in. The release version comes next: music, balancing and polish.
+| | |
+| --- | --- |
+| ![A rally car on a leafy forest road](docs/autumn.jpg) | ![A street race on a wet night](docs/street.jpg) |
+| ![The view from the driver's seat of a classic car](docs/inside.jpg) | ![A circuit race on packed snow](docs/winter.jpg) |
+
+## What is in it
+
+- **Five kinds of race.** Rally stages are driven alone, against the clock and the ghost of your best drive. Circuit, off-road and street races have five rivals. Drag races are a quarter of a mile against one, with the start and the gear changes to time.
+- **Four seasons.** They change the grip as well as the look: puddles in spring, loose gravel in summer, fallen leaves in autumn, snow and ice in winter.
+- **80 cars.** Ten each of hatchbacks, saloons, SUVs, sports cars, racing cars, rally cars, pickups and classics. Each has its own body, interior, weight, power and grip.
+- **A career.** 20 events pay credits, which buy cars, upgrades and paint. There is nothing to buy with real money.
+- **Damage.** Parts bend, come loose and fall off, and it shows in how the car drives.
+
+Music, more sound and the final balancing are still to come. [PLAN.md](PLAN.md) has the full design and what is left to do.
+
+## Installing
+
+**Android** (64-bit ARM): copy `RoadwayRacer.apk` to the phone and open it. Android asks once whether you allow installing from that app. To update, open the newer APK; your career is kept.
+
+**Windows** (64-bit): unpack `RoadwayRacer-windows.zip` and start `RoadwayRacer.exe`. Keep `mini_racer.dll` in the same folder.
+
+If the game stutters, choose a lower quality in the options.
 
 ## Controls
 
@@ -14,8 +35,12 @@ Milestone 5 is done. There are 80 cars: ten each of hatchbacks, saloons, SUVs, s
 | Handbrake | Space | A | Drift |
 | Change gear, in drag races | Space or E | A | Shift |
 | Back to the road | R | Y | Reset |
-| Change view | C | Right shoulder | View |
+| Change view: near, far, bonnet, inside | C | Right shoulder | View |
 | Pause | Escape | Start | Pause |
+
+# For developers
+
+The game is made with Godot 4.7 and Rust.
 
 ## Layout
 
@@ -23,6 +48,7 @@ Milestone 5 is done. There are 80 cars: ten each of hatchbacks, saloons, SUVs, s
 - `rust/game/`: connects the core to Godot: drawing, sound, input and menus
 - `godot/`: Godot project with scenes and export settings
 - `scripts/build.sh`: builds both versions into `build/`
+- `docs/`: pictures for this page
 
 ## Building on Linux
 
@@ -41,7 +67,7 @@ To run the game on Linux: `cargo build` inside `rust/`, then `godot --path godot
 
 Inside `rust/`, `cargo test -p racer_core` runs the tests, and `cargo run -p racer_core --example preview -- folder` saves pictures of the generated trees and textures. `cargo run --release -p racer_core --example cars -- folder` draws every car and lists what it can do.
 
-The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, or with `--look=20` stands still close to it, `--look=80` watches the car from one side, `--touch` shows the touch controls, and `--at=500` starts 500 m along the stage. `--entry=0` to `--entry=19` drives an event of the career. `--stats` prints how much there is to draw and how long loading takes. `--stage`, `--circuit`, `--offroad`, `--street` and `--drag` choose the kind of race. `--spring`, `--summer`, `--autumn`, `--winter`, `--low`, `--medium` and `--high` override the saved settings.
+The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, or with `--look=20` stands still close to it, `--look=80` watches the car from one side, `--inside` starts in the driver's seat (`--look=60` turns the driver's head), `--touch` shows the touch controls, and `--at=500` starts 500 m along the stage. `--entry=0` to `--entry=19` drives an event of the career. `--stats` prints how much there is to draw and how long loading takes. `--stage`, `--circuit`, `--offroad`, `--street` and `--drag` choose the kind of race. `--spring`, `--summer`, `--autumn`, `--winter`, `--low`, `--medium` and `--high` override the saved settings.
 
 Test APKs are signed with Godot's local debug key. An APK built on another machine has a different key, so uninstall the old one before installing it.
 
