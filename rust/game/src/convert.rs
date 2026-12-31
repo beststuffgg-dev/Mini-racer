@@ -73,6 +73,20 @@ pub fn texture(picture: &texture::Image) -> Gd<ImageTexture> {
     ImageTexture::create_from_image(&picture).expect("image is valid")
 }
 
+/// A picture with one byte per pixel, `width` pixels wide.
+pub fn grey_texture(bytes: &[u8], width: usize) -> Gd<ImageTexture> {
+    let mut picture = Image::create_from_data(
+        width as i32,
+        (bytes.len() / width) as i32,
+        false,
+        Format::R8,
+        &PackedByteArray::from(bytes),
+    )
+    .expect("image size matches its data");
+    picture.generate_mipmaps();
+    ImageTexture::create_from_image(&picture).expect("image is valid")
+}
+
 pub fn shader_material(path: &str) -> Gd<ShaderMaterial> {
     let shader = ResourceLoader::singleton()
         .load(path)

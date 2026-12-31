@@ -41,6 +41,30 @@ struct Light {
 }
 
 impl Light {
+    /// Points from the ground to the sun.
+    fn to_sun(&self) -> Vec3 {
+        let (above, around) = (self.sun_at.0.to_radians(), self.sun_at.1.to_radians());
+        Vec3::new(
+            above.cos() * around.sin(),
+            above.sin(),
+            above.cos() * around.cos(),
+        )
+    }
+
+    /// Share of its light that level ground keeps in the shade.
+    fn shade_tone(&self) -> Color {
+        let sky = self.zenith.lerp(self.horizon, 0.5);
+        let share = |sky: f32, bounce: f32, sun: f32| {
+            let shade = self.ambient * (0.62 * sky + 0.38 * bounce);
+            shade / (shade + self.sun_energy * self.to_sun().y * sun)
+        };
+        Color::from_rgb(
+            share(sky.r, self.bounce.r, self.sun.r),
+            share(sky.g, self.bounce.g, self.sun.g),
+            share(sky.b, self.bounce.b, self.sun.b),
+        )
+    }
+
     fn of(season: Season) -> Light {
         let rgb = Color::from_rgb;
         match season {
@@ -127,6 +151,12 @@ impl Light {
     }
 }
 
+/// Which way the sun is, and how dark its shadows are on the ground.
+pub fn sunlight(season: Season) -> (Vec3, Color) {
+    let light = Light::of(season);
+    (light.to_sun(), light.shade_tone())
+}
+
 /// The season's colour grade as a table that Godot can look colours up in.
 fn grade_table(season: Season) -> Gd<ImageTexture3D> {
     const N: i32 = 16;
@@ -150,6 +180,9 @@ fn grade_table(season: Season) -> Gd<ImageTexture3D> {
     }
     table
 }
+
+/// Real shadows start to fade at this share of their distance.
+pub const SHADOW_FADE: f32 = 0.7;
 
 pub fn add_light(root: &mut Gd<Node3D>, season: Season, quality: Quality) -> Gd<Environment> {
     let light = Light::of(season);
@@ -225,7 +258,8 @@ pub fn add_light(root: &mut Gd<Node3D>, season: Season, quality: Quality) -> Gd<
     sun.set_shadow(true);
     sun.set_shadow_mode(directional_light_3d::ShadowMode::PARALLEL_2_SPLITS);
     sun.set_param(LightParam::SHADOW_MAX_DISTANCE, quality.shadow_distance());
-    sun.set_param(LightParam::SHADOW_SPLIT_1_OFFSET, 0.22);
+    sun.set_param(LightParam::SHADOW_FADE_START, SHADOW_FADE);
+    sun.set_param(LightParam::SHADOW_SPLIT_1_OFFSET, 0.28);
     sun.set_param(LightParam::SHADOW_BLUR, 1.4);
     if above < 20.0 {
         // Light this flat would speckle the ground with its own shadow.

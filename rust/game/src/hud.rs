@@ -2,24 +2,18 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use godot::classes::{Control, Font, IControl, ImageTexture, ResourceLoader, StyleBoxFlat};
+use godot::classes::{Control, Font, IControl, ResourceLoader, StyleBoxTexture};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
-use racer_core::glam::Vec2;
 use racer_core::glass::Glass;
 use racer_core::track::{NoteKind, PaceNote};
 
 use crate::controls::{ButtonSpot, Slider, TouchButton};
-use crate::convert;
+use crate::look::{self, ACCENT, DANGER, DARK, FAINT, GOLD, GOOD, INK, Pane, SMOKE};
 use crate::records::format_time;
 
-const PANEL: Color = Color::from_rgba(0.075, 0.06, 0.05, 0.8);
-const DARK: Color = Color::from_rgb(0.09, 0.07, 0.055);
-const INK: Color = Color::from_rgb(0.98, 0.95, 0.88);
-const FAINT: Color = Color::from_rgb(0.76, 0.71, 0.63);
-const ACCENT: Color = Color::from_rgb(1.0, 0.75, 0.3);
-const DANGER: Color = Color::from_rgb(1.0, 0.36, 0.26);
-const GOOD: Color = Color::from_rgb(0.42, 0.86, 0.5);
+/// Radius of the speedometer.
+const DIAL: f32 = 80.0;
 
 pub fn font() -> Option<Gd<Font>> {
     ResourceLoader::singleton()
@@ -47,6 +41,7 @@ pub struct HudState {
     pub revs: f32,
     /// Name and percentage of each broken part.
     pub damage: Vec<(&'static str, f32)>,
+    pub lamps: Option<Lamps>,
     pub message: String,
     pub buttons: Vec<(ButtonSpot, bool)>,
     /// Steering and pedal, when touch is in use.
@@ -55,50 +50,43 @@ pub struct HudState {
     pub inset: f32,
 }
 
-/// Pictures the touch controls are put together from.
+/// The lamps at the top of the screen before a start.
+#[derive(Clone, Copy)]
+pub enum Lamps {
+    /// This many are red.
+    Counting(usize),
+    Go,
+}
+
+/// Pictures everything is put together from.
 struct GlassParts {
     steer_bar: Pane,
     pedal_bar: Pane,
     knob: Pane,
     /// The same, under a thumb.
     knob_held: Pane,
-    panel: Gd<StyleBoxFlat>,
-}
-
-/// A picture of glass and the size to draw it at.
-#[derive(Clone)]
-struct Pane {
-    picture: Gd<ImageTexture>,
-    size: Vector2,
+    dial: Pane,
+    panel: Gd<StyleBoxTexture>,
+    /// A thin upright bar.
+    rail: Gd<StyleBoxTexture>,
 }
 
 impl GlassParts {
     fn new() -> Self {
-        let pane = |half: Vector2, radius, tint: [f32; 3], body| {
-            let glass = Glass {
-                half: Vec2::new(half.x, half.y),
-                radius,
-                tint: tint.into(),
-                body,
-            };
-            Pane {
-                picture: convert::texture(&glass.picture()),
-                size: Vector2::new(glass.size().x, glass.size().y),
-            }
+        let bar = |travel| look::pane(&look::glass(travel, Slider::THICKNESS, SMOKE, 0.3));
+        let knob = |tint, body| look::pane(&look::glass(Vector2::ZERO, Slider::PUCK, tint, body));
+        let light = |glass| Glass {
+            shadow: 0.35,
+            ..glass
         };
-        let smoke = [0.07, 0.055, 0.045];
-        let bar = |travel| pane(travel, Slider::THICKNESS, smoke, 0.3);
-        let mut panel = StyleBoxFlat::new_gd();
-        panel.set_bg_color(PANEL);
-        panel.set_corner_radius_all(14);
-        panel.set_border_width_all(1);
-        panel.set_border_color(Color { a: 0.28, ..ACCENT });
         Self {
             steer_bar: bar(Slider::STEER_TRAVEL),
             pedal_bar: bar(Slider::PEDAL_TRAVEL),
-            knob: pane(Vector2::ZERO, Slider::PUCK, smoke, 0.5),
-            knob_held: pane(Vector2::ZERO, Slider::PUCK, [0.93, 0.62, 0.2], 0.94),
-            panel,
+            knob: knob(SMOKE, 0.5),
+            knob_held: knob(GOLD, 0.94),
+            dial: look::pane(&look::glass(Vector2::ZERO, DIAL, SMOKE, 0.62)),
+            panel: look::style(&light(look::stretchy(24.0, SMOKE, 0.62)), Vector2::ZERO),
+            rail: look::style(&light(look::stretchy(8.0, SMOKE, 0.5)), Vector2::ZERO),
         }
     }
 }
@@ -127,7 +115,11 @@ impl IControl for Hud {
         let state = std::mem::take(&mut self.state);
         let size = self.base().get_size();
         self.draw_clock(&state);
-        self.draw_notes(&state, size);
+        if let Some(lamps) = state.lamps {
+            self.draw_lamps(lamps, size);
+        } else {
+            self.draw_notes(&state, size);
+        }
         self.draw_speed(&state, size);
         self.draw_progress(&state, size);
         for (spot, held) in &state.buttons {
@@ -217,6 +209,46 @@ impl Hud {
             self.panel(Vector2::new(left, 128.0), Vector2::new(214.0, 50.0));
             let text = format!("Split {sign}{:.1}", split.abs());
             self.text(&text, Vector2::new(left + 16.0, 164.0), 32, colour, LEFT);
+        }
+    }
+
+    fn draw_lamps(&mut self, lamps: Lamps, size: Vector2) {
+        const APART: f32 = 96.0;
+        let middle = Vector2::new(size.x / 2.0, 84.0);
+        let bar = Vector2::new(APART * 3.0 + 16.0, 112.0);
+        self.panel(middle - bar / 2.0, bar);
+        let (lit, colour) = match lamps {
+            Lamps::Counting(lit) => (lit, DANGER),
+            Lamps::Go => (3, GOOD),
+        };
+        for i in 0..3 {
+            let at = middle + Vector2::new((i as f32 - 1.0) * APART, 0.0);
+            if i >= lit {
+                self.draw_knob(at, 36.0, false);
+                continue;
+            }
+            for (radius, strength) in [(58.0, 0.1), (50.0, 0.16), (43.0, 0.3)] {
+                self.disc(
+                    at,
+                    radius,
+                    Color {
+                        a: strength,
+                        ..colour
+                    },
+                );
+            }
+            self.disc(at, 36.0, colour);
+            let bright = colour.lerp(Color::WHITE, 0.55);
+            self.disc(
+                at - Vector2::new(5.0, 8.0),
+                20.0,
+                Color { a: 0.5, ..bright },
+            );
+            self.disc(
+                at - Vector2::new(7.0, 11.0),
+                10.0,
+                Color { a: 0.8, ..bright },
+            );
         }
     }
 
@@ -327,76 +359,89 @@ impl Hud {
     }
 
     fn draw_speed(&mut self, state: &HudState, size: Vector2) {
-        let (width, height) = (236.0, 92.0);
         // Out of the way of thumbs when there are buttons on screen.
         let y = if state.buttons.is_empty() {
-            size.y - height - 28.0
+            size.y - DIAL - 26.0
         } else {
-            116.0
+            110.0 + DIAL
         };
-        let at = Vector2::new(size.x - width - 28.0 - state.inset, y);
-        self.panel(at, Vector2::new(width, height));
+        let centre = Vector2::new(size.x - DIAL - 26.0 - state.inset, y);
+        let dial = self.glass.dial.clone();
+        self.draw_pane(&dial, centre, 1.0);
+
+        // Engine speed runs around the rim, open at the bottom for the gear.
+        let revs = state.revs.clamp(0.0, 1.0);
+        let mut arc = |from: f32, to: f32, width: f32, colour: Color| {
+            let (start, sweep) = (0.75 * PI, 1.5 * PI);
+            self.base_mut()
+                .draw_arc_ex(
+                    centre,
+                    DIAL - 13.0,
+                    start + sweep * from,
+                    start + sweep * to,
+                    40,
+                    colour,
+                )
+                .width(width)
+                .antialiased(true)
+                .done();
+        };
+        arc(0.0, 0.9, 5.0, Color { a: 0.2, ..INK });
+        arc(0.92, 1.0, 5.0, Color { a: 0.6, ..DANGER });
+        if revs > 0.01 {
+            arc(0.0, revs, 7.0, if revs > 0.92 { DANGER } else { ACCENT });
+        }
+
         let speed = format!("{:.0}", state.speed_kmh.abs());
-        self.text(&speed, at + Vector2::new(122.0, 66.0), 66, INK, RIGHT);
-        self.text("km/h", at + Vector2::new(130.0, 66.0), 20, FAINT, LEFT);
+        self.text(&speed, centre + Vector2::new(0.0, 14.0), 58, INK, CENTRE);
+        self.text("km/h", centre + Vector2::new(0.0, 34.0), 18, FAINT, CENTRE);
         let gear = if state.gear < 0 {
             "R".into()
         } else {
             state.gear.to_string()
         };
-        self.text(
-            &gear,
-            at + Vector2::new(width - 18.0, 66.0),
-            54,
-            ACCENT,
-            RIGHT,
-        );
+        self.text(&gear, centre + Vector2::new(0.0, 68.0), 34, ACCENT, CENTRE);
 
-        let revs = state.revs.clamp(0.0, 1.0);
-        let bar = |share: f32| {
-            Rect2::new(
-                at + Vector2::new(16.0, height - 16.0),
-                Vector2::new((width - 32.0) * share, 6.0),
-            )
-        };
-        self.base_mut()
-            .draw_rect(bar(1.0), Color { a: 0.16, ..INK });
-        let colour = if revs > 0.92 { DANGER } else { INK };
-        self.base_mut().draw_rect(bar(revs), colour);
-
-        // Below the panel at the top of the screen, above it at the bottom.
-        let (first, step) = if state.buttons.is_empty() {
-            (at.y - 14.0, -30.0)
-        } else {
-            (at.y + height + 32.0, 30.0)
-        };
+        let first = centre.y + 8.0 - 15.0 * (state.damage.len() as f32 - 1.0);
         for (i, (part, share)) in state.damage.iter().enumerate() {
             let text = format!("{part} {:.0}% damaged", share * 100.0);
             let colour = if *share > 0.5 { DANGER } else { ACCENT };
-            let place = Vector2::new(at.x + width, first + step * i as f32);
-            self.text(&text, place, 26, colour, RIGHT);
+            let place = Vector2::new(centre.x - DIAL - 18.0, first + 30.0 * i as f32);
+            self.text(&text, place + Vector2::new(1.0, 2.0), 24, DARK, RIGHT);
+            self.text(&text, place, 24, colour, RIGHT);
         }
     }
 
     /// Thin stage map down the left side.
     fn draw_progress(&mut self, state: &HudState, size: Vector2) {
-        let (top, bottom) = (210.0, size.y - 250.0);
-        let x = 40.0 + state.inset;
+        let (top, bottom) = (214.0, size.y - 250.0);
+        let x = 46.0 + state.inset;
         let share = ((state.progress - state.start) / (state.finish - state.start)).clamp(0.0, 1.0);
-        let track = Rect2::new(Vector2::new(x, top), Vector2::new(6.0, bottom - top));
-        self.base_mut().draw_rect(track, PANEL);
+        let rail = self.glass.rail.clone();
+        let around = Vector2::new(12.0, 14.0);
+        let area = Rect2::new(
+            Vector2::new(x, top) - around,
+            Vector2::new(0.0, bottom - top) + around * 2.0,
+        );
+        self.base_mut().draw_style_box(&rail, area);
+        let height = |share: f32| Vector2::new(x, bottom + (top - bottom) * share);
         for split in 0..=3 {
-            let y = bottom + (top - bottom) * split as f32 / 3.0;
-            let mark = Rect2::new(Vector2::new(x - 4.0, y - 1.5), Vector2::new(14.0, 3.0));
-            self.base_mut().draw_rect(mark, INK);
+            self.disc(height(split as f32 / 3.0), 3.0, Color { a: 0.7, ..INK });
         }
-        let y = bottom + (top - bottom) * share;
-        let car = PackedVector2Array::from(&[
-            Vector2::new(x + 8.0, y),
-            Vector2::new(x + 26.0, y - 9.0),
-            Vector2::new(x + 26.0, y + 9.0),
-        ]);
-        self.base_mut().draw_colored_polygon(&car, ACCENT);
+        let car = height(share);
+        let done = (car - height(0.0)) / 2.0;
+        if done.length() > 1.0 {
+            self.draw_bar(height(0.0) + done, done, 2.5, ACCENT);
+        }
+        self.disc(car, 11.0, DARK);
+        self.disc(car, 9.0, ACCENT);
+    }
+
+    fn disc(&mut self, centre: Vector2, radius: f32, colour: Color) {
+        self.base_mut()
+            .draw_circle_ex(centre, radius, colour)
+            .antialiased(true)
+            .done();
     }
 
     /// A rounded bar, given by its middle and half its length.

@@ -2,6 +2,7 @@
 
 use godot::classes::ConfigFile;
 use godot::prelude::*;
+use racer_core::garage::Model;
 use racer_core::track::{GENERATOR_VERSION, Season};
 
 use crate::settings::season_name;
@@ -19,17 +20,22 @@ impl Times {
 }
 
 /// Times only count for the generator that made the track.
-fn section(seed: u32, season: Season) -> String {
+fn section(seed: u32, season: Season, car: Model) -> String {
     let season = season_name(season);
-    format!("v{GENERATOR_VERSION}-{season}-{seed}")
+    let stage = format!("v{GENERATOR_VERSION}-{season}-{seed}");
+    // The hatchback was once the only car, and its times have no name.
+    if car == Model::RallyHatch {
+        return stage;
+    }
+    format!("{stage}-{}", car.id())
 }
 
-pub fn best(seed: u32, season: Season) -> Times {
+pub fn best(seed: u32, season: Season, car: Model) -> Times {
     let mut file = ConfigFile::new_gd();
     // A missing file just means there are no times yet.
     let _ = file.load(FILE);
     let saved = file
-        .get_value_ex(&section(seed, season), "splits")
+        .get_value_ex(&section(seed, season, car), "splits")
         .default(&PackedFloat32Array::new().to_variant())
         .done();
     Times(
@@ -40,11 +46,11 @@ pub fn best(seed: u32, season: Season) -> Times {
     )
 }
 
-pub fn save(seed: u32, season: Season, times: &Times) {
+pub fn save(seed: u32, season: Season, car: Model, times: &Times) {
     let mut file = ConfigFile::new_gd();
     let _ = file.load(FILE);
     let splits = PackedFloat32Array::from(times.0.as_slice());
-    file.set_value(&section(seed, season), "splits", &splits.to_variant());
+    file.set_value(&section(seed, season, car), "splits", &splits.to_variant());
     let result = file.save(FILE);
     if result != godot::global::Error::OK {
         godot_error!("Could not save best times: {result:?}");

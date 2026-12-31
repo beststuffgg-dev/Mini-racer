@@ -7,11 +7,13 @@ use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::light_3d::Param as LightParam;
 use godot::classes::particle_process_material::{EmissionShape, Parameter};
 use godot::classes::{
-    ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, Material as GodotMaterial,
-    MeshInstance3D, ParticleProcessMaterial, QuadMesh, SpotLight3D, StandardMaterial3D,
+    ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, ImageTexture,
+    Material as GodotMaterial, MeshInstance3D, ParticleProcessMaterial, QuadMesh, SpotLight3D,
+    StandardMaterial3D,
 };
 use godot::prelude::*;
-use racer_core::car_model::{self, BodyShape, Material, Part};
+use racer_core::car_model::{self, Material, Part};
+use racer_core::garage::Model;
 use racer_core::glam::{Vec2, Vec3};
 use racer_core::mesh::{Mesh, WHITE};
 use racer_core::track::{Season, Track};
@@ -79,13 +81,15 @@ pub struct CarView {
     smoke: Gd<GpuParticles3D>,
     loose: Vec<Loose>,
     glass: Gd<StandardMaterial3D>,
+    cracks: Gd<ImageTexture>,
     broken_lamp: Gd<StandardMaterial3D>,
     tail_lamp: Gd<StandardMaterial3D>,
     sounds: Sounds,
 }
 
 impl CarView {
-    pub fn build(shape: &BodyShape, season: Season, quality: Quality) -> CarView {
+    pub fn build(model: Model, season: Season, quality: Quality) -> CarView {
+        let shape = &model.shape();
         let evening = season == Season::Winter;
         let mut paint = convert::material(Some(&car_model::livery(shape)), 0.32, 0.0);
         paint.set_feature(Feature::CLEARCOAT, true);
@@ -181,7 +185,7 @@ impl CarView {
             .collect();
 
         let headlights = if evening {
-            add_headlights(&mut root, quality)
+            add_headlights(&mut root, shape.lamps(), quality)
         } else {
             Vec::new()
         };
@@ -201,7 +205,7 @@ impl CarView {
             player
         };
         let sounds = Sounds {
-            engine: player(&sound::engine(), true),
+            engine: player(&sound::engine(model.voice()), true),
             gravel: player(&sound::gravel(), true),
             squeal: player(&sound::squeal(), true),
             crash: player(&sound::crash(), false),
@@ -218,9 +222,23 @@ impl CarView {
             smoke,
             loose: Vec::new(),
             glass,
+            cracks: convert::texture(&texture::cracks()),
             broken_lamp,
             tail_lamp,
             sounds,
+        }
+    }
+
+    /// Starts every kind of particle, to get them ready before driving, or
+    /// clears them all away again.
+    pub fn rehearse(&mut self, on: bool) {
+        let clouds = self.dust.iter_mut().chain(&mut self.leaves);
+        for cloud in clouds.chain([&mut self.smoke]) {
+            if !on {
+                cloud.restart();
+            }
+            cloud.set_emitting(on);
+            cloud.set_amount_ratio(1.0);
         }
     }
 
@@ -246,15 +264,13 @@ impl CarView {
         let point = impact.local_point + Vec3::Y * car.spec.com_height;
         if severity > 0.3 {
             self.glass.set_albedo(Color::WHITE);
-            self.glass
-                .set_texture(TextureParam::ALBEDO, &convert::texture(&texture::cracks()));
+            self.glass.set_texture(TextureParam::ALBEDO, &self.cracks);
             self.glass.set_roughness(0.4);
             self.glass.set_metallic(0.0);
         }
 
-        for (i, lamp) in self.headlights.iter_mut().enumerate() {
-            let side = if i == 0 { -0.6 } else { 0.6 };
-            let away = Vec3::new(side, 0.7, -1.9) - point;
+        for lamp in &mut self.headlights {
+            let away = lamp.get_position() - vector(point);
             if severity * smoothstep(1.4, 0.3, away.length()) > 0.2 {
                 lamp.set_visible(false);
             }
@@ -452,14 +468,13 @@ impl CarView {
 }
 
 /// Two lamps lighting the road, with visible beams in the cold air.
-fn add_headlights(root: &mut Gd<Node3D>, quality: Quality) -> Vec<Gd<Node3D>> {
+fn add_headlights(root: &mut Gd<Node3D>, at: [Vec3; 2], quality: Quality) -> Vec<Gd<Node3D>> {
     let fog = quality == Quality::High && Quality::desktop_renderer();
-    [-0.6, 0.6]
-        .into_iter()
-        .map(|side| {
+    at.into_iter()
+        .map(|at| {
             let mut holder = Node3D::new_alloc();
-            holder.set_position(Vector3::new(side, 0.72, -1.95));
-            holder.set_rotation_degrees(Vector3::new(-3.5, -side * 5.0, 0.0));
+            holder.set_position(vector(at));
+            holder.set_rotation_degrees(Vector3::new(-3.5, -at.x * 5.0, 0.0));
             let mut lamp = SpotLight3D::new_alloc();
             lamp.set_color(Color::from_rgb(1.0, 0.9, 0.7));
             lamp.set_param(LightParam::ENERGY, 9.0);

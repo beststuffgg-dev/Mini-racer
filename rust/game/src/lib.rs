@@ -4,6 +4,7 @@ mod convert;
 mod effects;
 mod hud;
 mod light;
+mod look;
 mod menu;
 mod pace;
 mod race;

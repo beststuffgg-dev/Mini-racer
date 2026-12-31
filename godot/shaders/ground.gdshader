@@ -20,6 +20,15 @@ uniform vec3 grass_tone = vec3(1.0);
 uniform float wet = 0.0;
 uniform float leafy = 0.0;
 
+// Light on the ground in a map of the whole stage: its corner and one over its
+// size, where real shadows hand over to it, and what is left in the shade.
+uniform sampler2D shade_map : filter_linear_mipmap, repeat_disable, hint_default_white;
+uniform vec4 shade_area = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec2 shade_fade = vec2(40.0, 50.0);
+uniform vec3 shade_tone = vec3(0.45);
+// Colour of the woods from far away.
+uniform vec3 canopy = vec3(0.05, 0.09, 0.03);
+
 varying vec2 spot;
 varying vec3 up;
 
@@ -29,6 +38,9 @@ void vertex() {
 }
 
 void fragment() {
+	float far = -VERTEX.z;
+	float shade = (1.0 - texture(shade_map, (spot - shade_area.xy) * shade_area.zw).r) * smoothstep(shade_fade.x, shade_fade.y, far);
+	float woods = COLOR.b * smoothstep(230.0, 430.0, far) * 0.85;
 	vec4 broad = texture(noise_map, spot * 0.011);
 	vec4 local = texture(noise_map, spot * 0.09);
 	float distance_out = UV.x;
@@ -105,11 +117,12 @@ void fragment() {
 		slope = mix(slope, slope * 0.5 + (leaf.rg - 0.4) * 0.5, shown);
 	}
 
-	ALBEDO = colour;
+	colour = mix(colour, canopy, woods);
+	ALBEDO = colour * mix(vec3(1.0), shade_tone, shade);
 	vec3 normal = normalize(up + vec3(slope.x, 0.0, slope.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	ROUGHNESS = roughness;
-	SPECULAR = specular;
+	SPECULAR = specular * (1.0 - 0.7 * shade);
 	AO = mix(1.0, 0.72, COLOR.b * (1.0 - is_road));
 	AO_LIGHT_AFFECT = 0.4;
 }

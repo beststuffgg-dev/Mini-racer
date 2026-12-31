@@ -10,6 +10,15 @@ uniform sampler2D snow_colour : source_color, filter_linear_mipmap_anisotropic, 
 uniform sampler2D snow_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 
+// Light on the ground in a map of the whole stage: its corner and one over its
+// size, where real shadows hand over to it, and what is left in the shade.
+uniform sampler2D shade_map : filter_linear_mipmap, repeat_disable, hint_default_white;
+uniform vec4 shade_area = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec2 shade_fade = vec2(40.0, 50.0);
+uniform vec3 shade_tone = vec3(0.45);
+// Colour of the woods from far away.
+uniform vec3 canopy = vec3(0.2, 0.24, 0.29);
+
 varying vec2 spot;
 varying vec3 up;
 
@@ -24,6 +33,9 @@ float drift(vec2 at) {
 }
 
 void fragment() {
+	float far = -VERTEX.z;
+	float shade = (1.0 - texture(shade_map, (spot - shade_area.xy) * shade_area.zw).r) * smoothstep(shade_fade.x, shade_fade.y, far);
+	float woods = COLOR.b * smoothstep(230.0, 430.0, far) * 0.85;
 	vec4 broad = texture(noise_map, spot * 0.013);
 	vec4 local = texture(noise_map, spot * 0.09);
 	float distance_out = UV.x;
@@ -55,12 +67,12 @@ void fragment() {
 	float reach = edge + (local.g - 0.5) * 1.1;
 	float is_road = smoothstep(reach + 0.5, reach - 0.3, distance_out);
 
-	ALBEDO = mix(deep, packed, is_road);
+	ALBEDO = mix(mix(deep, packed, is_road), canopy, woods) * mix(vec3(1.0), shade_tone, shade);
 	slope = mix(slope, crumbs, is_road);
 	vec3 normal = normalize(up + vec3(slope.x, 0.0, slope.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	ROUGHNESS = mix(0.88, mix(0.78, 0.16, ice), is_road);
-	SPECULAR = mix(0.3, 0.5, is_road * ice);
+	SPECULAR = mix(0.3, 0.5, is_road * ice) * (1.0 - 0.7 * shade);
 	AO = COLOR.a;
 	AO_LIGHT_AFFECT = 0.35;
 	// Light enters snow and comes back out bluer.

@@ -12,11 +12,17 @@ use crate::track::{NoteKind, STEP, Season, Track};
 /// How far from the road trees are placed.
 pub const FOREST_DEPTH: f32 = 90.0;
 pub const TREE_VARIANTS: usize = 3;
+/// How far from the road the woods carry on behind those, just to look at.
+const BACKDROP_DEPTH: f32 = 300.0;
+const BACKDROP_SPACING: f32 = 8.0;
 
 const TREE_SPACING: f32 = 5.0;
 const TREE_CLEARANCE: f32 = 2.6;
 const GRASS_SPACING: f32 = 1.1;
 const GRASS_REACH: f32 = 15.0;
+/// Larger, sparser tufts further out, up to where the car can stray.
+const ROUGH_SPACING: f32 = 2.4;
+const ROUGH_REACH: f32 = 62.0;
 const OBSTACLE_CELL: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -76,6 +82,8 @@ pub struct Obstacle {
 
 pub struct Scenery {
     pub trees: Vec<Tree>,
+    /// Trees too far from the road to ever reach. Nothing can hit them.
+    pub backdrop: Vec<Tree>,
     pub grass: Vec<Plant>,
     pub flowers: Vec<Plant>,
     pub signs: Vec<Sign>,
@@ -89,6 +97,7 @@ impl Scenery {
         let mut rng = Rng::stream(track.seed, 0x7EE5);
         let mut scenery = Scenery {
             trees: Vec::new(),
+            backdrop: Vec::new(),
             grass: Vec::new(),
             flowers: Vec::new(),
             signs: Vec::new(),
@@ -99,6 +108,8 @@ impl Scenery {
         scenery.place_signs(track);
         scenery.plant_trees(track, &mut rng);
         scenery.plant_grass(track, &mut rng);
+        scenery.plant_rough(track, &mut rng);
+        scenery.plant_backdrop(track, &mut rng);
         scenery
     }
 
@@ -154,7 +165,7 @@ impl Scenery {
 
     fn plant_trees(&mut self, track: &Track, rng: &mut Rng) {
         let mix = Noise::new(rng.next_u64() as u32);
-        for spot in spots_near_road(track, FOREST_DEPTH, TREE_SPACING) {
+        for (spot, _) in spots_near_road(track, FOREST_DEPTH, TREE_SPACING) {
             let x = spot.x + rng.range(-0.45, 0.45) * TREE_SPACING;
             let z = spot.y + rng.range(-0.45, 0.45) * TREE_SPACING;
             let roll = rng.unit();
@@ -208,7 +219,7 @@ impl Scenery {
     }
 
     fn plant_grass(&mut self, track: &Track, rng: &mut Rng) {
-        for spot in spots_near_road(track, GRASS_REACH, GRASS_SPACING) {
+        for (spot, _) in spots_near_road(track, GRASS_REACH, GRASS_SPACING) {
             let x = spot.x + rng.range(-0.5, 0.5) * GRASS_SPACING;
             let z = spot.y + rng.range(-0.5, 0.5) * GRASS_SPACING;
             let (roll, turn, size) = (
@@ -252,6 +263,69 @@ impl Scenery {
             });
         }
     }
+
+    /// Grass beyond the verge, thinning out where only the woods are left.
+    fn plant_rough(&mut self, track: &Track, rng: &mut Rng) {
+        let growing = match track.season {
+            Season::Spring | Season::Summer => 0.75,
+            Season::Autumn => 0.6,
+            Season::Winter => 0.12,
+        };
+        for (spot, away) in spots_near_road(track, ROUGH_REACH, ROUGH_SPACING) {
+            let x = spot.x + rng.range(-0.5, 0.5) * ROUGH_SPACING;
+            let z = spot.y + rng.range(-0.5, 0.5) * ROUGH_SPACING;
+            let (roll, turn, size) = (
+                rng.unit(),
+                rng.range(0.0, std::f32::consts::TAU),
+                rng.unit(),
+            );
+            let share = smoothstep(GRASS_REACH - 3.0, GRASS_REACH + 2.0, away)
+                * smoothstep(ROUGH_REACH, ROUGH_REACH - 20.0, away);
+            if roll > growing * share * (1.0 - 0.6 * self.forest(x, z)) {
+                continue;
+            }
+            let ground = track.ground(x, z);
+            if ground.lake > 0.0 || ground.distance < GRASS_REACH {
+                continue;
+            }
+            self.grass.push(Plant {
+                pos: Vec3::new(x, ground.height - 0.05, z),
+                turn,
+                scale: 1.0 + 0.8 * size,
+            });
+        }
+    }
+
+    fn plant_backdrop(&mut self, track: &Track, rng: &mut Rng) {
+        for (spot, away) in spots_near_road(track, BACKDROP_DEPTH, BACKDROP_SPACING) {
+            let x = spot.x + rng.range(-0.45, 0.45) * BACKDROP_SPACING;
+            let z = spot.y + rng.range(-0.45, 0.45) * BACKDROP_SPACING;
+            let (roll, kind, size) = (rng.unit(), rng.unit(), rng.unit());
+            let (variant, turn) = (
+                rng.below(TREE_VARIANTS),
+                rng.range(0.0, std::f32::consts::TAU),
+            );
+            if away < FOREST_DEPTH || roll > 0.05 + 0.75 * self.forest(x, z) {
+                continue;
+            }
+            if track.lake.is_some_and(|lake| lake.outside(x, z) < 3.0) {
+                continue;
+            }
+            self.backdrop.push(Tree {
+                species: match kind {
+                    k if k < 0.55 => Species::Spruce,
+                    k if k < 0.85 => Species::Oak,
+                    _ => Species::Birch,
+                },
+                variant,
+                plant: Plant {
+                    pos: Vec3::new(x, track.height(x, z) - 0.3, z),
+                    turn,
+                    scale: 0.85 + 0.55 * size,
+                },
+            });
+        }
+    }
 }
 
 fn cell(x: f32, z: f32) -> (i32, i32) {
@@ -261,26 +335,46 @@ fn cell(x: f32, z: f32) -> (i32, i32) {
     )
 }
 
-/// Grid positions within `reach` of the road, in a fixed order.
-fn spots_near_road(track: &Track, reach: f32, spacing: f32) -> Vec<Vec2> {
+/// Grid positions within `reach` of the road, in a fixed order, each with its
+/// rough distance to the road.
+fn spots_near_road(track: &Track, reach: f32, spacing: f32) -> Vec<(Vec2, f32)> {
     let cells = (reach / spacing).ceil() as i32;
-    let mut spots = std::collections::BTreeSet::new();
-    let every = ((spacing.max(4.0)) / STEP) as usize;
+    let every = (spacing.max(4.0) / STEP) as usize;
+    let on_grid = |p: Vec3| {
+        let spot = (p / spacing).round().as_ivec3();
+        (spot.x, spot.z)
+    };
+    let (mut low, mut high) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
+    for point in &track.points {
+        let (x, z) = on_grid(point.pos);
+        low = (low.0.min(x - cells), low.1.min(z - cells));
+        high = (high.0.max(x + cells), high.1.max(z + cells));
+    }
+    // Squared distance to the road for every spot of the grid.
+    let deep = (high.1 - low.1 + 1) as usize;
+    let mut nearest = vec![i32::MAX; (high.0 - low.0 + 1) as usize * deep];
     for point in track.points.iter().step_by(every) {
-        let (cx, cz) = (
-            (point.pos.x / spacing).round() as i32,
-            (point.pos.z / spacing).round() as i32,
-        );
+        let (cx, cz) = on_grid(point.pos);
         for dx in -cells..=cells {
             for dz in -cells..=cells {
-                if dx * dx + dz * dz <= cells * cells {
-                    spots.insert((cx + dx, cz + dz));
+                let away = dx * dx + dz * dz;
+                if away <= cells * cells {
+                    let i = (cx + dx - low.0) as usize * deep + (cz + dz - low.1) as usize;
+                    nearest[i] = nearest[i].min(away);
                 }
             }
         }
     }
-    spots
-        .into_iter()
-        .map(|(x, z)| Vec2::new(x as f32, z as f32) * spacing)
+    nearest
+        .iter()
+        .enumerate()
+        .filter(|(_, away)| **away < i32::MAX)
+        .map(|(i, away)| {
+            let (x, z) = (low.0 + (i / deep) as i32, low.1 + (i % deep) as i32);
+            (
+                Vec2::new(x as f32, z as f32) * spacing,
+                (*away as f32).sqrt() * spacing,
+            )
+        })
         .collect()
 }

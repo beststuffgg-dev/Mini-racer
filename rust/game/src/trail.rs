@@ -66,6 +66,16 @@ impl Trails {
         trails
     }
 
+    /// Wipes all tracks.
+    pub fn clear(&mut self) {
+        for mut piece in self.pieces.drain(..) {
+            piece.queue_free();
+        }
+        self.prints = Default::default();
+        self.down = [false; 4];
+        self.start_piece();
+    }
+
     fn start_piece(&mut self) {
         self.mesh = ArrayMesh::new_gd();
         let mut node = MeshInstance3D::new_alloc();

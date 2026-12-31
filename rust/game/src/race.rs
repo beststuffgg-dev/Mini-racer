@@ -3,31 +3,33 @@
 use godot::classes::notify::Node3DNotification;
 use godot::classes::viewport::Msaa;
 use godot::classes::{
-    AudioStreamPlayer, Camera3D, Control, DisplayServer, INode3D, InputEvent, Node3D, Os,
+    AudioStreamPlayer, AudioStreamWav, Camera3D, Control, DisplayServer, INode3D, InputEvent,
+    Node3D, Os,
 };
 use godot::prelude::*;
-use racer_core::car_model::BodyShape;
 use racer_core::driver::Driver;
+use racer_core::garage::Model;
 use racer_core::glam::{Quat, Vec3};
 use racer_core::rng::Rng;
 use racer_core::scenery::Scenery;
 use racer_core::track::{Season, Track};
-use racer_core::vehicle::{Car, CarSpec, Controls, DT, Damage, Impact};
+use racer_core::vehicle::{Car, Controls, DT, Damage, Impact};
 use racer_core::{lerp, smoothstep, sound};
 
 use crate::car_view::CarView;
 use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
 use crate::effects::MotionBlur;
-use crate::hud::{Hud, HudState};
+use crate::hud::{Hud, HudState, Lamps};
 use crate::menu::{Choice, Menu, Occasion};
-use crate::pace::{self, Pace};
+use crate::pace::{self, Pace, Watch};
 use crate::records::{self, Times, format_time};
 use crate::settings::{Quality, Settings, season_name};
 use crate::trail::Trails;
 use crate::world::World;
 
-const COUNTDOWN: f32 = 3.0;
+/// A moment to look around, and then three beeps a second apart.
+const COUNTDOWN: f32 = 3.8;
 const SPLITS: usize = 3;
 const SPLIT_SHOWN_FOR: f32 = 4.0;
 /// Jumping further ahead than this means cutting across the stage.
@@ -39,6 +41,10 @@ enum Phase {
     Title,
     /// Waits a couple of frames so the loading message gets drawn.
     Loading(u32),
+    /// Draws everything there is once, still behind the loading screen. The
+    /// graphics driver prepares each thing the first time it is drawn, which
+    /// would otherwise stall the drive.
+    Rehearsing(usize),
     Countdown(f32),
     Racing,
     Finished,
@@ -83,6 +89,9 @@ struct Switches {
     /// Circle the car with the camera, to look at its model.
     orbit: bool,
     look: f32,
+    /// Raises the eye while looking that way.
+    above: f32,
+    car: Option<Model>,
     season: Option<Season>,
     quality: Option<Quality>,
     seed: Option<u32>,
@@ -101,12 +110,16 @@ impl Switches {
                 "--look" => {
                     switches.look = value.parse::<f32>().unwrap_or(0.0).to_radians();
                 }
+                "--above" => switches.above = value.parse().unwrap_or(0.0),
                 "--stats" => switches.stats = true,
                 "--orbit" => switches.orbit = true,
                 "--touch" => switches.touch = true,
                 "--low" => switches.quality = Some(Quality::Low),
                 "--medium" => switches.quality = Some(Quality::Medium),
                 "--high" => switches.quality = Some(Quality::High),
+                "--car" => {
+                    switches.car = Model::ALL.into_iter().find(|m| m.id() == value);
+                }
                 "--seed" => switches.seed = value.parse().ok(),
                 "--at" => switches.start_at = value.parse().ok(),
                 _ => {
@@ -137,6 +150,8 @@ pub struct Race {
     menu_root: OnEditor<Gd<Control>>,
     #[export]
     beeper: OnEditor<Gd<AudioStreamPlayer>>,
+    /// For each lamp, and for the start.
+    beeps: Option<[Gd<AudioStreamWav>; 2]>,
 
     menu: Option<Menu>,
     phase: Phase,
@@ -152,6 +167,7 @@ pub struct Race {
     pace: Pace,
     view: View,
     unspent: f32,
+    watch: Watch,
     camera_heading: Vec3,
     camera_shake: f32,
     base: Base<Node3D>,
@@ -166,6 +182,7 @@ impl INode3D for Race {
             loading: OnEditor::default(),
             menu_root: OnEditor::default(),
             beeper: OnEditor::default(),
+            beeps: None,
             menu: None,
             phase: Phase::Loading(3),
             at_title: true,
@@ -179,6 +196,7 @@ impl INode3D for Race {
             pace: Pace::new(),
             view: View::Chase,
             unspent: 0.0,
+            watch: Watch::default(),
             camera_heading: Vec3::NEG_Z,
             camera_shake: 0.0,
             base,
@@ -191,6 +209,11 @@ impl INode3D for Race {
         self.settings = Settings::load();
         self.settings.season = self.switches.season.unwrap_or(self.settings.season);
         self.settings.quality = self.switches.quality.unwrap_or(self.settings.quality);
+        self.settings.car = self.switches.car.unwrap_or(self.settings.car);
+        self.beeps = Some(
+            [(620.0, 0.22), (1240.0, 0.75)]
+                .map(|(pitch, seconds)| convert::sound(&sound::beep(pitch, seconds), false)),
+        );
         self.blur = Some(MotionBlur::new(&mut self.camera));
         self.seed = self.switches.seed.unwrap_or(1);
         self.input.touch |= self.switches.touch;
@@ -207,6 +230,9 @@ impl INode3D for Race {
             if event.is_action_pressed(controls::PAUSE) && self.paused {
                 self.set_paused(false);
             }
+            return;
+        }
+        if matches!(self.phase, Phase::Loading(_) | Phase::Rehearsing(_)) {
             return;
         }
         let pressed = |name: &str, button| event.is_action_pressed(name) || touched == Some(button);
@@ -245,6 +271,10 @@ impl INode3D for Race {
                 self.phase = Phase::Loading(frames - 1);
                 return;
             }
+            Phase::Rehearsing(frame) => {
+                self.rehearse(frame);
+                return;
+            }
             _ => {}
         }
         if self.paused {
@@ -280,6 +310,14 @@ impl Race {
             Choice::NewStage => {
                 let now = godot::classes::Time::singleton().get_ticks_usec();
                 self.load(1 + Rng::new(now).below(9999) as u32);
+            }
+            Choice::Car(car) => {
+                let changed = self.settings.car != car;
+                self.settings.car = car;
+                self.settings_changed();
+                if changed {
+                    self.load(self.seed);
+                }
             }
             Choice::Season(season) => {
                 let changed = self.settings.season != season;
@@ -324,15 +362,19 @@ impl Race {
 
     fn start_stage(&mut self) {
         let Settings {
-            season, quality, ..
+            car: model,
+            season,
+            quality,
+            ..
         } = self.settings;
         self.apply_quality();
+        let began = std::time::Instant::now();
         let track = Track::generate(self.seed, season);
         let scenery = Scenery::generate(&track);
         let world = World::build(&track, &scenery, quality);
         let start = self.switches.start_at.unwrap_or(track.start);
-        let car = Car::on_road(CarSpec::rally_hatch(), &track, start);
-        let view = CarView::build(&BodyShape::rally_hatch(), season, quality);
+        let car = Car::on_road(model.spec(), &track, start);
+        let view = CarView::build(model, season, quality);
         let trails = Trails::new(season, quality);
         self.base_mut().add_child(&trails.root);
         self.base_mut().add_child(&world.root);
@@ -341,7 +383,7 @@ impl Race {
 
         self.camera_heading = car.forward();
         self.stage = Some(Stage {
-            best: records::best(self.seed, season),
+            best: records::best(self.seed, season, model),
             progress: start,
             last_car: car.clone(),
             track,
@@ -356,11 +398,98 @@ impl Race {
             split_shown: None,
             stuck_for: 0.0,
         });
+        if self.switches.stats {
+            godot_print!("Stage made in {} ms", began.elapsed().as_millis());
+        }
+        self.phase = Phase::Rehearsing(0);
+    }
+
+    fn rehearse(&mut self, frame: usize) {
+        const FRAMES_EACH: usize = 3;
+        let Some(stage) = &mut self.stage else {
+            return;
+        };
+        let track = &stage.track;
+        let start = stage.progress;
+        let up = Vec3::Y * 2.0;
+        // From where to where to look, for each kind of thing.
+        let behind = |s: f32| (track.at(s - 7.0).pos + up, track.at(s + 6.0).pos);
+        let mut views = vec![behind(start), behind(track.finish - 15.0)];
+        if let Some(sign) = stage.scenery.signs.first() {
+            let front = Vec3::new(sign.turn.sin(), 0.0, sign.turn.cos());
+            views.push((sign.pos + front * 9.0 + up, sign.pos));
+        }
+        if let Some(lake) = track.lake {
+            let centre = Vec3::new(lake.centre.x, lake.level, lake.centre.y);
+            let nearest = track
+                .points
+                .iter()
+                .min_by(|a, b| {
+                    let away = |p: Vec3| p.distance_squared(centre);
+                    away(a.pos).total_cmp(&away(b.pos))
+                })
+                .map_or(centre, |p| p.pos);
+            views.push((nearest + up, centre));
+        }
+        let Some((eye, target)) = views.get(frame / FRAMES_EACH).copied() else {
+            stage.car.place(track, start);
+            stage.last_car = stage.car.clone();
+            stage.trails.clear();
+            stage.view.rehearse(false);
+            self.begin();
+            return;
+        };
+        // Creeping along leaves tyre tracks to draw. They need the step, which
+        // is what puts the wheels on the ground.
+        let still = Controls::default();
+        stage.car.place(track, start + frame as f32 * 0.6);
+        for _ in 0..12 {
+            stage
+                .car
+                .step(&still, track, &stage.scenery, &mut Vec::new());
+        }
+        stage.last_car = stage.car.clone();
+        stage.view.update(
+            &stage.car,
+            &stage.car,
+            0.0,
+            &stage.track,
+            still.throttle,
+            false,
+            DT,
+        );
+        stage.view.mute();
+        stage.view.rehearse(true);
+        stage.trails.update(&stage.car, &stage.track);
+        self.camera
+            .look_at_from_position(vector(eye), vector(target));
+        self.update_effects(DT);
+        if let Some(blur) = &mut self.blur {
+            // Without it the frame is put together differently, which takes
+            // preparing as well.
+            if frame % FRAMES_EACH == FRAMES_EACH - 1 {
+                blur.cut();
+            } else {
+                blur.rehearse();
+            }
+        }
+        self.hud.set_visible(true);
+        self.show_hud();
+        self.phase = Phase::Rehearsing(frame + 1);
+    }
+
+    /// Lifts the loading screen.
+    fn begin(&mut self) {
+        let Settings { car, season, .. } = self.settings;
+        self.hud.set_visible(false);
         self.loading.set_visible(false);
         self.unspent = 0.0;
+        if let Some(blur) = &mut self.blur {
+            blur.cut();
+        }
         if self.at_title {
             self.phase = Phase::Title;
-            let best = records::best(self.seed, season).total();
+            let best = records::best(self.seed, season, car).total();
             let best = best.map_or(String::new(), |t| format!("   Best {}", format_time(t)));
             let details = format!("Stage {}{best}", self.seed);
             self.menu().open(Occasion::Title, "", &details);
@@ -416,19 +545,20 @@ impl Race {
         let now = left - delta;
         if now <= 0.0 {
             self.phase = Phase::Racing;
-            self.beep(880.0, 0.5);
+            self.beep(true);
         } else {
-            if now.ceil() < left.ceil() || left == COUNTDOWN {
-                self.beep(440.0, 0.18);
+            if lamps_lit(now) > lamps_lit(left) {
+                self.beep(false);
             }
             self.phase = Phase::Countdown(now);
         }
     }
 
-    fn beep(&mut self, pitch: f32, seconds: f32) {
-        self.beeper
-            .set_stream(&convert::sound(&sound::beep(pitch, seconds), false));
-        self.beeper.play();
+    fn beep(&mut self, start: bool) {
+        if let Some(beeps) = &self.beeps {
+            self.beeper.set_stream(&beeps[usize::from(start)]);
+            self.beeper.play();
+        }
     }
 
     /// One physics step, plus the rules that depend on it.
@@ -522,7 +652,12 @@ impl Race {
             None => "First time on this stage".into(),
         };
         if best.is_none_or(|best| time < best) && !self.switches.demo {
-            records::save(self.seed, self.settings.season, &stage.splits);
+            records::save(
+                self.seed,
+                self.settings.season,
+                self.settings.car,
+                &stage.splits,
+            );
         }
         self.open_menu(
             Occasion::Over,
@@ -559,6 +694,9 @@ impl Race {
             self.open_menu(Occasion::Paused, &title, &details);
         } else {
             self.menu().close();
+            if self.pace.waiting {
+                self.apply_quality();
+            }
         }
     }
 
@@ -579,6 +717,7 @@ impl Race {
 
     fn apply_quality(&mut self) {
         let quality = self.settings.quality;
+        self.pace.waiting = false;
         let scale = self.render_scale();
         if let Some(mut screen) = self.base().get_viewport() {
             screen.set_scaling_3d_scale(scale);
@@ -627,10 +766,19 @@ impl Race {
         {
             godot_print!("{}", pace::frame_cost(&mut screen));
         }
-        if self.phase == Phase::Racing {
+        if self.switches.stats
+            && let Some(stall) = self.watch.look()
+        {
+            let at = self.stage.as_ref().map_or(0.0, |s| s.progress);
+            godot_print!("At {at:.0} m a {stall}");
+        }
+        if !matches!(self.phase, Phase::Rehearsing(_)) {
             self.pace.measure(delta);
             // A quality set by a switch is for testing, and stays as it is.
-            if self.switches.quality.is_none() && self.pace.ease(delta) {
+            if self.switches.quality.is_none() {
+                self.pace.ease(delta);
+            }
+            if self.pace.waiting && self.phase != Phase::Racing {
                 self.apply_quality();
             }
         }
@@ -693,13 +841,13 @@ impl Race {
             self.camera.look_at_from_position(vector(eye), vector(pos));
             return;
         }
-        if self.switches.look != 0.0 {
+        if self.switches.look != 0.0 || self.switches.above != 0.0 {
             // Towards one side of the road, from above the far side of the car.
             let turn = Quat::from_rotation_y(self.switches.look);
             let way = turn * rot * Vec3::NEG_Z;
-            let eye = pos - way * 6.0 + Vec3::Y * 2.4;
+            let eye = pos - way * 6.0 + Vec3::Y * (2.4 + self.switches.above);
             self.camera
-                .look_at_from_position(vector(eye), vector(eye + way * 10.0 - Vec3::Y));
+                .look_at_from_position(vector(eye), vector(eye + way * 10.0 - Vec3::Y * 2.0));
             return;
         }
         if self.view == View::Bonnet {
@@ -747,10 +895,15 @@ impl Race {
         {
             stage.split_shown = None;
         }
-        let message = match self.phase {
-            Phase::Countdown(left) => format!("{:.0}", left.ceil()),
-            Phase::Racing if stage.time < 0.9 => "Go!".into(),
-            _ => String::new(),
+        let lamps = match self.phase {
+            Phase::Countdown(left) => Some(Lamps::Counting(lamps_lit(left))),
+            Phase::Racing if stage.time < 1.0 => Some(Lamps::Go),
+            _ => None,
+        };
+        let message = if matches!(lamps, Some(Lamps::Go)) {
+            "Go!".into()
+        } else {
+            String::new()
         };
         let touch = self.input.touch && self.phase != Phase::Finished;
         let buttons = if touch {
@@ -779,6 +932,7 @@ impl Race {
             gear: stage.car.gear,
             revs: stage.car.rpm / stage.car.spec.redline,
             damage: broken_parts(&stage.car.damage),
+            lamps,
             message,
             buttons,
             sliders: touch.then_some([self.input.steer, self.input.pedal]),
@@ -786,6 +940,11 @@ impl Race {
         };
         self.hud.bind_mut().show(state);
     }
+}
+
+/// Red lamps on with this many seconds to go.
+fn lamps_lit(left: f32) -> usize {
+    (4.0 - left.ceil()).clamp(0.0, 3.0) as usize
 }
 
 /// Parts with damage worth mentioning.

@@ -57,6 +57,10 @@ pub struct CarSpec {
     pub final_drive: f32,
     /// Share of drive sent to the front wheels.
     pub front_drive: f32,
+    /// How firmly the front and rear axles are tied together.
+    pub axle_lock: f32,
+    /// How much wheelspin the car allows; 1 is tidy.
+    pub wheelspin: f32,
     pub brake_torque: f32,
     pub brake_front: f32,
     pub drag: f32,
@@ -87,12 +91,46 @@ impl CarSpec {
             reverse: 3.2,
             final_drive: 4.1,
             front_drive: 0.45,
+            axle_lock: 18.0,
+            wheelspin: 1.0,
             brake_torque: 6200.0,
             brake_front: 0.6,
             drag: 0.62,
             downforce: 0.9,
             grip: 1.5,
             half_size: Vec3::new(0.88, 0.62, 2.0),
+        }
+    }
+
+    /// Heavy, soft and rear-wheel drive, with a big engine: slower into a
+    /// corner than the hatchback, and out of it sideways.
+    pub fn muscle_coupe() -> Self {
+        Self {
+            mass: 1520.0,
+            inertia: Vec3::new(2350.0, 2050.0, 650.0),
+            com_height: 0.5,
+            half_track: 0.8,
+            front_axle: 1.32,
+            rear_axle: 1.46,
+            wheel_radius: 0.34,
+            travel: 0.25,
+            spring: 40_000.0,
+            damping: 3_500.0,
+            anti_roll: 6_000.0,
+            torque: [390.0, 500.0, 560.0, 570.0, 530.0, 430.0, 280.0, 120.0],
+            redline: 5900.0,
+            gears: [2.9, 2.0, 1.5, 1.18, 0.96, 0.8],
+            reverse: 2.9,
+            final_drive: 3.7,
+            front_drive: 0.0,
+            axle_lock: 0.0,
+            wheelspin: 2.4,
+            brake_torque: 6600.0,
+            brake_front: 0.62,
+            drag: 0.66,
+            downforce: 0.3,
+            grip: 1.36,
+            half_size: Vec3::new(0.92, 0.6, 2.32),
         }
     }
 
@@ -489,7 +527,7 @@ impl Car {
             } / 2.0;
             let mut shaft = drive * share + (axle_spin[axle] - wheel.spin) * 60.0;
             if !handbrake {
-                shaft += (axle_spin[1 - axle] - axle_spin[axle]) * 18.0;
+                shaft += (axle_spin[1 - axle] - axle_spin[axle]) * spec.axle_lock;
             }
 
             let heading = if front { self.steer_angle } else { 0.0 };
@@ -503,7 +541,7 @@ impl Car {
                 let turning = (drift / floor / wheel.surface.peak_slip).abs();
                 let spinning = (wheel.spin * spec.wheel_radius - roll) * drive.signum()
                     / (floor * wheel.surface.peak_slip * 0.7);
-                let allowed = lerp(1.2, 0.35, smoothstep(0.15, 0.8, turning));
+                let allowed = lerp(1.2, 0.35 * spec.wheelspin, smoothstep(0.15, 0.8, turning));
                 shaft -= drive * share * smoothstep(allowed * 0.6, allowed * 1.4, spinning);
             }
             let hurt = self.damage.wheels[i];
@@ -563,7 +601,18 @@ impl Car {
         } else {
             1.5 - 1.3 * controls.steer.abs()
         };
-        self.ang -= up * yaw * (calm * grounded * DT).min(1.0);
+        // Catches a slide that is about to become a spin.
+        let slide = self
+            .vel
+            .dot(self.rot * Vec3::X)
+            .atan2(self.speed().max(4.0));
+        let spinning_out = slide * yaw > 0.0 && !controls.handbrake;
+        let catch = if spinning_out {
+            9.0 * smoothstep(0.35, 0.75, slide.abs())
+        } else {
+            0.0
+        };
+        self.ang -= up * yaw * ((calm + catch) * grounded * DT).min(1.0);
         let tumble = self.ang - up * self.ang.dot(up);
         // In the air this stops small jumps from turning into somersaults.
         self.ang -= tumble * (lerp(1.6, 0.4, grounded) * DT);

@@ -1,5 +1,5 @@
-//! Pictures of smoked glass for the on-screen controls: a rounded bar or disc
-//! with a lit rim, a clear middle and a soft shadow below.
+//! Pictures of smoked glass for the interface: a disc or a box with round
+//! corners, with a lit rim, a clear middle and a soft shadow below.
 
 use glam::{Vec2, Vec3};
 
@@ -16,12 +16,16 @@ const LIGHT: Vec2 = Vec2::new(-0.5, -0.866);
 
 #[derive(Clone, Copy)]
 pub struct Glass {
-    /// From the middle of the shape to the middle of its rounded end.
+    /// From the middle of the shape to where its round corners start.
     pub half: Vec2,
     pub radius: f32,
     pub tint: Vec3,
     /// How much of what is behind the middle is hidden, 0 to 1.
     pub body: f32,
+    /// How brightly the whole rim is lit, on top of the light it catches.
+    pub rim: f32,
+    /// How dark its shadow is.
+    pub shadow: f32,
 }
 
 impl Glass {
@@ -32,8 +36,8 @@ impl Glass {
 
     /// Distance to the edge, negative inside, and which way is out.
     fn edge(&self, at: Vec2) -> (f32, Vec2) {
-        let along = at.dot(self.half) / self.half.length_squared().max(1e-6);
-        let out = at - self.half * along.clamp(-1.0, 1.0);
+        let half = self.half.abs();
+        let out = at - at.clamp(-half, half);
         (out.length() - self.radius, out.normalize_or(Vec2::NEG_Y))
     }
 
@@ -48,7 +52,7 @@ impl Glass {
 
         let warm = Vec3::new(1.0, 0.84, 0.55);
         let mut light = 0.05 + 0.1 * sheen + 0.5 * bend.powi(2) * caught;
-        light += line * (0.3 + 0.7 * caught);
+        light += line * (0.3 + 0.7 * caught).max(self.rim);
         let light = light.min(1.0);
         let body = self.body + (1.0 - self.body) * 0.28 * bend;
         let colour = self.tint.lerp(warm, light);
@@ -56,7 +60,7 @@ impl Glass {
 
         let inside = smoothstep(0.6, -0.6, depth);
         let (below, _) = self.edge(at - Vec2::new(0.0, 7.0));
-        let shadow = 0.6 * smoothstep(MARGIN - 8.0, -10.0, below).powi(2);
+        let shadow = self.shadow * smoothstep(MARGIN - 8.0, -10.0, below).powi(2);
         // The glass lies over its own shadow, which only shows outside it.
         let alpha = inside * cover + (1.0 - inside) * shadow;
         let colour = colour * (inside * cover / alpha.max(1e-4));

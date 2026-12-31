@@ -27,24 +27,49 @@ fn make_loop(mut wave: Vec<f32>, overlap: usize) -> Vec<f32> {
     wave
 }
 
-/// Four-cylinder engine at [`ENGINE_RPM`]. Repeats seamlessly.
-pub fn engine() -> Vec<i16> {
-    // Each cylinder fires once every two turns, and each sounds a bit
-    // different, which gives the uneven burble.
+/// What an engine sounds like.
+#[derive(Clone, Copy)]
+pub struct EngineVoice {
+    /// How loud each cylinder is; an uneven mix burbles.
+    cylinders: &'static [f32],
+    /// Pitches of the low and the hard part of each shot.
+    boom: f32,
+    rasp: f32,
+}
+
+impl EngineVoice {
+    pub const FOUR: Self = Self {
+        cylinders: &[1.0, 0.8, 0.94, 0.74],
+        boom: 92.0,
+        rasp: 285.0,
+    };
+    /// A large V8 with the exhausts of each side kept apart.
+    pub const EIGHT: Self = Self {
+        cylinders: &[1.0, 0.45, 0.85, 0.6, 0.95, 0.4, 0.55, 0.9],
+        boom: 58.0,
+        rasp: 170.0,
+    };
+}
+
+/// An engine at [`ENGINE_RPM`]. Repeats seamlessly.
+pub fn engine(voice: EngineVoice) -> Vec<i16> {
+    // Each cylinder fires once every two turns.
     let cycle = SAMPLE_RATE as f32 / (ENGINE_RPM / 120.0);
     let cycles = 20;
+    let count = voice.cylinders.len();
     let length = (cycle * cycles as f32) as usize;
     let mut rng = Rng::new(401);
-    let strength: Vec<f32> = (0..cycles * 4)
-        .map(|i| [1.0, 0.8, 0.94, 0.74][i % 4] * rng.range(0.93, 1.07))
+    let strength: Vec<f32> = (0..cycles * count)
+        .map(|i| voice.cylinders[i % count] * rng.range(0.93, 1.07))
         .collect();
     let mut wave = vec![0.0; length];
     for (shot, strength) in strength.iter().enumerate() {
-        let start = shot as f32 * cycle / 4.0;
+        let start = shot as f32 * cycle / count as f32;
         for k in 0..(cycle * 1.5) as usize {
             let t = k as f32 / SAMPLE_RATE as f32;
-            let boom = (TAU * 92.0 * t).sin() * (-t * 95.0).exp();
-            let rasp = (TAU * 285.0 * t + 1.6 * (TAU * 120.0 * t).sin()).sin() * (-t * 170.0).exp();
+            let boom = (TAU * voice.boom * t).sin() * (-t * 95.0).exp();
+            let rasp =
+                (TAU * voice.rasp * t + 1.6 * (TAU * 120.0 * t).sin()).sin() * (-t * 170.0).exp();
             let crackle = rng.range(-1.0, 1.0) * (-t * 420.0).exp();
             wave[(start as usize + k) % length] += strength * (boom + 0.55 * rasp + 0.22 * crackle);
         }
@@ -108,15 +133,15 @@ pub fn crash() -> Vec<i16> {
     to_samples(wave, 0.95)
 }
 
-/// Countdown beep.
+/// Start light beep.
 pub fn beep(pitch: f32, seconds: f32) -> Vec<i16> {
     let wave = (0..(seconds * SAMPLE_RATE as f32) as usize)
         .map(|i| {
             let t = i as f32 / SAMPLE_RATE as f32;
-            (TAU * pitch * t).sin()
+            ((TAU * pitch * t).sin() + 0.35 * (TAU * pitch * 2.0 * t).sin())
                 * smoothstep(0.0, 0.01, t)
                 * smoothstep(seconds, seconds - 0.05, t)
         })
         .collect();
-    to_samples(wave, 0.45)
+    to_samples(wave, 0.6)
 }

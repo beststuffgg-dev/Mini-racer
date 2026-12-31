@@ -30,9 +30,11 @@ pub struct Mirror {
     camera: Gd<Camera3D>,
     surface: Gd<ShaderMaterial>,
     centre: Vector3,
+    radius: f32,
     scale: f32,
     every: u64,
     frame: u64,
+    shown: bool,
 }
 
 impl Mirror {
@@ -40,6 +42,7 @@ impl Mirror {
         surface: &Gd<ShaderMaterial>,
         environment: &Gd<Environment>,
         centre: Vector3,
+        radius: f32,
         quality: Quality,
     ) -> Option<Mirror> {
         let scale = quality.mirror_scale()?;
@@ -71,9 +74,11 @@ impl Mirror {
             camera,
             surface: surface.clone(),
             centre,
+            radius,
             scale,
             every: if quality == Quality::High { 1 } else { 2 },
             frame: 0,
+            shown: false,
         })
     }
 
@@ -82,10 +87,16 @@ impl Mirror {
         let place = eye.get_global_transform();
         let away = (place.origin - self.centre) * Vector3::new(1.0, 0.0, 1.0);
         self.frame += 1;
-        if away.length() > MIRROR_REACH || !self.frame.is_multiple_of(self.every) {
+        // Nothing to do while the lake is behind the camera or off to a side.
+        let unseen = eye
+            .get_frustum()
+            .iter_shared()
+            .any(|side| side.distance_to(self.centre) > self.radius);
+        if unseen || away.length() > MIRROR_REACH || !self.frame.is_multiple_of(self.every) {
             return;
         }
-        if self.frame <= self.every {
+        if !self.shown {
+            self.shown = true;
             self.surface.set_shader_parameter(
                 "mirror",
                 &self.view.get_texture().expect("has a texture").to_variant(),
@@ -209,9 +220,17 @@ impl MotionBlur {
         self.last = Some((view, car));
     }
 
+    /// Shows the effect whatever the speed, to get it ready before driving.
+    pub fn rehearse(&mut self) {
+        self.amount = 1.0;
+        self.node.set_visible(true);
+    }
+
     /// Forgets the last frame, after the camera has jumped.
     pub fn cut(&mut self) {
+        self.amount = 0.0;
         self.last = None;
+        self.node.set_visible(false);
     }
 }
 

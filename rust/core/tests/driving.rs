@@ -1,4 +1,5 @@
 use racer_core::driver::Driver;
+use racer_core::garage::Model;
 use racer_core::scenery::Scenery;
 use racer_core::track::{Season, Track};
 use racer_core::vehicle::{Car, CarSpec, Controls, DT, Impact};
@@ -12,10 +13,10 @@ struct Run {
     furthest_off: f32,
 }
 
-fn bot_run(seed: u32, season: Season, skill: f32) -> Run {
+fn bot_run(model: Model, seed: u32, season: Season, skill: f32) -> Run {
     let track = Track::generate(seed, season);
     let scenery = Scenery::generate(&track);
-    let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
+    let mut car = Car::on_road(model.spec(), &track, track.start);
     let driver = Driver { skill };
     let mut impacts = Vec::new();
     let mut run = Run {
@@ -47,12 +48,11 @@ fn bot_run(seed: u32, season: Season, skill: f32) -> Run {
     run
 }
 
-#[test]
-fn bot_finishes_stages_cleanly() {
+fn bot_finishes_every_stage(model: Model) {
     let threads: Vec<_> = (1..=12)
         .flat_map(|seed| Season::ALL.map(|season| (seed, season)))
         .map(|(seed, season)| {
-            std::thread::spawn(move || (seed, season, bot_run(seed, season, 0.56)))
+            std::thread::spawn(move || (seed, season, bot_run(model, seed, season, 0.56)))
         })
         .collect();
     for thread in threads {
@@ -68,6 +68,16 @@ fn bot_finishes_stages_cleanly() {
         );
         assert!(run.finished, "seed {seed} {season:?} did not finish");
     }
+}
+
+#[test]
+fn bot_finishes_stages_in_the_hatchback() {
+    bot_finishes_every_stage(Model::RallyHatch);
+}
+
+#[test]
+fn bot_finishes_stages_in_the_muscle_car() {
+    bot_finishes_every_stage(Model::MuscleCoupe);
 }
 
 fn flat_out(seconds: f32, controls: impl Fn(f32, &Car) -> Controls) -> (Car, Track) {
@@ -303,4 +313,33 @@ fn damage_builds_up_until_the_engine_stops() {
         "still drives at {} m/s",
         car.speed()
     );
+}
+
+/// Power alone swings the muscle car's tail out, but not the hatchback's, and
+/// letting go of everything calms it again.
+#[test]
+fn muscle_car_slides_on_the_throttle() {
+    let slides = |model: Model| {
+        let track = Track::generate(3, Season::Summer);
+        let scenery = Scenery::generate(&track);
+        let mut car = Car::on_road(model.spec(), &track, track.start);
+        let (mut most, mut after) = (0.0f32, 0.0);
+        for i in 0..(5.0 / DT) as usize {
+            let t = i as f32 * DT;
+            let controls = Controls {
+                throttle: f32::from(u8::from(t < 3.3)),
+                steer: if (2.2..3.3).contains(&t) { 1.0 } else { 0.0 },
+                ..Default::default()
+            };
+            car.step(&controls, &track, &scenery, &mut Vec::new());
+            let side = car.vel.dot(car.rot * racer_core::glam::Vec3::X);
+            after = side.atan2(car.speed().max(0.1)).abs().to_degrees();
+            most = most.max(after);
+        }
+        (most, after)
+    };
+    let (hatch, muscle) = (slides(Model::RallyHatch), slides(Model::MuscleCoupe));
+    println!("slide on power, then after: hatchback {hatch:.0?}, muscle car {muscle:.0?}");
+    assert!(muscle.0 > hatch.0 + 4.0);
+    assert!(muscle.0 < 60.0 && muscle.1 < 20.0);
 }

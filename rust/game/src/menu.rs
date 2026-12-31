@@ -4,8 +4,10 @@
 use godot::classes::control::SizeFlags;
 use godot::classes::{Button, Control, HBoxContainer, Label, PanelContainer};
 use godot::prelude::*;
+use racer_core::garage::Model;
 use racer_core::ground::Season;
 
+use crate::look;
 use crate::race::Race;
 use crate::settings::Settings;
 
@@ -16,6 +18,7 @@ pub enum Choice {
     Go,
     Restart,
     NewStage,
+    Car(Model),
     Season(Season),
     Quality,
     MotionBlur,
@@ -38,6 +41,7 @@ pub struct Menu {
     details: Gd<Label>,
     go: Gd<Button>,
     restart: Gd<Button>,
+    cars: Vec<(Model, Gd<Button>)>,
     seasons: Vec<(Season, Gd<Button>)>,
     quality: Gd<Button>,
     blur: Gd<Button>,
@@ -58,19 +62,20 @@ impl Menu {
             button
         };
         button("%NewStage", Choice::NewStage);
-        // They stand in the order of `Season::ALL`.
-        let seasons = Season::ALL
-            .into_iter()
-            .zip(
-                root.get_node_as::<HBoxContainer>("%Seasons")
-                    .get_children()
-                    .iter_shared(),
-            )
-            .map(|(season, node)| {
-                let path = root.get_path_to(&node).to_string();
-                (season, button(&path, Choice::Season(season)))
-            })
-            .collect();
+        // The buttons of a row stand in the same order as the choices.
+        let row = |name: &str, choices: Vec<Choice>| -> Vec<Gd<Button>> {
+            let nodes = root.get_node_as::<HBoxContainer>(name).get_children();
+            choices
+                .into_iter()
+                .zip(nodes.iter_shared())
+                .map(|(choice, node)| button(&root.get_path_to(&node).to_string(), choice))
+                .collect()
+        };
+        let cars = row("%Cars", Model::ALL.map(Choice::Car).to_vec());
+        let seasons = row("%Seasons", Season::ALL.map(Choice::Season).to_vec());
+        if let Some(mut theme) = root.get_theme() {
+            look::dress(&mut theme);
+        }
         Menu {
             panel: root.get_node_as("Panel"),
             logo: root.get_node_as("%Logo"),
@@ -78,7 +83,8 @@ impl Menu {
             details: root.get_node_as("%Details"),
             go: button("%Go", Choice::Go),
             restart: button("%Restart", Choice::Restart),
-            seasons,
+            cars: Model::ALL.into_iter().zip(cars).collect(),
+            seasons: Season::ALL.into_iter().zip(seasons).collect(),
             quality: button("%Quality", Choice::Quality),
             blur: button("%Blur", Choice::MotionBlur),
             main: button("%MainMenu", Choice::MainMenu),
@@ -133,6 +139,9 @@ impl Menu {
     }
 
     pub fn show_settings(&mut self, settings: &Settings) {
+        for (car, button) in &mut self.cars {
+            button.set_pressed_no_signal(*car == settings.car);
+        }
         for (season, button) in &mut self.seasons {
             button.set_pressed_no_signal(*season == settings.season);
         }

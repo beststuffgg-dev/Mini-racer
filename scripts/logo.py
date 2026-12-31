@@ -1,6 +1,6 @@
 # Draws the wordmark and the emblem that the icons are made from. Usage: python3 scripts/logo.py godot
 import sys
-from math import atan2, cos, pi, radians, sin
+from math import atan2, cos, dist, pi, radians, sin
 OUT=sys.argv[1]
 RUST,GOLD,CREAM,DARK='#b4501c','#f2a93b','#ffe9bd','#17120e'
 # Letters on a 100 high grid, stroke centre lines; (path, width).
@@ -31,20 +31,34 @@ pad=26
 body=''.join(f'<g transform="translate({x+pad} {pad})">{stripes(d)}</g>' for d,x in parts)
 W=w+2*pad; HH=H+2*pad
 open(OUT+'/logo.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{HH}" viewBox="0 0 {W} {HH}"><g fill="none" stroke-linejoin="round" stroke-linecap="butt">{body}</g></svg>\n')
-# The emblem: a rally car flying at you, seen from below its front corner. One
-# line starts just clear of the nose, runs all the way round and becomes the
-# front bumper; the back of the car hangs free inside it. The car is a simple 3D
-# shape, drawn far to near, each face filled so that it hides what is behind.
+# The emblem: an 80s rally hatchback flying at you over a jump, seen from below its
+# front corner. One line starts just clear of the nose, runs all the way round,
+# turns into the front bumper and goes on over the near front wheel. The back of
+# the car hangs free inside it. The car is a simple 3D shape, drawn far to near;
+# every face is filled so that it hides what is behind it.
 WHITE='#ffffff'
-YAW,PITCH,AWAY=-40,17,5.6
-WIDE,TRAY=.9,.3
+RING,LINE=5.2,4.1            # line widths: the ring with the bumper, and the rest
+YAW,PITCH,ROLL,BELOW,AWAY=41,6,-4,13,5   # how the car is held, and the camera
+WIDE,BASE,NOSE,BELT,ROOF=.86,.27,0.8,0.92,1.95   # half width, then heights
+FRONT,BACK=1.7,-1.54        # ends of the body; +z is ahead
+AXLES,TYRE,HUB_Y=(-1.02,.98),0.36,.17
+LIP=.16                      # how far the bumper sticks out beyond the far side
+
+def axes():
+    """Page directions (right, up, towards you) of the car's side, up and ahead."""
+    yaw,pitch,roll,below=map(radians,(YAW,PITCH,ROLL,BELOW))
+    side=(-cos(yaw),0,sin(yaw))
+    up=(-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch))
+    ahead=(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
+    side,up=[a*cos(roll)+b*sin(roll) for a,b in zip(side,up)],[b*cos(roll)-a*sin(roll) for a,b in zip(side,up)]
+    return [(x,y*cos(below)+z*sin(below),z*cos(below)-y*sin(below)) for x,y,z in (side,up,ahead)]
+AXES=axes()
+
 def look(p):
-    """Where a point of the car lands on the page. x is left, y up, z ahead."""
-    x,y,z=p; y-=.6
-    a=radians(PITCH); y,z=y*cos(a)+z*sin(a),z*cos(a)-y*sin(a)
-    a=radians(YAW); x,z=x*cos(a)+z*sin(a),z*cos(a)-x*sin(a)
-    f=AWAY/(AWAY-z)
-    return -x*f,-y*f
+    """Where a point of the car (side, up, ahead) lands on the page."""
+    x,y,z=(sum(k*a[i] for k,a in zip((p[0],p[1]-.7,p[2]),AXES)) for i in range(3))
+    return x*AWAY/(AWAY-z),-y*AWAY/(AWAY-z)
+
 def hull(points):
     points=sorted(set(points))
     def half(ps):
@@ -54,64 +68,90 @@ def hull(points):
             h.append(p)
         return h[:-1]
     return half(points)+half(points[::-1])
+
+def towards(a,b,length):
+    k=length/dist(a,b)
+    return a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k
+
+def outline(points,closed=True,r=0):
+    """An SVG path through page points, its corners rounded by about r."""
+    d=[]
+    for i,p in enumerate(points):
+        if not r or not closed and i in (0,len(points)-1): d.append('%.1f %.1f'%p); continue
+        before,after=points[i-1],points[(i+1)%len(points)]
+        a,b=(towards(p,q,min(r,dist(p,q)*.45)) for q in (before,after))
+        d.append('%.1f %.1fQ%.1f %.1f %.1f %.1f'%(*a,*p,*b))
+    return 'M'+'L'.join(d)+('Z' if closed else '')
+
+def circle(x,y,z,r): return [(x,y+r*sin(k*pi/24),z+r*cos(k*pi/24)) for k in range(48)]
+def arch(z):
+    """The front to back edge of the body over a wheel."""
+    return [(WIDE+.03,HUB_Y+.06+TYRE*sin(k*pi/14),z+TYRE*cos(k*pi/14)) for k in range(1,14)]
+
 def car(place):
-    """The car's lines; `place` takes page points to where they belong."""
+    """The car's lines; `place` takes points of the car to the page."""
     out=[]
-    def draw(points,width,colour,fill,closed):
-        d='M'+'L'.join('%.1f %.1f'%place(p) for p in points)+('Z' if closed else '')
-        out.append(f'<path d="{d}" stroke="{colour}" fill="{fill}" stroke-width="{width}"/>')
-    def face(points,width=2.9,colour=WHITE,fill=DARK): draw([look(p) for p in points],width,colour,fill,True)
-    def line(points,width=2,colour=WHITE): draw([look(p) for p in points],width,colour,'none',False)
-    turn=lambda n:[2*pi*k/n for k in range(n)]
-    def tyre(x0,x1,z,below):
-        ring=[(x,.26+.36*sin(a),z+.36*cos(a)) for a in turn(48) for x in (x0,x1)]
-        draw(hull([look(p) for p in ring if not below or p[1]<TRAY]),2.9,WHITE,DARK,True)
-    def disc(r,z,width): face([(WIDE+.02,.26+r*sin(a),z+r*cos(a)) for a in turn(40)],width)
-    W=WIDE; REAR,FRONT=-1.2,1.2
-    # Cabin and wing.
-    face([(W-.06,.92,.95),(.66,1.56,.12),(-.66,1.56,.12),(-W+.06,.92,.95)])
-    face([(W-.04,.9,.95),(.66,1.56,.12),(.66,1.56,-1.15),(W-.04,.95,-1.75)])
-    face([(W-.08,1.0,.62),(.7,1.44,.06),(.7,1.44,-1.05),(W-.08,1.0,-1.35)],2)
-    line([(W-.08,1.0,-.45),(.7,1.44,-.45)])
-    line([(W-.12,1.5,-1.95),(W-.12,.96,-1.85)],2.9)
-    face([(W-.05,1.5,-1.7),(W-.05,1.5,-2.15),(-W+.05,1.5,-2.15),(-W+.05,1.5,-1.7)],2.9,GOLD)
-    # Under tray, with its guard and the exhaust.
-    face([(W,TRAY,1.95),(-W,TRAY,1.95),(-W,TRAY,-1.9),(W,TRAY,-1.9)])
-    line([(.45,TRAY,1.9),(.45,TRAY,.6),(-.45,TRAY,.6),(-.45,TRAY,1.9)])
-    line([(0,TRAY,.6),(0,TRAY,-1.9)])
-    for z in (REAR,FRONT): tyre(-W+.06,-W+.36,z,True)
-    for z in (REAR,FRONT): tyre(W+.02,W-.28,z,False)
-    # The side, open over the wheels, with a stripe.
-    def arch(z): return [(z+.43*cos(a),.33+.43*sin(a)) for a in [pi*k/12 for k in range(13)] if .33+.43*sin(a)>=TRAY]
-    edge=[(1.98,.33),(2.0,.62),(1.88,.86),(.95,.95),(-1.75,.98),(-1.98,.88),(-1.95,.36),(-1.9,TRAY)]
-    face([(W,y,z) for z,y in edge+arch(REAR)[::-1]+arch(FRONT)[::-1]+[(1.95,TRAY)]])
-    for z in (REAR,FRONT): disc(.36,z,2.9); disc(.17,z,2)
-    line([(W,.6,.68),(W,.62,-.68)],2.6,GOLD)
-    # The nose, with two lamps and an intake.
-    face([(W,TRAY,1.95),(W,.62,2.0),(W,.86,1.88),(-W,.86,1.88),(-W,.62,2.0),(-W,TRAY,1.95)])
-    for x in (.6,-.6): face([(x+.18,.76,1.94),(x-.18,.76,1.94),(x-.18,.63,2.0),(x+.18,.63,2.0)],1.6,GOLD,GOLD)
-    line([(.62,.46,1.99),(-.62,.46,1.99)],2.4)
+    def draw(points,r,colour,fill,width,closed=True):
+        out.append(f'<path d="{outline(points,closed,r)}" stroke="{colour}" fill="{fill}" stroke-width="{width}"/>')
+    def face(points,r=2,colour=WHITE,fill=DARK,width=LINE): draw([place(p) for p in points],r,colour,fill,width)
+    def line(points): draw([place(p) for p in points],2,WHITE,'none',LINE,False)
+    def spot(points,colour): face(points,0,colour,colour,.5)
+    def wheel(x,z,tread):
+        draw(hull([place(p) for side in (x,x-tread) for p in circle(side,HUB_Y,z,TYRE)]),0,WHITE,DARK,LINE)
+        if tread: face(circle(x,HUB_Y,z,TYRE),0)
+    def hub(x,z): spot(circle(x,HUB_Y,z,TYRE*.38),WHITE)
+    W,pillar=WIDE,WIDE-.14
+    # Roof wing, then the cabin: windscreen, side glass and door pillar.
+    face([(W+.06,2.00,-1.3),(W+.06,2.07,-2.0),(-W,2.07,-2.0),(-W,2.00,-1.3)],1,GOLD,GOLD,2.4)
+    face([(W-.05,BELT,.8),(pillar,ROOF,0.3),(-pillar,ROOF,0.3),(-W+.05,BELT,.8)])
+    face([(W,BELT,.86),(pillar,ROOF,0.3),(pillar,ROOF,-1.4),(W,BELT,BACK)])
+    line([(W,BELT,-.42),(pillar,ROOF,-.42)])
+    # Under tray and the far front wheel, whose top the nose hides.
+    face([(W,BASE,FRONT),(-W,BASE,FRONT),(-W,BASE,-1.5),(W,BASE,-1.5)],width=0)
+    line([(-W,BASE,FRONT),(-W,BASE,-1.5),(W-.25,BASE,-1.5)])
+    wheel(-W+.12,AXLES[1],0); hub(-W+.12,AXLES[1])
+    # Near wheels, and the side of the body cut out over them.
+    for z,tread in zip(AXLES,(.3,.26)): wheel(W+.03,z,tread)
+    rear,front=map(arch,AXLES)
+    face([(W,BASE,FRONT),(W,NOSE,FRONT-.05),(W,BELT,.8),(W,BELT,BACK),(W,.45,BACK+.06)]+rear[-3::-1]+front[::-1],1.6)
+    for z in AXLES: hub(W+.03,z)
+    # The nose with two pairs of lamps.
+    face([(W,BASE,FRONT),(W,NOSE,FRONT-.05),(-W,NOSE,FRONT-.05),(-W,BASE,FRONT)])
+    for x in (.58,.24,-.17,-.5): spot([(x+a,(BASE+NOSE)/2+.02+b-HUB_Y,FRONT) for _,b,a in circle(0,HUB_Y,0,.135)],GOLD)
     return ''.join(out)
+
 def emblem(square=False,back='',scale=1.0):
-    half,corner,width,gap=57,30,6,12
-    if not square: corner=half
-    size,turned=24.4,radians(7)
-    def flat(p): return ((p[0]*cos(turned)-p[1]*sin(turned))*size,(p[0]*sin(turned)+p[1]*cos(turned))*size)
-    # The low outer corner of the bumper lies on the line, a little above the middle.
-    x,y=flat(look((-WIDE,TRAY,1.95))); joins=2.0
-    reach=half if square else (half**2-joins**2)**.5
-    place=lambda p:(flat(p)[0]+reach-x,flat(p)[1]+joins-y)
-    top=place(look((-WIDE,.86,1.88)))
-    straight=half-corner
-    if square: start=(half,top[1]-gap)
-    else: a=atan2(top[1],top[0])-gap/half; start=(half*cos(a),half*sin(a))
-    if square and start[1]<-straight: a=atan2(start[1]+straight,corner); start=(straight+corner*cos(a),-straight+corner*sin(a))
-    c,h,r=straight,half,corner
-    path=(f'M{start[0]:.1f} {start[1]:.1f}A{r} {r} 0 0 0 {c} {-h}H{-c}A{r} {r} 0 0 0 {-h} {-c}V{c}'
-        f'A{r} {r} 0 0 0 {-c} {h}H{c}A{r} {r} 0 0 0 '+(f'{h} {c}V{joins}' if square else f'{reach:.1f} {joins}'))
-    ring=f'<path d="{path}" fill="none" stroke="{WHITE}" stroke-width="{width}"/>'
+    half,corner=57,30
+    gap,turn=9,8             # clear space over the nose; size of the bend into the bumper
+    size,tilt,joins=(26.2,radians(-16),-8) if square else (25.4,radians(-12),-10)
+    def flat(p):
+        x,y=look(p)
+        return (x*cos(tilt)-y*sin(tilt))*size,(x*sin(tilt)+y*cos(tilt))*size
+    # The far end of the bumper lies on the ring, a little above the middle.
+    end=(half if square else (half**2-joins**2)**.5,joins)
+    x,y=flat((-WIDE-LIP,BASE,FRONT+.03))
+    place=lambda p:(flat(p)[0]+end[0]-x,flat(p)[1]+end[1]-y)
+    near=place((WIDE+.03,BASE,FRONT+.03))
+    top=place((-WIDE,NOSE,FRONT-.05))
+    # Round from above the nose to just under the bumper ...
+    s,h,r=half-corner,half,corner
+    if square:
+        a=atan2(min(top[1]-gap+s,0),corner)
+        ring=(f'M{s+r*cos(a):.1f} {-s+r*sin(a):.1f}A{r} {r} 0 0 0 {s} {-h}H{-s}A{r} {r} 0 0 0 {-h} {-s}V{s}'
+            f'A{r} {r} 0 0 0 {-s} {h}H{s}A{r} {r} 0 0 0 {h} {s}V{joins+turn}')
+        bend=(h,joins+turn*.35)
+    else:
+        a=atan2(top[1],top[0])-gap/h; b=atan2(joins,end[0])+turn/h
+        ring=f'M{h*cos(a):.1f} {h*sin(a):.1f}A{h} {h} 0 1 0 {h*cos(b):.1f} {h*sin(b):.1f}'
+        bend=(h*cos(b)+turn*.65*sin(b),h*sin(b)-turn*.65*cos(b))
+    # ... then bend into it, along it, and over the near front wheel.
+    over=[place(p) for p in arch(AXLES[1])]
+    bumper=towards(end,near,turn)
+    ring+='C%.1f %.1f %.1f %.1f %.1f %.1f'%(*bend,*towards(end,near,turn*.35),*bumper)
+    ring+=outline([bumper,near,over[1]],False,3).replace('M','L',1)+''.join('L%.1f %.1f'%p for p in over[2:])
+    ring=f'<path d="{ring}" fill="none" stroke="{WHITE}" stroke-width="{RING}"/>'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="-64 -64 128 128">{back}'
-        f'<g transform="scale({scale})" stroke-linejoin="round" stroke-linecap="round">{ring}{car(place)}</g></svg>\n')
+        f'<g transform="scale({scale})" stroke-linejoin="round" stroke-linecap="round">{car(place)}{ring}</g></svg>\n')
 SOLID=f'<rect x="-64" y="-64" width="128" height="128" fill="{DARK}"/>'
 def save(name,svg): open(f'{OUT}/{name}.svg','w').write(svg)
 save('emblem',emblem())

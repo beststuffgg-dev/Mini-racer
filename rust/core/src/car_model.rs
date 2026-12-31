@@ -38,7 +38,9 @@ pub struct BodyShape {
     pub roof_half_width: f32,
     pub paint: [f32; 3],
     pub accent: [f32; 3],
-    pub number: u8,
+    /// Number for the doors, along with everything else a rally car carries:
+    /// lamp pod, wing, vents and mudflaps.
+    pub rally: Option<u8>,
 }
 
 impl BodyShape {
@@ -65,7 +67,46 @@ impl BodyShape {
             roof_half_width: 0.58,
             paint: [0.93, 0.93, 0.9],
             accent: [0.86, 0.2, 0.1],
-            number: 27,
+            rally: Some(27),
+        }
+    }
+
+    /// Where the headlamps are.
+    pub fn lamps(&self) -> [Vec3; 2] {
+        [-1.0, 1.0].map(|side| {
+            Vec3::new(
+                side * (self.half_width - 0.26),
+                self.nose_height - 0.02,
+                self.front + 0.07,
+            )
+        })
+    }
+
+    /// Long bonnet, short tail, low roof.
+    pub fn muscle_coupe() -> Self {
+        Self {
+            half_width: 0.91,
+            front: -2.21,
+            rear: 2.35,
+            front_axle: -1.32,
+            rear_axle: 1.46,
+            half_track: 0.8,
+            wheel_radius: 0.34,
+            arch_radius: 0.42,
+            flare: 0.035,
+            sill: 0.26,
+            nose_height: 0.78,
+            cowl_height: 0.9,
+            tail_height: 0.89,
+            roof_height: 1.37,
+            screen_base: -0.37,
+            roof_front: 0.27,
+            roof_rear: 1.12,
+            window_rear: 1.8,
+            roof_half_width: 0.6,
+            paint: [0.8, 0.33, 0.05],
+            accent: [0.045, 0.04, 0.04],
+            rally: None,
         }
     }
 
@@ -221,11 +262,12 @@ pub fn body(shape: &BodyShape) -> Vec<CarPart> {
         bonnet(shape),
         front_bumper(shape),
         rear_bumper(shape),
-        wing(shape),
-        lamp_pod(shape),
         mirror(shape, Part::LeftMirror, -1.0),
         mirror(shape, Part::RightMirror, 1.0),
     ];
+    if shape.rally.is_some() {
+        parts.extend([wing(shape), lamp_pod(shape)]);
+    }
     for part in &mut parts {
         part.surfaces.retain(|(_, mesh)| !mesh.is_empty());
         for (_, mesh) in &mut part.surfaces {
@@ -340,6 +382,7 @@ fn shell(shape: &BodyShape) -> CarPart {
         // runs front to back and the right side back to front, so that both
         // read correctly.
         const STEPS: usize = 4;
+        let steps = if shape.rally.is_some() { STEPS } else { 0 };
         let plate = |i: usize, k: usize| {
             let (u, v) = (i as f32 / STEPS as f32, k as f32 / STEPS as f32);
             let (z, y) = (lerp(-0.4, 0.16, u), lerp(0.44, 0.88, v));
@@ -350,7 +393,7 @@ fn shell(shape: &BodyShape) -> CarPart {
                 (NUMBER_AT + Vec2::new(across, 1.0 - v) * NUMBER_SIZE) / LIVERY as f32,
             )
         };
-        for i in 0..STEPS {
+        for i in 0..steps {
             for k in 0..STEPS {
                 let q = [
                     plate(i, k),
@@ -364,6 +407,9 @@ fn shell(shape: &BodyShape) -> CarPart {
 
         // Mudflaps.
         for axle in [shape.front_axle, shape.rear_axle] {
+            if shape.rally.is_none() {
+                continue;
+            }
             dark.cuboid(
                 place(Vec3::new(
                     shape.half_track,
@@ -472,6 +518,9 @@ const LIVERY: usize = 512;
 const NUMBER_AT: Vec2 = Vec2::new(436.0, 351.0);
 const NUMBER_SIZE: f32 = 66.0;
 
+/// Where the door ends, along Z.
+const DOOR_REAR: f32 = 0.42;
+
 /// A spot on the livery with nothing but paint.
 const PLAIN_UV: Vec2 = Vec2::new(0.006, 0.006);
 
@@ -540,7 +589,7 @@ fn cabin(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark: &mut Mesh)
     );
 
     // Side windows, split by a pillar behind the door.
-    let split = 0.42;
+    let split = DOOR_REAR;
     let (low, high) = (base(split), roof_at(split + 0.04, 1.0));
     for flip in [false, true] {
         let place = |p: Vec3| if flip { mirrored(p) } else { p };
@@ -566,6 +615,9 @@ fn cabin(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark: &mut Mesh)
         Vec3::Y,
     );
 
+    if shape.rally.is_none() {
+        return;
+    }
     // Roof scoop.
     let z = shape.roof_front + 0.2;
     let y = shape.roof_height;
@@ -608,8 +660,30 @@ fn bonnet(shape: &BodyShape) -> CarPart {
         })
         .collect();
     sheet(&mut paint, shape, &rows, true, WHITE, Vec3::Y);
+    if shape.rally.is_none() {
+        // Air intake standing up through the bonnet.
+        let z = shape.screen_base - 0.62;
+        let y = shape.shoulder(z) + 0.05;
+        dark.cuboid(
+            Vec3::new(0.0, y + 0.035, z - 0.3),
+            Vec3::new(0.44, 0.075, 0.03),
+            Quat::IDENTITY,
+            [0.03, 0.03, 0.03, 1.0],
+        );
+        let first = paint.positions.len();
+        paint.cuboid(
+            Vec3::new(0.0, y + 0.03, z),
+            Vec3::new(0.52, 0.1, 0.6),
+            Quat::from_rotation_x(0.03),
+            WHITE,
+        );
+        for i in first..paint.positions.len() {
+            paint.uvs[i] = livery_uv(shape, paint.positions[i], true);
+        }
+    }
+    let vents = if shape.rally.is_some() { 3 } else { 0 };
     for x in [-0.27, 0.27] {
-        for k in 0..3 {
+        for k in 0..vents {
             let z = -1.36 + 0.085 * k as f32;
             dark.cuboid(
                 Vec3::new(x, shape.shoulder(z) + 0.047, z),
@@ -1043,7 +1117,11 @@ pub fn livery(shape: &BodyShape) -> Image {
         let colour = if y < H / 2 {
             // Side: a band that sweeps up towards the tail.
             let height = (1.0 - y as f32 / (H / 2) as f32) * shape.roof_height;
-            let sweep = 0.42 + 0.26 * along + 0.1 * (along - 0.4).max(0.0);
+            let sweep = match shape.rally {
+                Some(_) => 0.42 + 0.26 * along + 0.1 * (along - 0.4).max(0.0),
+                // Low down, along the sills.
+                None => 0.3,
+            };
             match height - sweep {
                 d if (0.0..0.13).contains(&d) => shape.accent,
                 d if (-0.055..-0.02).contains(&d) => second,
@@ -1063,7 +1141,7 @@ pub fn livery(shape: &BodyShape) -> Image {
 
     // Door gaps and handle.
     let gap = [0.13, 0.13, 0.13];
-    let (door_front, door_rear) = (column(-0.66), column(0.44));
+    let (door_front, door_rear) = (column(shape.screen_base + 0.12), column(DOOR_REAR + 0.02));
     let (top, bottom) = (row(1.0), row(0.33));
     for x in [door_front, door_rear] {
         image.fill_rect(x, top, 2, bottom - top, gap);
@@ -1076,7 +1154,7 @@ pub fn livery(shape: &BodyShape) -> Image {
     image.fill_rect(plate_x, plate_y, 66, 66, [0.96, 0.96, 0.94]);
     draw_number(
         &mut image,
-        shape.number,
+        shape.rally.unwrap_or(0),
         plate_x + 5,
         plate_y + 13,
         8,

@@ -2,6 +2,7 @@
 
 use godot::classes::{ConfigFile, RenderingServer};
 use godot::prelude::*;
+use racer_core::garage::Model;
 use racer_core::track::Season;
 
 const FILE: &str = "user://settings.cfg";
@@ -56,8 +57,9 @@ impl Quality {
         [0.6, 0.8, 1.0][self as usize]
     }
 
+    /// Beyond this, tree shadows come from a map made while loading.
     pub fn shadow_distance(self) -> f32 {
-        [45.0, 75.0, 110.0][self as usize]
+        [36.0, 52.0, 90.0][self as usize]
     }
 
     pub fn snowflakes(self) -> i32 {
@@ -76,6 +78,7 @@ pub fn season_name(season: Season) -> &'static str {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
+    pub car: Model,
     pub season: Season,
     pub quality: Quality,
     pub motion_blur: bool,
@@ -94,7 +97,12 @@ impl Settings {
         };
         let quality = text("quality");
         let season = text("season");
+        let car = text("car");
         Self {
+            car: Model::ALL
+                .into_iter()
+                .find(|m| m.id() == car)
+                .unwrap_or_default(),
             season: Season::ALL
                 .into_iter()
                 .find(|s| season_name(*s) == season)
@@ -111,6 +119,7 @@ impl Settings {
         let mut file = ConfigFile::new_gd();
         let blur = if self.motion_blur { "on" } else { "off" };
         for (key, value) in [
+            ("car", self.car.id()),
             ("season", season_name(self.season)),
             ("quality", self.quality.name()),
             ("motion_blur", blur),
