@@ -244,20 +244,23 @@ impl CareerPages {
 
         let about = conditions(event);
         self.write("%CareerRules", &format!("{} {about}", rules(event.course)));
-        let needed = ordinal(entry.place_needed());
+        let needed = match entry.place_needed() {
+            1 => ordinal(1).to_string(),
+            place => format!("{} or better", ordinal(place)),
+        };
         let prize = if open {
             let closed = entry.opens().filter(|next| !career.is_open(*next));
             let closed: Vec<String> = closed.map(|next| setting(next.event())).collect();
             let opens = if closed.is_empty() {
                 String::new()
             } else {
-                format!(" {needed} or better opens {}.", closed.join(" and "))
+                format!(" {needed} opens {}.", closed.join(" and "))
             };
             let half = if career.place(entry) == Some(1) { 2 } else { 1 };
             format!("1st pays {}.{opens}", thousands(entry.prize(1) / half))
         } else {
             let before = entry.before().map_or(String::new(), |e| setting(e.event()));
-            format!("Finish {before} {needed} or better to open this.")
+            format!("Finish {before} {needed} to open this.")
         };
         let mine = Figures::of(&career.spec(car)).rating();
         let name = car.name();
