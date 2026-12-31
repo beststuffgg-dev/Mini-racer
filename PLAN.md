@@ -69,7 +69,7 @@ Ten cars in one class must feel different, so each gets its own mix of weight, p
 
 ### How they are built
 
-Each car is a data file: body dimensions and profile, wheel size and position, lights, spoiler and arch options, paint, and physics stats. A Rust generator turns the file into a mesh with separate panels. Adding a car means adding a file.
+Each car is an entry in one table: body dimensions and profile, wheel size and position, lights, spoiler and arch options, paint, and physics stats. A Rust generator turns the entry into a mesh with separate panels. Adding a car means adding an entry.
 
 Agents draft cars class by class against one shared style sheet. Each draft has to pass automated checks (stat limits, triangle budget, no duplicate silhouettes) and a visual review of rendered turntable images. The first car is made by hand-tuning until it looks and drives well, and it becomes the reference for the rest.
 
@@ -102,7 +102,7 @@ The garage shows six bars: speed, pull, handling, brakes, grip and toughness, wi
 
 A single rating per car keeps events fair. Each event has a rating that its rivals have at the least, and they come within 30 of the player's when that is higher `[P]`. So upgrades help, but never by so much that a race is over at the start. Tyres do not count, as choosing the right ones is the player's own doing. The first hatchback is rated 300.
 
-A test drives every part where it should help and fails if it does not.
+A test tries every part on every car where it should help and fails if it does not. The one exception: single-seaters hardly lean, so a differential does next to nothing for them.
 
 ### Credits
 
@@ -114,8 +114,9 @@ A test drives every part where it should help and fails if it does not.
 | Another win of the same event | 50% | Stops grinding one event being the best option |
 | Repairs | Up to 40% of the prize | Crashing costs, but never leaves you with less |
 | Parts | 400 to 2,800 | Half a win to nearly three |
-| Muscle car | 2,500 | A few events |
-| Top-class car | 25,000 or more | Long-term goal, with the full roster |
+| Cars slower than the first one | 900 to 4,000 | A change of style for a win or two |
+| Quicker cars | 4,000 to 24,000 | Worked out from the rating, so the last bit of speed costs most |
+| The two fastest cars | 41,000 and 50,000 | Long-term goal |
 
 Each kind of race has four events, one for each season: summer, spring, autumn and winter. The next one opens with a third place, or a win in a drag race. Rally places are decided by five set times. Outside the career, any car can be tried.
 
@@ -305,7 +306,7 @@ Done when: the medium tier holds its frame-rate target on your phone.
 
 **4. Garage and career.** Upgrades, credits, saving, the 20 events. Done: all of these, with paint colours, tail lamps with real depth, and a loading screen that moves and tells what it is doing.
 
-**5. Full roster.** 80 cars.
+**5. Full roster.** 80 cars. Done: ten cars in each of eight classes, each with its own body, weight, power, gears, grip and driven wheels, and rivals from the class of the player's car. Tests drive every car round a circuit and an off-road loop, try every part on every car, and hold them to a triangle budget. Garage prices follow the rating.
 
 **6. Release.** Sound and music, balancing, settings polish, release builds.
 

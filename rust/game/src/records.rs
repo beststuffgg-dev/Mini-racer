@@ -40,7 +40,7 @@ fn section(event: Event, car: Model) -> String {
     if event.course != Course::Stage {
         stage = format!("{}-{stage}", course_id(event.course));
     }
-    if car == Model::RallyHatch {
+    if car == Model::RALLY_HATCH {
         return stage;
     }
     format!("{stage}-{}", car.id())

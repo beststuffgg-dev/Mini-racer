@@ -57,6 +57,8 @@ pub struct CarSpec {
     pub redline: f32,
     pub gears: [f32; 6],
     pub reverse: f32,
+    /// Seconds without drive while it changes up.
+    pub shift_time: f32,
     pub final_drive: f32,
     /// Share of drive sent to the front wheels.
     pub front_drive: f32,
@@ -103,6 +105,7 @@ impl CarSpec {
             redline: 7200.0,
             gears: [3.3, 2.3, 1.72, 1.34, 1.08, 0.88],
             reverse: 3.2,
+            shift_time: 0.14,
             final_drive: 4.1,
             front_drive: 0.45,
             axle_lock: 18.0,
@@ -140,6 +143,7 @@ impl CarSpec {
             redline: 5900.0,
             gears: [2.9, 2.0, 1.5, 1.18, 0.96, 0.8],
             reverse: 2.9,
+            shift_time: 0.14,
             final_drive: 3.7,
             front_drive: 0.0,
             axle_lock: 0.0,
@@ -569,7 +573,7 @@ impl Car {
                     gearbox.shifted(self.rpm / spec.redline);
                 }
                 self.gear += 1;
-                self.shift_timer = 0.14;
+                self.shift_timer = spec.shift_time;
             } else if self.gear > 1 && road_rpm(self.gear - 1) < spec.redline * down {
                 self.gear -= 1;
                 self.shift_timer = 0.1;
@@ -623,6 +627,7 @@ impl Car {
         const WHEEL_INERTIA: f32 = 1.6;
         let spec = self.spec.clone();
         let let_spin = self.gearbox.as_ref().map_or(0.0, Gearbox::spin);
+        let most = self.gearbox.as_ref().and_then(Gearbox::most);
         let up = self.up();
         let bump_stop = spec.travel;
         let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
@@ -659,7 +664,13 @@ impl Car {
             };
             let carried = wheel.compression / (wheel.compression + partner).max(1e-4);
             let share = share * lerp(0.5, carried, spec.bias);
-            let mut shaft = drive * share + (axle_spin[axle] - wheel.spin) * spec.diff_lock;
+            let hurt = self.damage.wheels[i];
+            let grip = load * wheel.surface.grip_of(&spec.tyres) * spec.grip * (1.0 - 0.4 * hurt);
+            let mut part = drive * share;
+            if let Some(most) = most {
+                part = part.min(grip * spec.wheel_radius * most);
+            }
+            let mut shaft = part + (axle_spin[axle] - wheel.spin) * spec.diff_lock;
             if !handbrake {
                 shaft += (axle_spin[1 - axle] - axle_spin[axle]) * spec.axle_lock;
             }
@@ -677,10 +688,8 @@ impl Car {
                     / (floor * wheel.surface.peak_slip * 0.7);
                 let allowed = lerp(1.2, 0.35 * spec.wheelspin, smoothstep(0.15, 0.8, turning))
                     + 9.0 * let_spin;
-                shaft -= drive * share * smoothstep(allowed * 0.6, allowed * 1.4, spinning);
+                shaft -= part * smoothstep(allowed * 0.6, allowed * 1.4, spinning);
             }
-            let hurt = self.damage.wheels[i];
-            let grip = load * wheel.surface.grip_of(&spec.tyres) * spec.grip * (1.0 - 0.4 * hurt);
             // Hot, smoking tyres hold badly.
             let grip = grip * (1.0 - 0.75 * let_spin);
             let peak_long = wheel.surface.peak_slip * 0.7;

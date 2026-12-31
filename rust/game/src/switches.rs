@@ -55,7 +55,7 @@ impl Switches {
                 "--medium" => switches.quality = Some(Quality::Medium),
                 "--high" => switches.quality = Some(Quality::High),
                 "--car" => {
-                    switches.car = Model::ALL.into_iter().find(|m| m.id() == value);
+                    switches.car = Model::from_id(value);
                 }
                 "--seed" => switches.seed = value.parse().ok(),
                 "--at" => switches.start_at = value.parse().ok(),

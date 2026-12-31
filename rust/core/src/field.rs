@@ -80,6 +80,12 @@ impl Field {
     ) -> Field {
         let drag = track.course == Course::Drag;
         let mut rng = Rng::stream(track.seed, 0xF1E1);
+        // Everyone brings another car of the same class.
+        let mut team: Vec<Model> = Model::of_class(player.class())
+            .filter(|model| *model != player)
+            .collect();
+        let first = track.seed as usize % team.len();
+        team.rotate_left(first);
         let rivals = (0..track.course.rivals())
             .map(|place| {
                 let (progress, side) = grid_place(track, place);
@@ -91,7 +97,7 @@ impl Field {
                 let model = if drag {
                     player
                 } else {
-                    Model::ALL[(place + track.seed as usize) % Model::ALL.len()]
+                    team[place % team.len()]
                 };
                 let mut car = Car::on_road(tune(model), track, progress);
                 car.move_aside(track, side);
@@ -324,7 +330,7 @@ mod tests {
     #[test]
     fn orders_everyone_at_the_finish() {
         let track = Track::circuit(Course::Circuit, 1, Season::Summer);
-        let mut field = Field::line_up(&track, Model::RallyHatch, Model::spec, 1.0);
+        let mut field = Field::line_up(&track, Model::RALLY_HATCH, Model::spec, 1.0);
         for (rival, progress) in field
             .rivals
             .iter_mut()

@@ -3,6 +3,7 @@
 use crate::figures::{Figures, matched};
 use crate::garage::Model;
 use crate::parts::{Fitted, Slot};
+use crate::roster::Class;
 use crate::track::{Course, Event, Season};
 use crate::vehicle::{CarSpec, Damage};
 
@@ -22,7 +23,7 @@ const RAISES: [f32; 4] = [1.0, 1.3, 1.6, 2.0];
 /// Rating of the opponents in the first to fourth event of a kind.
 const RATINGS: [f32; 4] = [285.0, 305.0, 325.0, 350.0];
 /// How close to the limit they dare to go, compared to a quick race.
-const NERVES: [f32; 4] = [0.86, 0.88, 0.89, 0.91];
+const NERVES: [f32; 4] = [0.86, 0.88, 0.885, 0.88];
 /// How far ahead of opponents the player's car can get.
 const LEAD: f32 = 30.0;
 /// The most that repairs take, as a share of the prize.
@@ -144,13 +145,13 @@ pub struct Career {
     pub credits: u32,
     /// The best place in each event.
     places: [Option<usize>; EVENTS],
-    cars: [Option<Owned>; Model::ALL.len()],
+    cars: [Option<Owned>; Model::COUNT],
 }
 
 impl Default for Career {
     fn default() -> Self {
-        let mut cars = [None; Model::ALL.len()];
-        cars[Model::default() as usize] = Some(Owned::default());
+        let mut cars = [None; Model::COUNT];
+        cars[Model::default().index()] = Some(Owned::default());
         Career {
             credits: START_CREDITS,
             places: [None; EVENTS],
@@ -176,12 +177,19 @@ impl Career {
     }
 
     pub fn owned(&self, car: Model) -> Option<&Owned> {
-        self.cars[car as usize].as_ref()
+        self.cars[car.index()].as_ref()
+    }
+
+    /// The car to show first in a class: one that is owned, if there is any.
+    pub fn first_of(&self, class: Class) -> Model {
+        let mut cars = Model::of_class(class);
+        let first = cars.clone().next().unwrap_or_default();
+        cars.find(|car| self.owned(*car).is_some()).unwrap_or(first)
     }
 
     /// The wanted car if the player has it, or else another of theirs.
     pub fn ready_car(&self, wanted: Model) -> Model {
-        let mut choices = std::iter::once(wanted).chain(Model::ALL);
+        let mut choices = std::iter::once(wanted).chain(Model::all());
         choices
             .find(|car| self.owned(*car).is_some())
             .unwrap_or_default()
@@ -197,7 +205,7 @@ impl Career {
     pub fn buy_car(&mut self, car: Model) -> bool {
         let done = self.owned(car).is_none() && self.pay(car.price());
         if done {
-            self.cars[car as usize] = Some(Owned::default());
+            self.cars[car.index()] = Some(Owned::default());
         }
         done
     }
@@ -217,12 +225,12 @@ impl Career {
             owned.bought[slot as usize] |= 1 << part;
         }
         owned.fitted = owned.fitted.with(slot, part);
-        self.cars[car as usize] = Some(owned);
+        self.cars[car.index()] = Some(owned);
         true
     }
 
     pub fn paint(&mut self, car: Model, paint: usize) {
-        if let Some(owned) = &mut self.cars[car as usize] {
+        if let Some(owned) = &mut self.cars[car.index()] {
             owned.paint = paint;
         }
     }
@@ -260,7 +268,7 @@ impl Career {
                 text += &format!("place {i} {place}\n");
             }
         }
-        for car in Model::ALL {
+        for car in Model::all() {
             if let Some(owned) = self.owned(car) {
                 text += &format!("car {} {}\n", car.id(), owned.paint);
                 for slot in Slot::ALL {
@@ -284,7 +292,7 @@ impl Career {
 
     fn read(&mut self, line: &str) -> Option<()> {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let car = |id: &str| Model::ALL.into_iter().find(|car| car.id() == id);
+        let car = Model::from_id;
         match words[..] {
             ["credits", credits] => self.credits = credits.parse().ok()?,
             ["place", entry, place] => {
@@ -293,13 +301,13 @@ impl Career {
             }
             ["car", id, paint] => {
                 let paint = paint.parse().ok()?;
-                self.cars[car(id)? as usize] = Some(Owned {
+                self.cars[car(id)?.index()] = Some(Owned {
                     paint,
                     ..Owned::default()
                 });
             }
             ["part", id, slot, bought, fitted] => {
-                let owned = self.cars[car(id)? as usize].as_mut()?;
+                let owned = self.cars[car(id)?.index()].as_mut()?;
                 let slot = *Slot::ALL.get(slot.parse::<usize>().ok()?)?;
                 let fitted: usize = fitted.parse().ok()?;
                 owned.bought[slot as usize] = bought.parse().ok()?;
@@ -322,6 +330,10 @@ pub fn opponent(model: Model, entry: Option<Entry>, player: &CarSpec) -> CarSpec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn muscle() -> Model {
+        Model::from_id("muscle").unwrap()
+    }
 
     #[test]
     fn a_good_place_opens_the_next_event() {
@@ -374,10 +386,7 @@ mod tests {
         assert!(career.fit(car, Slot::Engine, 0));
         assert!(career.fit(car, Slot::Engine, 1));
         assert!(!career.fit(car, Slot::Engine, 9));
-        assert!(
-            !career.fit(Model::MuscleCoupe, Slot::Engine, 1),
-            "not owned"
-        );
+        assert!(!career.fit(muscle(), Slot::Engine, 1), "not owned");
         assert!(career.spec(car).torque[2] > car.spec().torque[2]);
     }
 
@@ -388,11 +397,11 @@ mod tests {
             ..Career::default()
         };
         career.finish(Entry(7), 2, &Damage::default());
-        assert!(career.buy_car(Model::MuscleCoupe));
-        assert!(!career.buy_car(Model::MuscleCoupe));
-        assert!(career.fit(Model::MuscleCoupe, Slot::Tyres, 4));
-        assert!(career.fit(Model::MuscleCoupe, Slot::Tyres, 2));
-        career.paint(Model::MuscleCoupe, 3);
+        assert!(career.buy_car(muscle()));
+        assert!(!career.buy_car(muscle()));
+        assert!(career.fit(muscle(), Slot::Tyres, 4));
+        assert!(career.fit(muscle(), Slot::Tyres, 2));
+        career.paint(muscle(), 3);
         assert_eq!(Career::from_text(&career.to_text()), career);
         let odd = "credits x\nplace 99 1\nplace 2 0\npart muscle 3 1 1\npart hatch 0 0 3\nnonsense";
         assert_eq!(Career::from_text(odd), Career::default());

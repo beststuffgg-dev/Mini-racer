@@ -72,12 +72,12 @@ fn bot_finishes_every_stage(model: Model) {
 
 #[test]
 fn bot_finishes_stages_in_the_hatchback() {
-    bot_finishes_every_stage(Model::RallyHatch);
+    bot_finishes_every_stage(Model::RALLY_HATCH);
 }
 
 #[test]
 fn bot_finishes_stages_in_the_muscle_car() {
-    bot_finishes_every_stage(Model::MuscleCoupe);
+    bot_finishes_every_stage(Model::from_id("muscle").unwrap());
 }
 
 fn flat_out(seconds: f32, controls: impl Fn(f32, &Car) -> Controls) -> (Car, Track) {
@@ -340,7 +340,10 @@ fn muscle_car_slides_on_the_throttle() {
         }
         (most, after)
     };
-    let (hatch, muscle) = (slides(Model::RallyHatch), slides(Model::MuscleCoupe));
+    let (hatch, muscle) = (
+        slides(Model::RALLY_HATCH),
+        slides(Model::from_id("muscle").unwrap()),
+    );
     println!("slide on power, then after: hatchback {hatch:.0?}, muscle car {muscle:.0?}");
     assert!(muscle.0 > hatch.0 + 4.0);
     assert!(muscle.0 < 60.0 && muscle.1 < 20.0);
@@ -368,7 +371,7 @@ fn bushes_are_flattened_not_crashed_into() {
         .filter(|(_, (kind, _))| *kind == Shrub::Bush)
         .take(20)
     {
-        let mut car = Car::on_road(Model::RallyHatch.spec(), &track, track.start);
+        let mut car = Car::on_road(Model::RALLY_HATCH.spec(), &track, track.start);
         // Coming at it from in front.
         car.pos = plant.pos - car.forward() * 3.2 + racer_core::glam::Vec3::Y * 0.6;
         car.vel = car.forward() * 15.0;

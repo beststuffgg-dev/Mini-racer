@@ -3,11 +3,13 @@
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{ArrayMesh, MeshInstance3D};
 use godot::prelude::*;
-use racer_core::car_model::{self, BodyShape};
+use racer_core::car_model;
+use racer_core::car_shape::BodyShape;
 use racer_core::ghost::{Ghost, Pose};
 use racer_core::glam::{Affine3A, Quat, Vec3};
 use racer_core::mesh::Mesh;
 use racer_core::vehicle::Car;
+use racer_core::wheel;
 
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::effects::UNREFLECTED;
@@ -40,7 +42,7 @@ impl GhostView {
                 Quat::from_rotation_y(turn),
                 car.wheel_centre(wheel) + Vec3::Y * drop,
             );
-            for (_, mesh) in car_model::wheel(shape) {
+            for (_, mesh) in wheel::wheel(shape) {
                 whole.append(&mesh, place);
             }
         }

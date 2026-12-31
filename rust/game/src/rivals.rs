@@ -6,11 +6,14 @@ use godot::classes::{
     ArrayMesh, AudioStreamPlayer3D, MeshInstance3D, MultiMesh, MultiMeshInstance3D, ShaderMaterial,
 };
 use godot::prelude::*;
-use racer_core::car_model::{self, BodyShape, Material};
+use racer_core::car_model::{self, Material};
+use racer_core::car_shape::{BodyShape, Style};
 use racer_core::field::{Field, Rival};
 use racer_core::garage::Model;
 use racer_core::glam::{Affine3A, Quat, Vec3};
+use racer_core::livery;
 use racer_core::mesh::Mesh;
+use racer_core::wheel;
 use racer_core::{lerp, sound};
 
 use crate::city_view::LAMPLIT;
@@ -37,16 +40,15 @@ impl RivalViews {
         root.set_name("Rivals");
         let mut views = Vec::new();
         let mut wheels = Vec::new();
-        for (set, model) in Model::ALL.into_iter().enumerate() {
+        let mut models: Vec<Model> = field.rivals.iter().map(|rival| rival.model).collect();
+        models.sort_by_key(|model| model.index());
+        models.dedup();
+        for (set, model) in models.into_iter().enumerate() {
             let shape = model.shape();
             let team: Vec<&Rival> = field.rivals.iter().filter(|r| r.model == model).collect();
             let rubber = finish.trim();
             let mut wheel = ArrayMesh::new_gd();
-            add_surface(
-                &mut wheel,
-                &trim(car_model::wheel(&shape)),
-                &rubber.upcast(),
-            );
+            add_surface(&mut wheel, &trim(wheel::wheel(&shape)), &rubber.upcast());
             let mut all = MultiMesh::new_gd();
             all.set_transform_format(TransformFormat::TRANSFORM_3D);
             all.set_mesh(&wheel);
@@ -68,10 +70,13 @@ impl RivalViews {
             let rest = trim(rest);
             let voice = convert::sound(&sound::engine(model.voice()), true);
             for (i, rival) in team.into_iter().enumerate() {
-                let livery = car_model::livery(&BodyShape {
+                let livery = livery::livery(&BodyShape {
                     paint: rival.colours.0,
                     accent: rival.colours.1,
-                    rally: shape.rally.map(|_| rival.number),
+                    style: Style {
+                        number: shape.style.number.map(|_| rival.number),
+                        ..shape.style
+                    },
                     ..shape
                 });
                 let trim = finish.trim();

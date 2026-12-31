@@ -25,6 +25,8 @@ pub struct Shot<'a> {
     pub blend: f32,
     pub track: &'a Track,
     pub clock: f32,
+    /// Where the view over the bonnet looks from, above the middle of the car.
+    pub bonnet: Vec3,
 }
 
 impl Shot<'_> {
@@ -70,11 +72,19 @@ impl Rig {
         let clock = Time::singleton().get_ticks_msec() as f32 / 1000.0;
         let turn = Quat::from_rotation_y(2.55 + 0.3 * (clock * 0.16).sin());
         let away = turn * rot * Vec3::Z;
-        let mut eye = pos + away * 6.0 + Vec3::Y * 0.9;
+        // A wider view for a long or tall car, as the start gate stands in the
+        // way further off. The first car is the measure.
+        let half = shot.car.spec.half_size;
+        let size = (half.z / 2.0).max(half.y / 0.62);
+        let mut eye = pos + away * 6.0 + Vec3::Y * 0.9 * size;
         eye.y = eye.y.max(shot.track.height(eye.x, eye.z) + 0.5);
         let beside = Vec3::Y.cross(away).normalize_or_zero();
-        camera.set_fov(48.0);
-        camera.look_at_from_position(vector(eye), vector(pos - beside * 1.45 - Vec3::Y * 0.65));
+        let wide = (24.0_f32.to_radians().tan() * size).atan() * 2.0;
+        camera.set_fov(wide.to_degrees());
+        camera.look_at_from_position(
+            vector(eye),
+            vector(pos - (beside * 1.45 + Vec3::Y * 0.5) * size),
+        );
     }
 
     pub fn follow(&mut self, camera: &mut Gd<Camera3D>, shot: &Shot, delta: f32) {
@@ -88,7 +98,7 @@ impl Rig {
         camera.set_fov(lerp(64.0, 80.0, fast));
 
         if self.view == View::Bonnet {
-            let eye = pos + rot * (Vec3::new(0.0, 0.62, -0.55) + shake * 0.4);
+            let eye = pos + rot * (shot.bonnet - Vec3::Y * car.spec.com_height + shake * 0.4);
             let ahead = rot * Vec3::new(0.0, -0.06, -1.0);
             camera
                 .look_at_from_position_ex(vector(eye), vector(eye + ahead * 10.0))
@@ -111,7 +121,10 @@ impl Rig {
         } else {
             (5.3, 2.0)
         };
-        let mut eye = pos - self.heading * (back - 0.5 * fast) + Vec3::Y * above + shake;
+        let half = car.spec.half_size;
+        let back = back + (half.z - 2.0) - 0.5 * fast;
+        let above = above + 1.6 * (half.y - 0.62);
+        let mut eye = pos - self.heading * back + Vec3::Y * above + shake;
         eye.y = eye.y.max(shot.track.height(eye.x, eye.z) + 0.9);
         let target = pos + self.heading * 3.5 + Vec3::Y * 0.35;
         camera.look_at_from_position(vector(eye), vector(target));

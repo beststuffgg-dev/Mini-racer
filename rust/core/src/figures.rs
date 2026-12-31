@@ -27,7 +27,14 @@ pub struct Figures {
 impl Figures {
     pub fn of(spec: &CarSpec) -> Figures {
         let hold = TARMAC.grip * spec.grip;
-        let traction = hold * GRAVITY * if spec.front_drive > 0.0 { 1.0 } else { 0.6 };
+        let traction = hold
+            * GRAVITY
+            * match spec.front_drive {
+                0.0 => 0.6,
+                // The nose lifts as the car pulls away.
+                front if front >= 1.0 => 0.52,
+                _ => 1.0,
+            };
         let gain = |v: f32| {
             let air = spec.drag * v * v / spec.mass;
             (spec.pull_at(v) / spec.mass).min(traction) - air - 0.13
@@ -70,8 +77,7 @@ impl Figures {
     }
 }
 
-/// The car made just so much better that it reaches a rating, or as it is when
-/// it is better than that already.
+/// The car made just so much better or worse that it has this rating.
 pub fn matched(spec: &CarSpec, rating: f32) -> CarSpec {
     let better = |by: f32| {
         let mut spec = spec.clone();
@@ -82,8 +88,8 @@ pub fn matched(spec: &CarSpec, rating: f32) -> CarSpec {
         spec.brake_torque *= 1.0 + 0.6 * by;
         spec
     };
-    let (mut low, mut high) = (0.0, 0.8);
-    for _ in 0..12 {
+    let (mut low, mut high) = (-0.75, 2.2);
+    for _ in 0..14 {
         let middle = (low + high) / 2.0;
         if Figures::of(&better(middle)).rating() < rating {
             low = middle;

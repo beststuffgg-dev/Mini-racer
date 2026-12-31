@@ -4,7 +4,9 @@
 //! Axes match Godot: Y is up, forward is -Z, right is +X. Units are metres,
 //! seconds, kilograms and radians.
 
+mod cabin;
 pub mod car_model;
+pub mod car_shape;
 pub mod career;
 pub mod circuit;
 pub mod city;
@@ -19,14 +21,17 @@ pub mod ghost;
 pub mod glass;
 pub mod ground;
 pub mod lamplight;
+pub mod livery;
 pub mod markings;
 pub mod mesh;
 pub mod neon;
 pub mod noise;
 pub mod parts;
 pub mod rng;
+pub mod roster;
 pub mod scenery;
 pub mod shade;
+mod single_seater;
 pub mod sound;
 pub mod stock;
 pub mod texture;
@@ -34,6 +39,7 @@ pub mod tombstone;
 pub mod track;
 pub mod tree;
 pub mod vehicle;
+pub mod wheel;
 
 pub use glam;
 

@@ -3,7 +3,7 @@
 
 use godot::classes::{Control, IControl};
 use godot::prelude::*;
-use racer_core::car_model::BodyShape;
+use racer_core::car_shape::BodyShape;
 use racer_core::glam::Vec2;
 
 use crate::look;

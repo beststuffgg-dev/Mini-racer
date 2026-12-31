@@ -14,10 +14,12 @@ use godot::classes::{
 use godot::prelude::*;
 use racer_core::car_model::{self, Material, Part};
 use racer_core::glam::{Vec2, Vec3};
+use racer_core::livery;
 use racer_core::mesh::{Mesh, WHITE};
 use racer_core::scenery::ObstacleKind;
 use racer_core::track::{Course, Season, Track};
 use racer_core::vehicle::{Car, Impact};
+use racer_core::wheel;
 use racer_core::{lerp, smoothstep, sound, texture};
 
 use crate::assembly::Setup;
@@ -95,7 +97,7 @@ impl CarView {
     pub fn build(setup: &Setup, finish: &Finish) -> CarView {
         let (shape, event, quality) = (&setup.shape(), setup.event, setup.quality);
         let (season, evening) = (event.season, event.dark());
-        let paint = finish.paint(&car_model::livery(shape));
+        let paint = finish.paint(&livery::livery(shape));
         let trim = finish.trim();
         let mut broken_lamp = finish.trim();
         broken_lamp.set_shader_parameter("broken", &1.0f32.to_variant());
@@ -145,7 +147,7 @@ impl CarView {
             .collect();
 
         let mut wheel_mesh = ArrayMesh::new_gd();
-        for (kind, mut mesh) in car_model::wheel(shape) {
+        for (kind, mut mesh) in wheel::wheel(shape) {
             finish::mark(kind, &mut mesh);
             add_surface(&mut wheel_mesh, &mesh, &pick(kind));
         }

@@ -1,6 +1,8 @@
 //! The cars there are to drive.
 
-use crate::car_model::BodyShape;
+use crate::car_shape::BodyShape;
+use crate::figures::Figures;
+use crate::roster::{CARS, Car, Class};
 use crate::sound::EngineVoice;
 use crate::vehicle::CarSpec;
 
@@ -18,51 +20,76 @@ pub const PAINTS: [Option<Colours>; 8] = [
     Some(([0.5, 0.53, 0.56], [0.75, 0.1, 0.08])),
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Model {
-    #[default]
-    RallyHatch,
-    MuscleCoupe,
-}
+/// One of the cars, by its place in the list.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Model(u8);
 
 impl Model {
-    pub const ALL: [Model; 2] = [Model::RallyHatch, Model::MuscleCoupe];
+    pub const COUNT: usize = CARS.len();
+    /// The first car.
+    pub const RALLY_HATCH: Model = Model(0);
 
-    /// Name in settings and saved times. Never change one.
+    pub fn all() -> impl Iterator<Item = Model> + Clone {
+        (0..Model::COUNT as u8).map(Model)
+    }
+
+    pub fn of_class(class: Class) -> impl Iterator<Item = Model> + Clone {
+        Model::all().filter(move |model| model.class() == class)
+    }
+
+    pub fn from_id(id: &str) -> Option<Model> {
+        Model::all().find(|model| model.id() == id)
+    }
+
+    fn car(self) -> &'static Car {
+        &CARS[self.0 as usize]
+    }
+
+    /// Its place among all cars.
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Name in settings and saved times.
     pub fn id(self) -> &'static str {
-        match self {
-            Model::RallyHatch => "hatch",
-            Model::MuscleCoupe => "muscle",
-        }
+        self.car().id
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Model::RallyHatch => "Rally hatch",
-            Model::MuscleCoupe => "Muscle car",
-        }
+        self.car().name
     }
 
-    /// In credits.
+    pub fn class(self) -> Class {
+        self.car().class
+    }
+
+    /// The car some places further on in its class, which goes round.
+    pub fn step(self, by: isize) -> Model {
+        let class: Vec<Model> = Model::of_class(self.class()).collect();
+        let place = self.place() as isize + by;
+        class[place.rem_euclid(class.len() as isize) as usize]
+    }
+
+    /// Its place in its class.
+    pub fn place(self) -> usize {
+        Model::of_class(self.class())
+            .take_while(|model| *model != self)
+            .count()
+    }
+
+    /// In credits. The quicker the car, the steeper it gets.
     pub fn price(self) -> u32 {
-        match self {
-            Model::RallyHatch => 3000,
-            Model::MuscleCoupe => 2500,
-        }
+        let rating = Figures::of(&self.spec()).rating();
+        let price = 2500.0 * ((rating - 268.0) * 0.0152).exp();
+        (price / 100.0).round() as u32 * 100
     }
 
     pub fn spec(self) -> CarSpec {
-        match self {
-            Model::RallyHatch => CarSpec::rally_hatch(),
-            Model::MuscleCoupe => CarSpec::muscle_coupe(),
-        }
+        self.car().spec()
     }
 
     pub fn shape(self) -> BodyShape {
-        match self {
-            Model::RallyHatch => BodyShape::rally_hatch(),
-            Model::MuscleCoupe => BodyShape::muscle_coupe(),
-        }
+        self.car().shape()
     }
 
     /// In one of the [`PAINTS`].
@@ -75,9 +102,12 @@ impl Model {
     }
 
     pub fn voice(self) -> EngineVoice {
-        match self {
-            Model::RallyHatch => EngineVoice::FOUR,
-            Model::MuscleCoupe => EngineVoice::EIGHT,
-        }
+        self.car().voice()
+    }
+}
+
+impl std::fmt::Debug for Model {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }

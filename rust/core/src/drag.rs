@@ -103,6 +103,18 @@ impl Gearbox {
         1.0 + (0.5 * kick - 0.7 * short) * self.getting_away() + self.spin()
     }
 
+    /// The most that gets to the road, as a share of what the tyres can hold:
+    /// nearly all of it after a good start, however strong the engine is.
+    /// `None` when nothing holds it back.
+    pub fn most(&self) -> Option<f32> {
+        let start = self.getting_away();
+        if self.launch > LAUNCH.1 || start == 0.0 {
+            return None;
+        }
+        let short = smoothstep(0.0, 0.3, LAUNCH.0 - self.launch);
+        Some((0.95 - 0.6 * short) / start)
+    }
+
     /// How far the tyres are let spin, 0 to 1, after too many revs.
     pub fn spin(&self) -> f32 {
         smoothstep(0.0, 0.16, self.launch - LAUNCH.1) * self.getting_away()

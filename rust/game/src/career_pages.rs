@@ -9,6 +9,7 @@ use racer_core::career::{Career, Entry, SEASONS, rival_rating};
 use racer_core::figures::Figures;
 use racer_core::garage::{Model, PAINTS};
 use racer_core::parts::{Fitted, Slot};
+use racer_core::roster::Class;
 use racer_core::track::Course;
 
 use crate::bars::{self, Bars};
@@ -24,6 +25,7 @@ pub struct CareerPages {
     root: Gd<Control>,
     kinds: Row<Course>,
     steps: Row<usize>,
+    classes: Row<Class>,
     paints: Row<usize>,
     slots: Row<Slot>,
     options: Row<usize>,
@@ -52,6 +54,7 @@ impl CareerPages {
                 Choice::EntryStep,
                 connect,
             ),
+            classes: row(root, "%Classes", &Class::ALL, Choice::Class, connect),
             paints: row(root, "%Paints", &paint_numbers, Choice::Paint, connect),
             slots: row(root, "%Slots", &Slot::ALL, Choice::Slot, connect),
             options: row(root, "%Options", &OPTIONS, Choice::Part, connect),
@@ -185,10 +188,13 @@ impl CareerPages {
         let spec = career.spec(car);
         let figures = Figures::of(&spec);
         self.write("%CarName", car.name());
-        let drive = if spec.front_drive > 0.0 {
-            "Four-wheel drive"
-        } else {
-            "Rear-wheel drive"
+        mark(&mut self.classes, &car.class());
+        let count = Model::of_class(car.class()).count();
+        self.write("%CarPlace", &format!("Car {} of {count}", car.place() + 1));
+        let drive = match spec.front_drive {
+            0.0 => "Rear-wheel drive",
+            front if front >= 1.0 => "Front-wheel drive",
+            _ => "Four-wheel drive",
         };
         self.write(
             "%CarFacts",

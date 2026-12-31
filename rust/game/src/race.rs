@@ -11,6 +11,7 @@ use racer_core::career::{Career, Entry};
 use racer_core::code;
 use racer_core::drag::Habits;
 use racer_core::driver::Driver;
+use racer_core::garage::Model;
 use racer_core::lerp;
 use racer_core::rng::Rng;
 use racer_core::sound;
@@ -299,11 +300,8 @@ impl Race {
                 self.load();
                 self.menu().come_back_to_career();
             }
-            Choice::Car(car) => {
-                self.settings.car = car;
-                self.settings.save();
-                self.refresh();
-            }
+            Choice::Class(class) => self.look_at(self.career.first_of(class)),
+            Choice::StepCar(by) => self.look_at(self.settings.car.step(by)),
             Choice::CarAction if self.career.owned(self.settings.car).is_some() => {
                 self.menu().open_parts();
             }
@@ -421,6 +419,13 @@ impl Race {
         if !self.at_title {
             self.load();
         }
+    }
+
+    /// Brings another car into the garage.
+    fn look_at(&mut self, car: Model) {
+        self.settings.car = car;
+        self.settings.save();
+        self.refresh();
     }
 
     fn career_changed(&mut self) {
@@ -838,6 +843,7 @@ impl Race {
             blend,
             track: &stage.track,
             clock: stage.time,
+            bonnet: self.settings.car.shape().bonnet_view(),
         };
         if self.phase == Phase::Title {
             self.rig.show_off(&mut self.camera, &shot);

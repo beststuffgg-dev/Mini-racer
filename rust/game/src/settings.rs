@@ -173,10 +173,7 @@ impl Settings {
                 .into_iter()
                 .find(|c| course_id(*c) == course)
                 .unwrap_or_default(),
-            car: Model::ALL
-                .into_iter()
-                .find(|m| m.id() == car)
-                .unwrap_or_default(),
+            car: Model::from_id(&car).unwrap_or_default(),
             season: Season::ALL
                 .into_iter()
                 .find(|s| season_name(*s) == season)

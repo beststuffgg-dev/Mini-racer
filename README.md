@@ -2,7 +2,7 @@
 
 A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
 
-Milestone 4 is done. The career has 20 events that pay credits, and the garage sells cars and upgrades. There are rally stages against the clock and your own ghost, and circuit, off-road and street races against five rivals, on randomly generated roads in all four seasons. Street races go round the blocks of a wet city at night. Drag races are a quarter mile against one rival, with a start and gear changes to time. Every race has a five-letter code, shown under Quick race in the menu, that can be shared and typed in. All 80 cars come next.
+Milestone 5 is done. There are 80 cars: ten each of hatchbacks, saloons, SUVs, sports cars, racing cars, rally cars, pickups and classics. The career has 20 events that pay credits, and the garage sells cars and upgrades. There are rally stages against the clock and your own ghost, and circuit, off-road and street races against five rivals from the class of your car, on randomly generated roads in all four seasons. Street races go round the blocks of a wet city at night. Drag races are a quarter mile against one rival, with a start and gear changes to time. Every race has a five-letter code, shown under Quick race in the menu, that can be shared and typed in. The release version comes next: music, balancing and polish.
 
 ## Controls
 
@@ -39,7 +39,7 @@ To run the game on Linux: `cargo build` inside `rust/`, then `godot --path godot
 
 ## Testing
 
-Inside `rust/`, `cargo test -p racer_core` runs the tests, and `cargo run -p racer_core --example preview -- folder` saves pictures of the generated trees and textures.
+Inside `rust/`, `cargo test -p racer_core` runs the tests, and `cargo run -p racer_core --example preview -- folder` saves pictures of the generated trees and textures. `cargo run --release -p racer_core --example cars -- folder` draws every car and lists what it can do.
 
 The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, or with `--look=20` stands still close to it, `--look=80` watches the car from one side, `--touch` shows the touch controls, and `--at=500` starts 500 m along the stage. `--entry=0` to `--entry=19` drives an event of the career. `--stats` prints how much there is to draw and how long loading takes. `--stage`, `--circuit`, `--offroad`, `--street` and `--drag` choose the kind of race. `--spring`, `--summer`, `--autumn`, `--winter`, `--low`, `--medium` and `--high` override the saved settings.
 

@@ -7,6 +7,7 @@ use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use racer_core::garage::Model;
 use racer_core::parts::Slot;
+use racer_core::roster::Class;
 use racer_core::track::{Course, Season};
 
 use crate::career_pages::CareerPages;
@@ -27,7 +28,10 @@ pub enum Choice {
     Restart,
     NewStage,
     Course(Course),
-    Car(Model),
+    /// Look at the first car of a class that is owned, or else its first.
+    Class(Class),
+    /// Look at another car of the class, so many places on.
+    StepCar(isize),
     Season(Season),
     /// Open the pages of the race, the car and the settings.
     PickRace,
@@ -111,7 +115,6 @@ pub struct Menu {
     under: Page,
     code: Gd<LineEdit>,
     courses: Row<Course>,
-    cars: Row<Model>,
     seasons: Row<Season>,
     qualities: Row<Quality>,
     blur: Row<bool>,
@@ -144,6 +147,8 @@ impl Menu {
             ("%PickCar", Choice::PickCar),
             ("%RaceDone", Choice::Back),
             ("%CarDone", Choice::Back),
+            ("%LastCar", Choice::StepCar(-1)),
+            ("%NextCar", Choice::StepCar(1)),
             ("%OpenSettings", Choice::Settings),
             ("%Quit", Choice::Quit),
             ("%Report", Choice::CopyReport),
@@ -172,7 +177,6 @@ impl Menu {
             under: Page::Home,
             code,
             courses: row(root, "%Courses", &Course::ALL, Choice::Course, connect),
-            cars: row(root, "%Cars", &Model::ALL, Choice::Car, connect),
             seasons: row(root, "%Seasons", &Season::ALL, Choice::Season, connect),
             qualities: row(root, "%Qualities", &Quality::ALL, Choice::Quality, connect),
             blur: row(root, "%Blur", &[false, true], Choice::MotionBlur, connect),
@@ -364,7 +368,6 @@ impl Menu {
 
     pub fn show_settings(&mut self, settings: &Settings) {
         mark(&mut self.courses, &settings.course);
-        mark(&mut self.cars, &settings.car);
         mark(&mut self.seasons, &settings.season);
         mark(&mut self.qualities, &settings.quality);
         mark(&mut self.blur, &settings.motion_blur);

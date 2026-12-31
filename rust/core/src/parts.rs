@@ -35,7 +35,11 @@ const ENGINE: [Part; 4] = [
 ];
 const GEARBOX: [Part; 3] = [
     part("Standard", 0, "A bit of everything."),
-    part("Short", 600, "Quicker off the mark, lower top speed."),
+    part(
+        "Close",
+        600,
+        "Quick changes and close gears, lower top speed.",
+    ),
     part("Long", 600, "Higher top speed, slower off the mark."),
 ];
 const DIFFERENTIAL: [Part; 3] = [
@@ -168,7 +172,17 @@ impl Fitted {
         if level(Slot::Engine) == 3 {
             spec.turbo = 0.24;
         }
-        spec.final_drive *= [1.0, 1.13, 0.89][level(Slot::Gearbox)];
+        match level(Slot::Gearbox) {
+            // First gear stays much as it is and the others move up to it.
+            1 => {
+                spec.shift_time *= 0.4;
+                for (i, gear) in spec.gears.iter_mut().enumerate() {
+                    *gear *= 1.04 + 0.03 * i as f32;
+                }
+            }
+            2 => spec.final_drive *= 0.89,
+            _ => {}
+        }
 
         let diff = level(Slot::Differential);
         spec.bias = [0.0, 0.5, 1.0][diff];

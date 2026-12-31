@@ -1,7 +1,7 @@
 //! Puts a race together a piece at a time, one per frame, with the loading
 //! screen telling what is going on.
 
-use racer_core::car_model::BodyShape;
+use racer_core::car_shape::BodyShape;
 use racer_core::career::{Entry, Owned};
 use racer_core::garage::Model;
 use racer_core::track::{Course, Event};

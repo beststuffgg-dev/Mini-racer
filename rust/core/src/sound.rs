@@ -43,6 +43,24 @@ impl EngineVoice {
         boom: 92.0,
         rasp: 285.0,
     };
+    /// Fires out of step, so that it warbles.
+    pub const FIVE: Self = Self {
+        cylinders: &[1.0, 0.7, 0.92, 0.6, 0.82],
+        boom: 86.0,
+        rasp: 250.0,
+    };
+    pub const SIX: Self = Self {
+        cylinders: &[1.0, 0.86, 0.95, 0.82, 0.92, 0.88],
+        boom: 78.0,
+        rasp: 240.0,
+    };
+    pub const TWELVE: Self = Self {
+        cylinders: &[
+            1.0, 0.9, 0.96, 0.88, 0.94, 0.9, 0.98, 0.87, 0.95, 0.91, 0.93, 0.89,
+        ],
+        boom: 96.0,
+        rasp: 330.0,
+    };
     /// A large V8 with the exhausts of each side kept apart.
     pub const EIGHT: Self = Self {
         cylinders: &[1.0, 0.45, 0.85, 0.6, 0.95, 0.4, 0.55, 0.9],
