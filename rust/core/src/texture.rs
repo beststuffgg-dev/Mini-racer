@@ -538,6 +538,199 @@ pub fn spruce_sprig() -> Image {
     image
 }
 
+/// Tufts of long needles at the ends of a twig.
+pub fn pine_sprig() -> Image {
+    const S: f32 = 1024.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(63);
+    let root = Vec2::new(S * 0.5, S * 0.99);
+    for i in 0..15 {
+        let angle = -std::f32::consts::FRAC_PI_2 + rng.range(-1.1, 1.1);
+        let start = root.lerp(Vec2::new(S * 0.5, S * 0.35), i as f32 / 15.0);
+        let ahead = Vec2::from_angle(angle);
+        let reach = S * rng.range(0.16, 0.38);
+        let end = (start + ahead * reach).clamp(Vec2::splat(S * 0.13), Vec2::splat(S * 0.9));
+        stroke(&mut image, root.lerp(start, 0.8), start, (8.0, 6.0), |_| {
+            [0.3, 0.19, 0.12]
+        });
+        stroke(&mut image, start, end, (6.0, 3.0), |_| [0.32, 0.21, 0.13]);
+        for k in 0..150 {
+            let t = rng.range(0.35, 1.0);
+            let from = start.lerp(end, t);
+            let turn = rng.range(-1.25, 1.25);
+            let direction = Vec2::from_angle(turn).rotate(ahead);
+            let length = S * rng.range(0.07, 0.125);
+            let light = rng.range(0.7, 1.05) * (0.72 + 0.35 * k as f32 / 150.0);
+            stroke(
+                &mut image,
+                from,
+                from + direction * length,
+                (3.4, 1.8),
+                |n| {
+                    let light = light * (0.75 + 0.45 * n);
+                    [0.25 * light, 0.4 * light, 0.22 * light]
+                },
+            );
+        }
+    }
+    let mut image = image.halve().halve();
+    image.bleed();
+    image
+}
+
+/// Flaking orange bark.
+pub fn pine_bark() -> Image {
+    let bark = bark().colour;
+    Image::paint(bark.width, bark.height, |x, y| {
+        let [r, g, b, a] = bark.get(x, y);
+        [r * 1.45, g * 0.98, b * 0.72, a]
+    })
+}
+
+/// One arching frond, wide at the foot and running out to a point.
+pub fn fern_frond() -> Image {
+    const S: f32 = 512.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(64);
+    let (root, tip) = (Vec2::new(S * 0.5, S), Vec2::new(S * 0.5, S * 0.02));
+    stroke(&mut image, root, tip, (6.0, 2.0), |_| [0.3, 0.32, 0.12]);
+    const PAIRS: usize = 22;
+    for i in 0..PAIRS {
+        let t = 0.1 + 0.88 * i as f32 / PAIRS as f32;
+        let reach = S * 0.46 * (1.0 - t).powf(0.75) * smoothstep(0.0, 0.25, t) + 8.0;
+        for side in [-1.0, 1.0] {
+            let from = root.lerp(tip, t);
+            let ahead = Vec2::new(side, -0.42).normalize();
+            let light = rng.range(0.8, 1.1) * (0.75 + 0.35 * t);
+            // Each side branch is a row of small leaflets.
+            let count = (reach / 9.0) as usize + 1;
+            for k in 0..=count {
+                let u = k as f32 / count as f32;
+                let at = from + ahead * reach * u;
+                let size = 15.0 * (1.0 - 0.75 * u) * (1.0 - 0.4 * t);
+                for half in [-1.0, 1.0] {
+                    let direction = Vec2::from_angle(half * 1.15).rotate(ahead);
+                    let glow = light * (0.85 + 0.25 * u);
+                    stroke(&mut image, at, at + direction * size, (4.4, 1.6), |_| {
+                        [0.26 * glow, 0.44 * glow, 0.12 * glow]
+                    });
+                }
+            }
+        }
+    }
+    let mut image = image.halve();
+    image.bleed();
+    image
+}
+
+/// Upright stems covered in tiny purple bells.
+pub fn heather() -> Image {
+    const S: f32 = 512.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(65);
+    for i in 0..46 {
+        let depth = i as f32 / 46.0;
+        let foot = Vec2::new(S * rng.range(0.25, 0.75), S);
+        let lean = (foot.x / S - 0.5) * rng.range(0.5, 1.3);
+        let height = S * rng.range(0.5, 0.95);
+        let head = foot + Vec2::new(lean * height, -height).clamp_length_max(S * 0.95);
+        let light = 0.6 + 0.5 * depth;
+        stroke(&mut image, foot, head, (4.0, 2.0), |_| {
+            [0.24 * light, 0.2 * light, 0.12 * light]
+        });
+        for k in 0..34 {
+            let t = k as f32 / 34.0;
+            let at = foot.lerp(head, t);
+            let out = Vec2::new(rng.range(-14.0, 14.0), rng.range(-12.0, 3.0));
+            let colour = if t > 0.5 + 0.2 * rng.unit() {
+                mix([0.56, 0.3, 0.52], [0.72, 0.46, 0.66], rng.unit())
+            } else {
+                mix([0.2, 0.3, 0.12], [0.3, 0.38, 0.16], rng.unit())
+            };
+            stroke(&mut image, at, at + out, (4.6, 3.6), |_| {
+                scaled(colour, light)
+            });
+        }
+    }
+    let mut image = image.halve();
+    image.bleed();
+    image
+}
+
+/// Tall blades by the water, some with a brown head.
+pub fn reeds() -> Image {
+    const S: f32 = 512.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(66);
+    for i in 0..34 {
+        let depth = i as f32 / 34.0;
+        let x = S * rng.range(0.12, 0.88);
+        let height = S * rng.range(0.55, 0.97);
+        let lean = rng.range(-0.1, 0.1) * S;
+        let light = 0.6 + 0.45 * depth;
+        let hue = rng.unit();
+        let top = Vec2::new(x + lean, S - height);
+        stroke(&mut image, Vec2::new(x, S), top, (4.6, 1.4), |t| {
+            let light = light * (0.55 + 0.5 * t);
+            scaled(mix([0.34, 0.46, 0.16], [0.56, 0.54, 0.26], hue), light)
+        });
+        if hue > 0.66 {
+            let along = (Vec2::new(x, S) - top).normalize();
+            stroke(
+                &mut image,
+                top + along * 18.0,
+                top + along * 74.0,
+                (7.5, 7.5),
+                |_| scaled([0.34, 0.2, 0.1], light),
+            );
+        }
+    }
+    let mut image = image.halve();
+    image.bleed();
+    image
+}
+
+/// Rows of rounded stones. Red and green hold the slope, blue a random value
+/// for each stone, and alpha the height.
+pub fn cobbles() -> Image {
+    const ROWS: usize = 12;
+    let (cells, rough) = (Noise::tiling(23, 64), Noise::tiling(24, 24));
+    let n = GROUND_SIZE;
+    let stone = |x: usize, y: usize| {
+        let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
+        let row = v * ROWS as f32;
+        let shift = if (row as usize).is_multiple_of(2) { 0.0 } else { 0.5 };
+        let along = u * 8.0 + shift;
+        let hash = cells.hash((along as i32) % 8, row as i32);
+        let part = |by: u32| ((hash >> by) & 255) as f32 / 255.0;
+        let from_middle = Vec2::new(
+            (along.fract() - 0.5) * 2.0 / (0.86 + 0.08 * part(0)),
+            (row.fract() - 0.5) * 2.0 / (0.82 + 0.1 * part(8)),
+        );
+        // A box with very round corners.
+        let out = (from_middle.x.abs().powi(4) + from_middle.y.abs().powi(4)).powf(0.25);
+        let dome = (1.0 - out.powi(3)).clamp(0.0, 1.0).powf(0.6);
+        let grain = 0.1 * rough.fbm(u * 24.0, v * 24.0, 3);
+        (dome * (0.75 + 0.25 * part(16)) + grain, part(24))
+    };
+    let heights: Vec<(f32, f32)> = (0..n * n).map(|i| stone(i % n, i / n)).collect();
+    let h = |x: usize, y: usize| heights[(y % n) * n + x % n].0;
+    Image::paint(n, n, |x, y| {
+        let slope = Vec3::new(
+            (h(x + n - 1, y) - h(x + 1, y)) * 2.2,
+            (h(x, y + n - 1) - h(x, y + 1)) * 2.2,
+            1.0,
+        )
+        .normalize();
+        [
+            slope.x * 0.5 + 0.5,
+            slope.y * 0.5 + 0.5,
+            heights[y * n + x].1,
+            h(x, y),
+        ]
+    })
+}
+
 /// Snow lying on a bough, thickest along the twigs.
 pub fn snowy(sprig: &Image) -> Image {
     let noise = Noise::new(62);

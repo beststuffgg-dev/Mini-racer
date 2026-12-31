@@ -3,13 +3,16 @@ shader_type spatial;
 // road's centre, so the road edge is worked out per pixel.
 //
 // UV: distance from the centre line, half width of the road.
-// COLOR: tarmac share, dirt share, how wooded it is, and how much lies under
+// COLOR: tarmac (up to 1) or cobbles (down to 0) with half meaning neither,
+// dirt or sand in the same way, how wooded it is, and how much lies under
 // water (when wet) or fallen leaves (when leafy).
 
 uniform sampler2D gravel_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tarmac_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tarmac_normal : filter_linear_mipmap, repeat_enable;
+// Slope in red and green, a random value per stone in blue, height in alpha.
+uniform sampler2D cobbles : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D meadow_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D meadow_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
@@ -45,6 +48,8 @@ void fragment() {
 	vec4 local = texture(noise_map, spot * 0.09);
 	float distance_out = UV.x;
 	float edge = UV.y;
+	vec2 firm = clamp(vec2(COLOR.r, 1.0 - COLOR.r) * 2.0 - 1.0, 0.0, 1.0);
+	vec2 soft = clamp(vec2(COLOR.g, 1.0 - COLOR.g) * 2.0 - 1.0, 0.0, 1.0);
 
 	// Hillside: meadow turning to brown forest floor under the trees.
 	vec4 meadow = texture(meadow_colour, spot * 0.36);
@@ -59,22 +64,41 @@ void fragment() {
 	vec4 stones = texture(gravel_colour, spot * 0.62);
 	vec3 loose = stones.rgb * mix(0.8, 1.2, broad.b);
 	vec2 stone_bumps = (texture(gravel_normal, spot * 0.62).xy - 0.5) * 2.0;
-	loose = mix(loose, loose * vec3(0.62, 0.5, 0.42), COLOR.g);
-	stone_bumps *= mix(1.0, 0.6, COLOR.g);
+	loose = mix(loose, loose * vec3(0.62, 0.5, 0.42), soft.x);
+	stone_bumps *= mix(1.0, 0.6, soft.x);
+	// Sand hides the stones, and the wind draws ripples in it.
+	float ripple = sin((spot.x * 0.8 + spot.y * 0.6 + local.b * 1.6) * 11.0);
+	float sandy = clamp(soft.y * 1.5 - 0.25 + (local.r - 0.5) * 0.6, 0.0, 1.0);
+	loose = mix(loose, vec3(0.5, 0.38, 0.225) * (0.86 + stones.a * 0.2 + ripple * 0.035) * mix(0.88, 1.12, broad.b), sandy);
+	stone_bumps = mix(stone_bumps, stone_bumps * 0.25 + vec2(0.8, 0.6) * ripple * 0.12 * smoothstep(40.0, 12.0, far), sandy);
 	// Wheels sweep two lines clean and pile stones up between and beside them.
 	float worn = smoothstep(0.75, 0.1, abs(distance_out - 1.05 - (local.g - 0.5) * 0.7));
-	loose *= mix(1.1, 0.74, worn);
+	loose *= mix(1.1, mix(0.74, 0.86, sandy), worn);
 	stone_bumps *= mix(1.0, 0.45, worn);
 
 	vec4 seal = texture(tarmac_colour, spot * 0.5);
 	vec3 hard = seal.rgb * mix(0.85, 1.3, broad.a) * mix(1.0, 0.82, worn * 0.7);
 	// Dust and stones collect at the edge of the tarmac.
 	float dusty = smoothstep(edge - 1.3, edge, distance_out + local.b * 0.9);
-	float sealed = clamp(COLOR.r * 1.6 - 0.3 + (local.r - 0.5) * 0.5, 0.0, 1.0);
+	float sealed = clamp(firm.x * 1.6 - 0.3 + (local.r - 0.5) * 0.5, 0.0, 1.0);
 	hard = mix(hard, loose, dusty * 0.7);
+	vec2 hard_bumps = (texture(tarmac_normal, spot * 0.5).xy - 0.5) * 0.7;
+	vec2 laid = spot * 0.6;
+	vec2 laid_x = dFdx(laid);
+	vec2 laid_y = dFdy(laid);
+	if (firm.y > 0.0) {
+		vec4 stone = textureGrad(cobbles, laid, laid_x, laid_y);
+		vec3 rock = mix(vec3(0.2, 0.19, 0.19), vec3(0.43, 0.39, 0.34), stone.b) * mix(0.85, 1.2, broad.a);
+		// Sand and moss lie in the joints.
+		float joint = smoothstep(0.3, 0.08, stone.a);
+		rock = mix(rock * (0.55 + 0.6 * stone.a), mix(vec3(0.17, 0.14, 0.1), vec3(0.13, 0.17, 0.07), broad.g), joint);
+		hard = mix(rock, loose, dusty * 0.45);
+		hard_bumps = (stone.xy - 0.5) * 1.5;
+		sealed = clamp(firm.y * 1.6 - 0.3 + (stone.a - 0.5) * 0.5, 0.0, 1.0);
+	}
 
 	vec3 road = mix(loose, hard, sealed);
-	vec2 road_bumps = mix(stone_bumps, (texture(tarmac_normal, spot * 0.5).xy - 0.5) * 0.7, sealed);
+	vec2 road_bumps = mix(stone_bumps, hard_bumps, sealed);
 
 	// Grass creeps in between the stones at the edge.
 	float reach = edge + (local.g - 0.5) * 1.5 + (stones.a - meadow.a) * 0.7;

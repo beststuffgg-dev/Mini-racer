@@ -4,7 +4,7 @@ render_mode depth_draw_opaque;
 // has polished it, and soft drifts beside it.
 //
 // UV: distance from the centre line, half width of the road.
-// COLOR: icy share, unused, how wooded it is, light reaching the ground.
+// COLOR: icy share (0.5 is none, 0 and 1 are all), unused, how wooded it is, light reaching the ground.
 
 uniform sampler2D snow_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D snow_normal : filter_linear_mipmap, repeat_enable;
@@ -59,7 +59,7 @@ void fragment() {
 	vec2 crumbs = (texture(snow_normal, spot * 1.7).xy - 0.5) * mix(1.9, 0.6, worn);
 	crumbs += (texture(snow_normal, spot * 0.5).xy - 0.5) * 0.8;
 	// Ice shows through in the wheel lines first.
-	float ice = clamp(COLOR.r * 1.25 + worn * 0.35 + (local.r - 0.5) * 1.5 - 0.62, 0.0, 1.0);
+	float ice = clamp(abs(COLOR.r * 2.0 - 1.0) * 1.25 + worn * 0.35 + (local.r - 0.5) * 1.5 - 0.62, 0.0, 1.0);
 	ice = smoothstep(0.1, 0.55, ice);
 	packed = mix(packed, vec3(0.2, 0.27, 0.34) * mix(0.8, 1.3, broad.g), ice * 0.82);
 	crumbs *= mix(1.0, 0.18, ice);

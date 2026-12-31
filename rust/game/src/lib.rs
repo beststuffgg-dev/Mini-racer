@@ -7,6 +7,7 @@ mod light;
 mod look;
 mod menu;
 mod pace;
+mod plants;
 mod race;
 mod records;
 mod settings;

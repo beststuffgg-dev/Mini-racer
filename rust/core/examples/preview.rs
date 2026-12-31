@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use racer_core::car_model::{self, BodyShape};
-use racer_core::scenery::{Species, TREE_VARIANTS};
+use racer_core::scenery::{Shrub, Species, TREE_VARIANTS};
 use racer_core::texture::{self, Image};
 use racer_core::track::Season;
 use racer_core::tree::{self, Detail, TreeMesh};
@@ -42,6 +42,11 @@ fn main() {
     save(folder, "leaves", &texture::fallen_leaves());
     save(folder, "cracks", &texture::cracks());
     save(folder, "puff", &texture::puff());
+    save(folder, "cobbles", &texture::cobbles());
+    for shrub in Shrub::ALL {
+        let picture = tree::shrub_picture(shrub, Season::Summer);
+        save(folder, &format!("{shrub:?}").to_lowercase(), &picture);
+    }
     save(folder, "ice", &texture::ice_marks());
 
     let shape = BodyShape::rally_hatch();

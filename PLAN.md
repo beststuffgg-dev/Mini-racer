@@ -133,6 +133,8 @@ The generator has a version number. Tests store fingerprints of known seeds so a
 
 Dry tarmac, wet tarmac, cobbles, kerbs, gravel, dirt, mud, sand, grass, snow, ice and standing water. Each has its own grip, rolling drag, sound, tyre marks and particles. Standing water adds aquaplaning.
 
+All are in except kerbs, which come with the circuits and streets of milestone 3. In winter the tarmac and cobbled sections are icy ones. Best times start again whenever the surfaces of a stage change.
+
 ### Seasons
 
 | Season | Look | Driving |
@@ -290,7 +292,7 @@ Done when: it launches on your phone and PC, and your controller is detected on 
 **1. Vertical slice.** One car, one generated rally stage in summer with the first generated trees (one conifer, one broadleaf) and grass, touch, gamepad and keyboard, pace notes, timer, basic damage.
 Done when: you finish a stage on both platforms and the driving is fun enough to repeat. No content work starts before this.
 
-**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, spruce, oak, birch and cherry, flowers, the twelve effects, quality tiers, a basic main menu, woods and shadows out to the horizon, start lamps, and a second car (rear-wheel-drive muscle coupe) to compare handling. Still to come: the other plants and road surfaces.
+**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, every plant in the table in section 6, every road surface except kerbs, aquaplaning, the twelve effects, quality tiers, a basic main menu, woods and shadows out to the horizon, start lamps, and a second car (rear-wheel-drive muscle coupe) to compare handling. Still to come: a frame-rate reading from the phone.
 Done when: the medium tier holds its frame-rate target on your phone.
 
 **3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing.

@@ -6,7 +6,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::mesh::{Colour, Mesh};
 use crate::rng::Rng;
-use crate::scenery::Species;
+use crate::scenery::{Shrub, Species};
 use crate::texture::{self, Image, LeafLook};
 use crate::track::Season;
 use crate::{lerp, smoothstep};
@@ -37,6 +37,8 @@ impl TreeMesh {
             Species::Oak => broadleaf(&mut rng, detail, season, &OAK),
             Species::Birch => broadleaf(&mut rng, detail, season, &BIRCH),
             Species::Cherry => broadleaf(&mut rng, detail, season, &CHERRY),
+            Species::Poplar => masted(&mut rng, detail, &POPLAR),
+            Species::Pine => masted(&mut rng, detail, &PINE),
         }
     }
 
@@ -53,6 +55,8 @@ pub fn sprig(species: Species, season: Season) -> Image {
     match (species, season) {
         (Species::Spruce, Season::Winter) => texture::snowy(&texture::spruce_sprig()),
         (Species::Spruce, _) => texture::spruce_sprig(),
+        (Species::Pine, Season::Winter) => texture::snowy(&texture::pine_sprig()),
+        (Species::Pine, _) => texture::pine_sprig(),
         (_, Season::Winter) => texture::bare_twig(),
         _ => texture::leafy_sprig(&leaves(species, season)),
     }
@@ -83,6 +87,13 @@ fn leaves(species: Species, season: Season) -> LeafLook {
             look([0.58, 0.10, 0.06], [0.80, 0.30, 0.07], (0.05, 0.08), 15)
         }
         (Species::Cherry, _) => look([0.17, 0.35, 0.10], [0.30, 0.44, 0.13], (0.05, 0.08), 18),
+        (Species::Poplar, Season::Spring) => {
+            look([0.38, 0.54, 0.16], [0.52, 0.62, 0.24], (0.04, 0.062), 22)
+        }
+        (Species::Poplar, Season::Autumn) => {
+            look([0.78, 0.58, 0.08], [0.88, 0.70, 0.2], (0.045, 0.07), 18)
+        }
+        (Species::Poplar, _) => look([0.22, 0.38, 0.14], [0.36, 0.48, 0.2], (0.045, 0.07), 23),
         (_, Season::Spring) => look([0.36, 0.54, 0.10], [0.54, 0.64, 0.17], (0.055, 0.09), 13),
         (_, Season::Autumn) => look([0.52, 0.23, 0.05], [0.80, 0.47, 0.09], (0.062, 0.1), 12),
         _ => look([0.25, 0.42, 0.12], [0.42, 0.52, 0.15], (0.062, 0.1), 15),
@@ -93,6 +104,7 @@ fn leaves(species: Species, season: Season) -> LeafLook {
 pub fn bark(species: Species) -> Image {
     match species {
         Species::Birch => texture::birch_bark(),
+        Species::Pine => texture::pine_bark(),
         _ => texture::bark().colour,
     }
     .opaque()
@@ -141,6 +153,48 @@ const CHERRY: Form = Form {
     spread: (0.75, 1.2),
     lift: 0.08,
     card: (1.0, 1.4),
+};
+
+/// Proportions of a tree with one straight trunk to the top.
+struct Mast {
+    height: (f32, f32),
+    thickness: f32,
+    /// Where the boughs begin, as a share of the height.
+    crown: f32,
+    /// Longest bough, as a share of the height.
+    reach: f32,
+    boughs: usize,
+    /// How steeply boughs climb, at the bottom and at the top, in radians.
+    rise: (f32, f32),
+    /// Clumps of leaves along each bough, and cards in each clump.
+    clumps: usize,
+    cards: usize,
+    card: (f32, f32),
+}
+
+/// A tall bare trunk with open layers of needles at the top.
+const PINE: Mast = Mast {
+    height: (14.0, 18.5),
+    thickness: 0.016,
+    crown: 0.44,
+    reach: 0.23,
+    boughs: 19,
+    rise: (0.05, 0.95),
+    clumps: 2,
+    cards: 5,
+    card: (1.5, 2.1),
+};
+/// A narrow column.
+const POPLAR: Mast = Mast {
+    height: (14.0, 18.5),
+    thickness: 0.013,
+    crown: 0.1,
+    reach: 0.14,
+    boughs: 52,
+    rise: (1.0, 1.35),
+    clumps: 2,
+    cards: 2,
+    card: (1.25, 1.7),
 };
 
 fn shade(light: f32, sway: f32) -> Colour {
@@ -412,6 +466,92 @@ fn broadleaf(rng: &mut Rng, detail: Detail, season: Season, form: &Form) -> Tree
     TreeMesh { wood, leaves }
 }
 
+fn masted(rng: &mut Rng, detail: Detail, form: &Mast) -> TreeMesh {
+    let near = detail == Detail::Near;
+    let height = rng.range(form.height.0, form.height.1);
+    let lean = Vec3::new(rng.range(-0.5, 0.5), 0.0, rng.range(-0.5, 0.5));
+    let kink = Vec3::new(rng.range(-0.25, 0.25), 0.0, rng.range(-0.25, 0.25));
+    let trunk_at = |t: f32| Vec3::Y * height * t + lean * t * t + kink * (t * PI * 1.6).sin();
+    let radius_at = |t: f32| height * form.thickness * (1.0 - 0.88 * t.max(0.0));
+
+    let mut wood = Mesh::default();
+    let trunk: Vec<_> = [-0.02, 0.03, 0.2, 0.4, 0.6, 0.8, 0.97]
+        .into_iter()
+        .map(|t: f32| {
+            let flare = if t < 0.0 { 1.4 } else { 1.0 };
+            (trunk_at(t), radius_at(t) * flare)
+        })
+        .collect();
+    let sides = if near { 8 } else { 4 };
+    wood.tube(&trunk, sides, Vec2::new(1.5, 0.45), shade(0.85, 0.0));
+
+    let middle = trunk_at(lerp(form.crown, 1.0, 0.45));
+    let size = Vec3::new(form.reach, (1.0 - form.crown) * 0.55, form.reach) * height;
+    let mut leaves = Mesh::default();
+    let mut turn = rng.range(0.0, TAU);
+    // The last clump grows from the very top.
+    for b in 0..=form.boughs {
+        // Each bough has numbers of its own, so both detail levels agree.
+        let mut rng = Rng::new(rng.next_u64());
+        let up = b as f32 / form.boughs as f32;
+        let t = lerp(form.crown, 0.97, up);
+        turn += 2.4 + rng.range(-0.4, 0.4);
+        let out = Vec3::new(turn.cos(), 0.0, turn.sin());
+        // Widest a third of the way up the crown, and rounded off on top.
+        let shape = smoothstep(-0.35, 0.3, up) * (1.0 - up.powi(3)).max(0.0).sqrt();
+        let length = height * form.reach * shape * rng.range(0.72, 1.12) + 0.25;
+        let rise = lerp(form.rise.0, form.rise.1, up) + rng.range(-0.12, 0.12);
+        let ahead = out * rise.cos() + Vec3::Y * rise.sin();
+        let base = trunk_at(t);
+        // Boughs turn upwards towards their ends.
+        let along = |k: f32| base + ahead * length * k + Vec3::Y * length * 0.18 * k * k;
+        if near && b < form.boughs {
+            let thick = radius_at(t) * 0.42;
+            let path = [
+                (base, thick),
+                (along(0.5), thick * 0.7),
+                (along(0.95), thick * 0.3),
+            ];
+            wood.tube(&path, 3, Vec2::new(0.5, 0.45), shade(0.75, 0.15));
+        }
+
+        // Far away, fewer and larger cards fill the same space.
+        let (clumps, cards, grow) = match (near, form.clumps) {
+            (true, clumps) => (clumps, form.cards, 1.0),
+            (false, _) => (1, form.cards.div_ceil(2), 1.6),
+        };
+        for c in 0..clumps {
+            let k = if clumps == 1 {
+                0.6
+            } else {
+                lerp(0.42, 0.92, c as f32 / (clumps - 1) as f32)
+            };
+            let at = along(k);
+            let from_middle = (at - middle) / size;
+            let light = lerp(0.5, 1.0, smoothstep(0.1, 0.95, from_middle.length()))
+                * lerp(0.75, 1.05, smoothstep(-0.8, 0.8, from_middle.y));
+            for card_index in 0..cards {
+                let around = card_index as f32 / cards as f32 * TAU + rng.range(-0.4, 0.4);
+                let spread = Vec3::new(around.cos(), rng.range(-0.15, 0.55), around.sin());
+                let heading = (ahead * 0.75 + spread * 0.8).normalize();
+                let length = rng.range(form.card.0, form.card.1) * grow;
+                let side = Quat::from_axis_angle(heading, rng.range(-0.6, 0.6))
+                    * heading.cross(Vec3::Y).normalize_or(Vec3::X);
+                card(
+                    &mut leaves,
+                    at - heading * length * 0.25,
+                    heading * length,
+                    side * length * 0.95,
+                    Vec3::NEG_Y * length * 0.1,
+                    |p| ((p - middle) / size + Vec3::Y * 0.3).normalize_or(Vec3::Y),
+                    |t| shade(light * lerp(0.8, 1.06, t), 0.2 + 0.45 * up),
+                );
+            }
+        }
+    }
+    TreeMesh { wood, leaves }
+}
+
 /// Crossed cards for one clump of grass, about a metre tall before scaling.
 pub fn grass_clump() -> Mesh {
     let mut mesh = Mesh::default();
@@ -433,6 +573,64 @@ pub fn grass_clump() -> Mesh {
             .extend([first, first + 3, first + 1, first, first + 2, first + 3]);
     }
     mesh
+}
+
+/// A low plant about its real size.
+pub fn shrub(kind: Shrub, season: Season) -> Mesh {
+    let mut rng = Rng::new(90 + kind as u64);
+    let mut mesh = Mesh::default();
+    let (cards, length, width, rise, bend) = match kind {
+        Shrub::Bush if season == Season::Winter => (9, 1.15, 1.1, (0.7, 1.3), 0.05),
+        Shrub::Bush => (11, 1.05, 1.15, (0.35, 1.35), 0.12),
+        Shrub::Fern => (8, 1.15, 0.55, (0.7, 1.05), 0.5),
+        Shrub::Heather => (7, 0.6, 0.95, (0.75, 1.35), 0.1),
+        Shrub::Reed => (3, 1.7, 1.0, (1.45, 1.55), 0.06),
+    };
+    for k in 0..cards {
+        let angle = k as f32 / cards as f32 * TAU + rng.range(-0.25, 0.25);
+        let out = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let up: f32 = rng.range(rise.0, rise.1);
+        let ahead = (out * up.cos() + Vec3::Y * up.sin()) * length * rng.range(0.85, 1.1);
+        let flat = out.cross(Vec3::Y);
+        // Bushes are lit as one round shape; the others mostly from above.
+        let round = if kind == Shrub::Bush { 1.0 } else { 0.35 };
+        card(
+            &mut mesh,
+            out * 0.04,
+            ahead,
+            flat * width,
+            Vec3::NEG_Y * length * bend,
+            |p| (p * round + Vec3::Y * 0.6).normalize(),
+            |t| shade(lerp(0.45, 1.05, t), 0.7 * t),
+        );
+    }
+    mesh
+}
+
+/// The picture on a low plant's cards.
+pub fn shrub_picture(kind: Shrub, season: Season) -> Image {
+    let look = |from, to| LeafLook {
+        from,
+        to,
+        size: (0.05, 0.08),
+        count: 17,
+        blossom: 0.0,
+    };
+    match (kind, season) {
+        (Shrub::Bush, Season::Winter) => texture::bare_twig(),
+        (Shrub::Bush, Season::Spring) => {
+            texture::leafy_sprig(&look([0.34, 0.5, 0.12], [0.5, 0.6, 0.2]))
+        }
+        (Shrub::Bush, Season::Autumn) => {
+            texture::leafy_sprig(&look([0.55, 0.16, 0.06], [0.72, 0.42, 0.1]))
+        }
+        (Shrub::Bush, Season::Summer) => {
+            texture::leafy_sprig(&look([0.2, 0.36, 0.1], [0.34, 0.46, 0.14]))
+        }
+        (Shrub::Fern, _) => texture::fern_frond(),
+        (Shrub::Heather, _) => texture::heather(),
+        (Shrub::Reed, _) => texture::reeds(),
+    }
 }
 
 /// Two crossed upright cards showing the picture of a whole tree.

@@ -1,6 +1,6 @@
 use racer_core::driver::Driver;
 use racer_core::garage::Model;
-use racer_core::scenery::Scenery;
+use racer_core::scenery::{ObstacleKind, Scenery, Shrub};
 use racer_core::track::{Season, Track};
 use racer_core::vehicle::{Car, CarSpec, Controls, DT, Impact};
 
@@ -181,8 +181,9 @@ fn crashes_stay_on_the_ground() {
             for _ in 0..(12.0 / DT) as usize {
                 let mut impacts = Vec::new();
                 car.step(&flat_out, &track, &scenery, &mut impacts);
-                let hit =
-                    |i: &Impact| i.sign.is_none() && i.speed > 12.0 && i.local_push.y.abs() < 0.5;
+                let hit = |i: &Impact| {
+                    i.struck == ObstacleKind::Solid && i.speed > 12.0 && i.local_push.y.abs() < 0.5
+                };
                 if since_hit.is_none() && impacts.iter().any(hit) {
                     since_hit = Some(0.0);
                     hard_hits += 1;
@@ -321,7 +322,8 @@ fn damage_builds_up_until_the_engine_stops() {
 fn muscle_car_slides_on_the_throttle() {
     let slides = |model: Model| {
         let track = Track::generate(3, Season::Summer);
-        let scenery = Scenery::generate(&track);
+        // Trees beside the road would spin the car as well.
+        let scenery = Scenery::generate(&track).without_obstacles();
         let mut car = Car::on_road(model.spec(), &track, track.start);
         let (mut most, mut after) = (0.0f32, 0.0);
         for i in 0..(5.0 / DT) as usize {
@@ -342,4 +344,48 @@ fn muscle_car_slides_on_the_throttle() {
     println!("slide on power, then after: hatchback {hatch:.0?}, muscle car {muscle:.0?}");
     assert!(muscle.0 > hatch.0 + 4.0);
     assert!(muscle.0 < 60.0 && muscle.1 < 20.0);
+}
+
+/// Fast tyres float on standing water; slow ones cut through it.
+#[test]
+fn puddles_are_worst_at_speed() {
+    use racer_core::ground::{PUDDLE, WET_TARMAC};
+    assert_eq!(PUDDLE.at_speed(10.0).grip, PUDDLE.grip);
+    assert!(PUDDLE.at_speed(35.0).grip < PUDDLE.grip * 0.6);
+    assert_eq!(WET_TARMAC.at_speed(35.0).grip, WET_TARMAC.grip);
+}
+
+/// A bush slows the car a little, once, and does no damage.
+#[test]
+fn bushes_are_flattened_not_crashed_into() {
+    let track = Track::generate(1, Season::Summer);
+    let scenery = Scenery::generate(&track);
+    let mut hits = 0;
+    for (index, (_, plant)) in scenery
+        .shrubs
+        .iter()
+        .enumerate()
+        .filter(|(_, (kind, _))| *kind == Shrub::Bush)
+        .take(20)
+    {
+        let mut car = Car::on_road(Model::RallyHatch.spec(), &track, track.start);
+        // Coming at it from in front.
+        car.pos = plant.pos - car.forward() * 3.2 + racer_core::glam::Vec3::Y * 0.6;
+        car.vel = car.forward() * 15.0;
+        let mut impacts = Vec::new();
+        for _ in 0..(0.3 / DT) as usize {
+            car.step(&Controls::default(), &track, &scenery, &mut impacts);
+        }
+        let bush = ObstacleKind::Bush(index);
+        let count = impacts.iter().filter(|i| i.struck == bush).count();
+        assert!(count <= 1, "flattened {count} times");
+        hits += count;
+        if impacts.iter().all(|i| i.struck != ObstacleKind::Solid) {
+            assert_eq!(car.damage.engine, 0.0);
+            // Eight percent for each bush in its way, and some for the ground.
+            let least = 15.0 * 0.92f32.powi(impacts.len() as i32) - 3.0;
+            assert!(car.vel.length() > least, "{} m/s", car.vel.length());
+        }
+    }
+    assert!(hits > 10, "{hits} bushes flattened");
 }

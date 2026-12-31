@@ -2,7 +2,7 @@
 
 A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
 
-The project is in milestone 2: one car on randomly generated stages in all four seasons, with lakes, pace notes, best times and damage. More plants and more road surfaces come next.
+The project is in milestone 2: two cars on randomly generated stages in all four seasons, with lakes, pace notes, best times and damage. Racing against others comes next.
 
 ## Controls
 

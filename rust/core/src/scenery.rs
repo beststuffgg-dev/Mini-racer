@@ -23,6 +23,8 @@ const GRASS_REACH: f32 = 15.0;
 /// Larger, sparser tufts further out, up to where the car can stray.
 const ROUGH_SPACING: f32 = 2.4;
 const ROUGH_REACH: f32 = 62.0;
+const SHRUB_REACH: f32 = 42.0;
+const SHRUB_SPACING: f32 = 2.1;
 const OBSTACLE_CELL: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,15 +33,38 @@ pub enum Species {
     Oak,
     Birch,
     Cherry,
+    Pine,
+    Poplar,
 }
 
 impl Species {
-    pub const ALL: [Species; 4] = [
+    pub const ALL: [Species; 6] = [
         Species::Spruce,
         Species::Oak,
         Species::Birch,
         Species::Cherry,
+        Species::Pine,
+        Species::Poplar,
     ];
+
+    /// Has needles, which it keeps in winter.
+    pub fn evergreen(self) -> bool {
+        matches!(self, Species::Spruce | Species::Pine)
+    }
+}
+
+/// Low plants. They bend out of the way, but bushes hold a car back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shrub {
+    Bush,
+    Fern,
+    Heather,
+    /// Stands in shallow water.
+    Reed,
+}
+
+impl Shrub {
+    pub const ALL: [Shrub; 4] = [Shrub::Bush, Shrub::Fern, Shrub::Heather, Shrub::Reed];
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +94,8 @@ pub struct Sign {
 pub enum ObstacleKind {
     /// Stops the car.
     Solid,
+    /// Slows the car once and is flattened; holds its number among the shrubs.
+    Bush(usize),
     /// Breaks off when hit; holds the sign's index.
     Sign(usize),
 }
@@ -86,10 +113,13 @@ pub struct Scenery {
     pub backdrop: Vec<Tree>,
     pub grass: Vec<Plant>,
     pub flowers: Vec<Plant>,
+    pub shrubs: Vec<(Shrub, Plant)>,
     pub signs: Vec<Sign>,
     obstacles: Vec<Obstacle>,
     grid: HashMap<(i32, i32), Vec<u32>>,
     density: Noise,
+    /// Where one kind of tree gives way to another.
+    stands: Noise,
 }
 
 impl Scenery {
@@ -100,22 +130,43 @@ impl Scenery {
             backdrop: Vec::new(),
             grass: Vec::new(),
             flowers: Vec::new(),
+            shrubs: Vec::new(),
             signs: Vec::new(),
             obstacles: Vec::new(),
             grid: HashMap::new(),
             density: Noise::new(rng.next_u64() as u32),
+            stands: Noise::new(track.seed ^ 0x51A9),
         };
         scenery.place_signs(track);
         scenery.plant_trees(track, &mut rng);
         scenery.plant_grass(track, &mut rng);
         scenery.plant_rough(track, &mut rng);
         scenery.plant_backdrop(track, &mut rng);
+        scenery.plant_shrubs(track);
+        scenery.plant_reeds(track);
         scenery
     }
 
     /// How wooded a spot is: 0 is a clearing, 1 is thick forest.
     pub fn forest(&self, x: f32, z: f32) -> f32 {
         smoothstep(-0.35, 0.15, self.density.fbm(x / 120.0, z / 120.0, 2))
+    }
+
+    /// The same plants with nothing to run into.
+    pub fn without_obstacles(mut self) -> Self {
+        self.obstacles.clear();
+        self.grid.clear();
+        self
+    }
+
+    /// Pines and poplars grow in stands of their own, in place of others.
+    fn local_kind(&self, usual: Species, x: f32, z: f32) -> Species {
+        let stand = self.stands.at(x / 170.0, z / 170.0);
+        match usual {
+            Species::Spruce if stand > 0.08 => Species::Pine,
+            Species::Birch if stand < -0.1 => Species::Poplar,
+            _ => usual,
+        }
     }
 
     pub fn obstacles_near(&self, x: f32, z: f32) -> impl Iterator<Item = &Obstacle> {
@@ -200,6 +251,7 @@ impl Scenery {
             } else {
                 Species::Spruce
             };
+            let species = self.local_kind(species, x, z);
             let scale = 0.7 + 0.55 * size;
             self.trees.push(Tree {
                 species,
@@ -312,11 +364,15 @@ impl Scenery {
                 continue;
             }
             self.backdrop.push(Tree {
-                species: match kind {
-                    k if k < 0.55 => Species::Spruce,
-                    k if k < 0.85 => Species::Oak,
-                    _ => Species::Birch,
-                },
+                species: self.local_kind(
+                    match kind {
+                        k if k < 0.55 => Species::Spruce,
+                        k if k < 0.85 => Species::Oak,
+                        _ => Species::Birch,
+                    },
+                    x,
+                    z,
+                ),
                 variant,
                 plant: Plant {
                     pos: Vec3::new(x, track.height(x, z) - 0.3, z),
@@ -324,6 +380,70 @@ impl Scenery {
                     scale: 0.85 + 0.55 * size,
                 },
             });
+        }
+    }
+
+    /// Bushes at the wood's edge, ferns below the trees, heather in the open.
+    fn plant_shrubs(&mut self, track: &Track) {
+        let mut rng = Rng::stream(track.seed, 0x5B2B);
+        for (spot, _) in spots_near_road(track, SHRUB_REACH, SHRUB_SPACING) {
+            let x = spot.x + rng.range(-0.5, 0.5) * SHRUB_SPACING;
+            let z = spot.y + rng.range(-0.5, 0.5) * SHRUB_SPACING;
+            let (roll, turn, size) = (
+                rng.unit(),
+                rng.range(0.0, std::f32::consts::TAU),
+                rng.unit(),
+            );
+            let ground = track.ground(x, z);
+            let from_edge = ground.distance - ground.half_width;
+            if from_edge < 1.3 || ground.lake > 0.0 {
+                continue;
+            }
+            let forest = self.forest(x, z);
+            let bushes = 0.2 * smoothstep(0.1, 0.4, forest) * smoothstep(1.0, 0.6, forest);
+            let bushes = (0.03 + bushes) * smoothstep(2.2, 5.0, from_edge);
+            // Both of these grow in patches.
+            let patch = self.stands.at(x / 16.0, z / 16.0 + 40.0);
+            let ferns = 0.9 * smoothstep(0.5, 0.9, forest) * smoothstep(-0.05, 0.12, patch);
+            let heather = 0.95 * smoothstep(0.55, 0.15, forest) * smoothstep(0.02, 0.14, -patch);
+            // Snow buries everything small.
+            let small = f32::from(u8::from(track.season != Season::Winter));
+            let shrub = match roll {
+                r if r < bushes => Shrub::Bush,
+                r if r < bushes + ferns * small => Shrub::Fern,
+                r if r < bushes + (ferns + heather) * small => Shrub::Heather,
+                _ => continue,
+            };
+            let scale = 0.8 + 0.8 * size;
+            if shrub == Shrub::Bush {
+                self.add_obstacle(Obstacle {
+                    centre: Vec2::new(x, z),
+                    radius: 0.6 * scale,
+                    kind: ObstacleKind::Bush(self.shrubs.len()),
+                });
+            }
+            let pos = Vec3::new(x, ground.height - 0.05, z);
+            self.shrubs.push((shrub, Plant { pos, turn, scale }));
+        }
+    }
+
+    /// Reeds along parts of the shore.
+    fn plant_reeds(&mut self, track: &Track) {
+        let Some(lake) = track.lake else {
+            return;
+        };
+        let mut rng = Rng::stream(track.seed, 0x4EED);
+        for _ in 0..(lake.radius * 34.0) as usize {
+            let angle = rng.range(0.0, std::f32::consts::TAU);
+            let out = Vec2::new(libm::cosf(angle), libm::sinf(angle));
+            let at = lake.centre + out * (lake.shore(angle) + rng.range(-4.5, 0.6));
+            let (turn, size) = (rng.range(0.0, std::f32::consts::TAU), rng.unit());
+            if self.stands.at(at.x / 13.0 + 90.0, at.y / 13.0) < -0.02 {
+                continue;
+            }
+            let pos = Vec3::new(at.x, track.height(at.x, at.y).max(lake.level - 0.5), at.y);
+            let scale = 0.8 + 0.5 * size;
+            self.shrubs.push((Shrub::Reed, Plant { pos, turn, scale }));
         }
     }
 }

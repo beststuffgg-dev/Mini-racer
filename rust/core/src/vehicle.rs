@@ -188,7 +188,7 @@ pub struct Impact {
     pub local_push: Vec3,
     /// Closing speed.
     pub speed: f32,
-    pub sign: Option<usize>,
+    pub struck: ObstacleKind,
 }
 
 impl Impact {
@@ -250,7 +250,8 @@ pub struct Car {
     shift_timer: f32,
     /// Runs from 0 to 1 over and over; a hurt engine misses its start.
     misfire: f32,
-    broken_signs: Vec<usize>,
+    /// Signs knocked over and bushes flattened, which are no longer in the way.
+    broken: Vec<ObstacleKind>,
 }
 
 impl Car {
@@ -279,7 +280,7 @@ impl Car {
             damage: Damage::default(),
             misfire: 0.0,
             shift_timer: 0.0,
-            broken_signs: Vec::new(),
+            broken: Vec::new(),
         };
         car.place(track, s);
         car
@@ -410,6 +411,7 @@ impl Car {
     fn suspend(&mut self, track: &Track) {
         let up = self.up();
         let rest = self.spec.rest_length();
+        let speed = self.vel.length();
         for i in 0..4 {
             let top = self.pos + self.rot * self.spec.strut(i);
             // Where the strut line meets the ground, found in two passes.
@@ -419,7 +421,7 @@ impl Car {
                 reach += (at.y - track.height(at.x, at.z)) / up.y.max(0.3);
             }
             let contact = top - up * reach;
-            let surface = track.ground(contact.x, contact.z).surface();
+            let surface = track.ground(contact.x, contact.z).surface().at_speed(speed);
             let bump = surface.bumps * bumpiness(contact.x, contact.z);
 
             let wheel = &mut self.wheels[i];
@@ -649,7 +651,7 @@ impl Car {
                 let impulse = closing * 1.1 / (1.0 / self.spec.mass + spin);
                 self.push(normal * impulse, offset);
                 self.rub(slide, 0.4 * impulse, offset);
-                self.report(local, normal, closing * 0.7, None, impacts);
+                self.report(local, normal, closing * 0.7, ObstacleKind::Solid, impacts);
             }
             self.pos += normal * depth * 0.25;
         }
@@ -691,11 +693,17 @@ impl Car {
             let closing = -velocity.dot(normal);
             let local_point = Vec3::new(closest.x, -0.05, closest.y);
 
-            if let ObstacleKind::Sign(index) = obstacle.kind {
-                if !self.broken_signs.contains(&index) && closing > 1.0 {
-                    self.broken_signs.push(index);
-                    self.vel *= 0.97;
-                    self.report(local_point, normal, closing * 0.35, Some(index), impacts);
+            // How much speed is lost, and how hard the hit feels.
+            let flimsy = match obstacle.kind {
+                ObstacleKind::Solid => None,
+                ObstacleKind::Sign(_) => Some((0.03, 0.35)),
+                ObstacleKind::Bush(_) => Some((0.08, 0.0)),
+            };
+            if let Some((slowing, feel)) = flimsy {
+                if closing > 1.0 && !self.broken.contains(&obstacle.kind) {
+                    self.broken.push(obstacle.kind);
+                    self.vel *= 1.0 - slowing;
+                    self.report(local_point, normal, closing * feel, obstacle.kind, impacts);
                 }
                 continue;
             }
@@ -715,7 +723,7 @@ impl Car {
                 if self.vel.y > 0.0 && before > 0.1 {
                     self.vel.y *= (self.vel.xz().length() / before).min(1.0);
                 }
-                self.report(local_point, normal, closing, None, impacts);
+                self.report(local_point, normal, closing, obstacle.kind, impacts);
             }
             self.pos += normal * depth;
         }
@@ -738,20 +746,20 @@ impl Car {
         local_point: Vec3,
         push: Vec3,
         speed: f32,
-        sign: Option<usize>,
+        struck: ObstacleKind,
         impacts: &mut Vec<Impact>,
     ) {
         let impact = Impact {
             local_point,
             local_push: self.rot.inverse() * push,
             speed,
-            sign,
+            struck,
         };
         let severity = impact.severity();
-        if severity == 0.0 && sign.is_none() {
+        if severity == 0.0 && struck == ObstacleKind::Solid {
             return;
         }
-        if sign.is_none() {
+        if struck == ObstacleKind::Solid {
             self.damage.add(local_point, speed, self.spec.half_size);
         }
         impacts.push(impact);

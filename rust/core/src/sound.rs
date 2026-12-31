@@ -97,6 +97,47 @@ pub fn gravel() -> Vec<i16> {
     to_samples(make_loop(wave, overlap), 0.7)
 }
 
+/// Tyres drumming over stone setts. Repeats seamlessly.
+pub fn setts() -> Vec<i16> {
+    let mut rng = Rng::new(405);
+    // Sixteen joints a second.
+    let joints = 32;
+    let spacing = SAMPLE_RATE * 2 / joints;
+    let length = spacing * joints;
+    let mut wave = vec![0.0; length];
+    for joint in 0..joints {
+        let start = joint * spacing + (rng.unit() * spacing as f32 * 0.12) as usize;
+        let (loud, pitch) = (rng.range(0.6, 1.0), rng.range(70.0, 105.0));
+        for k in 0..spacing * 2 {
+            let t = k as f32 / SAMPLE_RATE as f32;
+            let knock = (TAU * pitch * t).sin() * (-t * 34.0).exp();
+            let slap = rng.range(-1.0, 1.0) * (-t * 130.0).exp() * 0.35;
+            wave[(start + k) % length] += (knock + slap) * loud;
+        }
+    }
+    to_samples(wave, 0.8)
+}
+
+/// Twigs and leaves brushing past.
+pub fn rustle() -> Vec<i16> {
+    let mut rng = Rng::new(406);
+    let mut slow = 0.0;
+    let mut snap = 0.0;
+    let wave = (0..SAMPLE_RATE * 45 / 100)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let white = rng.range(-1.0, 1.0);
+            slow += (white - slow) * 0.12;
+            if rng.chance(0.0025) {
+                snap = rng.range(0.6, 1.5);
+            }
+            snap *= 0.97;
+            (white - slow) * (0.5 + snap) * (-t * 9.0).exp() * (t * 90.0).min(1.0)
+        })
+        .collect();
+    to_samples(wave, 0.6)
+}
+
 /// Tyres squealing on tarmac. Repeats seamlessly.
 pub fn squeal() -> Vec<i16> {
     let mut rng = Rng::new(403);

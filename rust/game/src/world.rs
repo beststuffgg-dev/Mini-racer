@@ -1,47 +1,37 @@
 //! Builds the visible stage: ground, forest, grass, signs, gates and light.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
-use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::{
-    ArrayMesh, GpuParticles3D, Label3D, Material, MeshInstance3D, MultiMesh, MultiMeshInstance3D,
-    ShaderMaterial,
+    ArrayMesh, GpuParticles3D, Label3D, Material, MeshInstance3D, ShaderMaterial,
 };
 use godot::prelude::*;
 use racer_core::glam::{Affine3A, Quat, Vec2, Vec3};
 use racer_core::mesh::{Mesh, UNIT_SQUARE, WHITE};
-use racer_core::scenery::{Plant, Scenery, Species, TREE_VARIANTS, Tree};
+use racer_core::scenery::Scenery;
 use racer_core::shade::{Outline, ShadeMap};
 use racer_core::smoothstep;
 use racer_core::texture;
 use racer_core::track::{Lake, Season, Track};
-use racer_core::tree::{self, Detail, TreeMesh, grass_clump, picture_cards};
 
 use crate::convert::{self, add_surface, vector};
 use crate::effects::{self, Mirror, UNREFLECTED};
 use crate::light;
+use crate::plants::{self, Undergrowth};
 use crate::settings::Quality;
 
 const GROUND_CHUNK: f32 = 64.0;
 /// Coarse chunks are drawn this many by this many at once.
 const GROUND_GROUP: i32 = 3;
 const GROUND_REACH: f32 = 330.0;
-const TREE_CHUNK: f32 = 48.0;
-const BACKDROP_CHUNK: f32 = 128.0;
-const GRASS_CHUNK: f32 = 24.0;
-/// Where near trees hand over to simpler ones, and those to flat pictures, at
-/// the highest quality.
-const TREE_NEAR: f32 = 62.0;
-const TREE_MIDDLE: f32 = 105.0;
-const GRASS_VISIBLE: f32 = 55.0;
-const FROSTED_GLOW: Color = Color::from_rgb(0.05, 0.06, 0.09);
 
 pub struct World {
     pub root: Gd<Node3D>,
     pub mirror: Option<Mirror>,
     pub falling: Option<Gd<GpuParticles3D>>,
     pub signs: Vec<Gd<MeshInstance3D>>,
+    pub shrubs: Undergrowth,
 }
 
 impl World {
@@ -50,11 +40,12 @@ impl World {
         let mut root = Node3D::new_alloc();
         root.set_name("World");
         let environment = light::add_light(&mut root, season, quality);
-        let outlines = add_trees(&mut root, scenery, season, quality);
+        let outlines = plants::add_trees(&mut root, scenery, season, quality);
         let mut ground = ground_material(season);
         shade_ground(&mut ground, track, scenery, &outlines, quality);
         add_ground(&mut root, track, scenery, &ground.upcast());
-        add_grass(&mut root, scenery, season, quality);
+        plants::add_grass(&mut root, scenery, season, quality);
+        let shrubs = plants::add_shrubs(&mut root, scenery, season, quality);
         add_gate(&mut root, track, track.start + 4.0, "START");
         add_gate(&mut root, track, track.finish, "FINISH");
         let signs = add_signs(&mut root, scenery);
@@ -75,6 +66,7 @@ impl World {
             mirror,
             falling,
             signs,
+            shrubs,
         }
     }
 }
@@ -202,6 +194,7 @@ fn ground_material(season: Season) -> Gd<ShaderMaterial> {
         set(&format!("{name}_colour"), &ground.colour);
         set(&format!("{name}_normal"), &ground.normal);
     }
+    set("cobbles", &texture::cobbles());
     set("noise_map", &texture::noise_map());
     if season == Season::Autumn {
         set("fallen", &texture::fallen_leaves());
@@ -230,6 +223,12 @@ fn openness(scenery: &Scenery, x: f32, z: f32) -> f32 {
         .map(|o| smoothstep(0.2, 2.6, o.centre.distance(Vec2::new(x, z))))
         .fold(1.0, |light: f32, near| light * (0.55 + 0.45 * near))
         .max(0.4)
+}
+
+/// Two shares that never meet in one number: from half to 1 for the first,
+/// and from half to 0 for the second.
+fn either(first: f32, second: f32) -> f32 {
+    0.5 + 0.5 * (first - second)
 }
 
 /// Square of ground made of `cells` by `cells` tiles.
@@ -272,8 +271,8 @@ fn ground_mesh(
                 normal.normalize(),
                 Vec2::new(ground.distance, ground.half_width),
                 [
-                    ground.tarmac,
-                    ground.dirt,
+                    either(ground.paving.tarmac, ground.paving.cobbles),
+                    either(ground.paving.dirt, ground.paving.sand),
                     scenery.forest(px, pz),
                     match track.season {
                         Season::Winter => openness(scenery, px, pz),
@@ -397,293 +396,6 @@ fn side_by_side<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) ->
             .flat_map(|thread| thread.join().expect("ground can always be made"))
             .collect()
     })
-}
-
-fn placement(plant: &Plant) -> Transform3D {
-    stretched(plant, Vector3::ONE)
-}
-
-/// Where a plant stands, for a mesh that is one unit in size.
-fn stretched(plant: &Plant, size: Vector3) -> Transform3D {
-    let basis =
-        Basis::from_axis_angle(Vector3::UP, plant.turn) * Basis::from_scale(size * plant.scale);
-    Transform3D::new(basis, vector(plant.pos))
-}
-
-/// Copies of one mesh, drawn together and only between two distances.
-struct Batch<'a> {
-    mesh: &'a Gd<ArrayMesh>,
-    from: f32,
-    to: f32,
-    shadows: ShadowCastingSetting,
-    layers: u32,
-}
-
-impl Batch<'_> {
-    /// `pictures` picks each copy's image when they share a texture strip.
-    fn add(
-        &self,
-        root: &mut Gd<Node3D>,
-        places: &[Transform3D],
-        pictures: Option<&[f32]>,
-        bounds: Aabb,
-    ) {
-        if places.is_empty() {
-            return;
-        }
-        let mut copies = MultiMesh::new_gd();
-        copies.set_transform_format(TransformFormat::TRANSFORM_3D);
-        copies.set_use_custom_data(pictures.is_some());
-        copies.set_mesh(self.mesh);
-        copies.set_instance_count(places.len() as i32);
-        for (i, place) in places.iter().enumerate() {
-            copies.set_instance_transform(i as i32, *place);
-            if let Some(pictures) = pictures {
-                let data = Color::from_rgba(pictures[i], 0.0, 0.0, 0.0);
-                copies.set_instance_custom_data(i as i32, data);
-            }
-        }
-        let mut node = MultiMeshInstance3D::new_alloc();
-        node.set_multimesh(&copies);
-        // The same box for every detail level, so they swap at the same time.
-        node.set_custom_aabb(bounds);
-        node.set_visibility_range_begin(self.from);
-        node.set_visibility_range_end(self.to);
-        node.set_layer_mask(self.layers);
-        node.set_cast_shadows_setting(self.shadows);
-        root.add_child(&node);
-    }
-}
-
-fn chunk_bounds(plants: impl Iterator<Item = Vec3>, height: f32) -> Aabb {
-    let (low, high) = plants.fold((Vec3::MAX, Vec3::MIN), |(low, high), p| {
-        (low.min(p), high.max(p))
-    });
-    let (low, high) = (low - 6.0, high + Vec3::new(6.0, height, 6.0));
-    Aabb::new(vector(low), vector(high - low))
-}
-
-fn foliage_material(image: &texture::Image, glow: Color, wind: f32) -> Gd<ShaderMaterial> {
-    let mut material = convert::shader_material("res://shaders/foliage.gdshader");
-    material.set_shader_parameter("leaves", &convert::texture(image).to_variant());
-    material.set_shader_parameter("glow", &glow.to_variant());
-    material.set_shader_parameter("wind", &wind.to_variant());
-    material
-}
-
-/// Light coming through the leaves from behind.
-fn leaf_glow(species: Species, season: Season) -> Color {
-    let rgb = Color::from_rgb;
-    match (species, season) {
-        (_, Season::Winter) => FROSTED_GLOW,
-        (Species::Spruce, _) => rgb(0.05, 0.1, 0.03),
-        (Species::Cherry, Season::Spring) => rgb(0.42, 0.32, 0.34),
-        (_, Season::Spring) => rgb(0.34, 0.46, 0.07),
-        (Species::Oak, Season::Autumn) => rgb(0.5, 0.22, 0.03),
-        (Species::Birch, Season::Autumn) => rgb(0.6, 0.42, 0.05),
-        (Species::Cherry, Season::Autumn) => rgb(0.55, 0.12, 0.03),
-        _ => rgb(0.26, 0.36, 0.05),
-    }
-}
-
-/// Plants the woods. Returns every kind of tree's outline, for its shadow.
-fn add_trees(
-    root: &mut Gd<Node3D>,
-    scenery: &Scenery,
-    season: Season,
-    quality: Quality,
-) -> Vec<Outline> {
-    let winter = season == Season::Winter;
-    let snow: f32 = if winter { 0.85 } else { 0.0 };
-
-    let mut near = Vec::new();
-    let mut middle = Vec::new();
-    let mut pictures = Vec::new();
-    let mut extents = Vec::new();
-    for species in Species::ALL {
-        let bark_image = tree::bark(species);
-        let bark: Gd<Material> = convert::material(Some(&bark_image), 0.95, 0.0).upcast();
-        let sprig = tree::sprig(species, season);
-        let wind = if species == Species::Spruce {
-            0.18
-        } else {
-            0.26
-        };
-        let mut leaves = foliage_material(&sprig, leaf_glow(species, season), wind);
-        if species == Species::Spruce {
-            leaves.set_shader_parameter("snow", &snow.to_variant());
-        }
-        let leaves: Gd<Material> = leaves.upcast();
-        for variant in 0..TREE_VARIANTS {
-            for (detail, list) in [(Detail::Near, &mut near), (Detail::Middle, &mut middle)] {
-                let tree = TreeMesh::grow(species, variant, detail, season);
-                let mut mesh = ArrayMesh::new_gd();
-                add_surface(&mut mesh, &tree.wood, &bark);
-                add_surface(&mut mesh, &tree.leaves, &leaves);
-                list.push(mesh);
-                if detail == Detail::Near {
-                    let parts = [(&tree.wood, &bark_image), (&tree.leaves, &sprig)];
-                    pictures.push(texture::picture(&parts, tree.extent(), 96, 192));
-                    extents.push(tree.extent());
-                }
-            }
-        }
-    }
-
-    let mut far_material = foliage_material(
-        &texture::Image::row(&pictures),
-        match season {
-            Season::Spring => Color::from_rgb(0.12, 0.15, 0.05),
-            Season::Summer => Color::from_rgb(0.08, 0.12, 0.03),
-            Season::Autumn => Color::from_rgb(0.2, 0.11, 0.03),
-            Season::Winter => FROSTED_GLOW,
-        },
-        0.2,
-    );
-    far_material.set_shader_parameter("pictures", &(pictures.len() as f32).to_variant());
-    let far_material: Gd<Material> = far_material.upcast();
-    // One unit card, stretched per tree to its picture's proportions, so that
-    // every kind of tree in a chunk is drawn together.
-    let mut far = ArrayMesh::new_gd();
-    add_surface(&mut far, &picture_cards(Vec2::ONE), &far_material);
-
-    let add_pictures = |root: &mut Gd<Node3D>, trees: &[(usize, Plant)], from: f32, bounds| {
-        let (places, picture): (Vec<_>, Vec<_>) = trees
-            .iter()
-            .map(|(kind, plant)| {
-                let Vec2 { x: wide, y: tall } = extents[*kind];
-                let place = stretched(plant, Vector3::new(wide, tall, wide));
-                (place, *kind as f32)
-            })
-            .unzip();
-        Batch {
-            mesh: &far,
-            from,
-            to: 0.0,
-            shadows: ShadowCastingSetting::OFF,
-            layers: 1,
-        }
-        .add(root, &places, Some(&picture), bounds);
-    };
-    for trees in tree_chunks(&scenery.backdrop, BACKDROP_CHUNK).values() {
-        let bounds = chunk_bounds(trees.iter().map(|(_, p)| p.pos), 20.0);
-        add_pictures(root, trees, 0.0, bounds);
-    }
-    let chunks = tree_chunks(&scenery.trees, TREE_CHUNK);
-    let near_to = TREE_NEAR * quality.detail_reach();
-    let middle_to = TREE_MIDDLE * quality.detail_reach();
-    for trees in chunks.values() {
-        let bounds = chunk_bounds(trees.iter().map(|(_, p)| p.pos), 20.0);
-        for kind in 0..near.len() {
-            let places: Vec<Transform3D> = trees
-                .iter()
-                .filter(|(k, _)| *k == kind)
-                .map(|(_, plant)| placement(plant))
-                .collect();
-            let batch = |mesh, from, to, shadows| Batch {
-                mesh,
-                from,
-                to,
-                shadows,
-                layers: 1,
-            };
-            for batch in [
-                batch(&near[kind], 0.0, near_to, ShadowCastingSetting::OFF),
-                // A simpler tree's shadow looks the same.
-                batch(
-                    &middle[kind],
-                    0.0,
-                    near_to,
-                    ShadowCastingSetting::SHADOWS_ONLY,
-                ),
-                batch(&middle[kind], near_to, middle_to, ShadowCastingSetting::ON),
-            ] {
-                batch.add(root, &places, None, bounds);
-            }
-        }
-        add_pictures(root, trees, middle_to, bounds);
-    }
-    let kinds = pictures.iter().zip(&extents);
-    kinds
-        .map(|(picture, extent)| Outline::new(picture, *extent))
-        .collect()
-}
-
-/// Trees by square of the map, each with its number in the picture strip.
-fn tree_chunks(trees: &[Tree], size: f32) -> HashMap<(i32, i32), Vec<(usize, Plant)>> {
-    let mut chunks: HashMap<_, Vec<_>> = HashMap::new();
-    for tree in trees {
-        let kind = (tree.species as usize) * TREE_VARIANTS + tree.variant;
-        let pos = tree.plant.pos;
-        let key = ((pos.x / size).floor() as i32, (pos.z / size).floor() as i32);
-        chunks.entry(key).or_default().push((kind, tree.plant));
-    }
-    chunks
-}
-
-fn add_grass(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quality: Quality) {
-    for (plants, image) in [
-        (
-            &scenery.grass,
-            texture::grass_tuft as fn() -> texture::Image,
-        ),
-        (&scenery.flowers, texture::flower_tuft),
-    ] {
-        if !plants.is_empty() {
-            let reach = GRASS_VISIBLE * quality.detail_reach();
-            add_tufts(root, plants, &image(), season, reach);
-        }
-    }
-}
-
-fn add_tufts(
-    root: &mut Gd<Node3D>,
-    plants: &[Plant],
-    image: &texture::Image,
-    season: Season,
-    reach: f32,
-) {
-    let rgb = Color::from_rgb;
-    // Tint, how much of the green is gone, and light through the blades.
-    let (tone, faded, glow) = match season {
-        Season::Spring => (rgb(1.0, 1.14, 0.84), 0.0f32, rgb(0.2, 0.3, 0.05)),
-        Season::Summer => (Color::WHITE, 0.0, rgb(0.2, 0.26, 0.05)),
-        Season::Autumn => (rgb(1.5, 1.14, 0.62), 0.55, rgb(0.3, 0.2, 0.06)),
-        // Dead stalks.
-        Season::Winter => (rgb(1.9, 1.7, 1.45), 0.75, rgb(0.2, 0.18, 0.15)),
-    };
-    let mut material = foliage_material(image, glow, 0.12);
-    material.set_shader_parameter("clear_view", &0.0.to_variant());
-    material.set_shader_parameter("tone", &tone.to_variant());
-    material.set_shader_parameter("faded", &faded.to_variant());
-    material.set_shader_parameter("reach", &reach.to_variant());
-    let mut mesh = ArrayMesh::new_gd();
-    add_surface(&mut mesh, &grass_clump(), &material.upcast());
-
-    let mut chunks: HashMap<(i32, i32), Vec<Plant>> = HashMap::new();
-    for plant in plants {
-        let key = (
-            (plant.pos.x / GRASS_CHUNK).floor() as i32,
-            (plant.pos.z / GRASS_CHUNK).floor() as i32,
-        );
-        chunks.entry(key).or_default().push(*plant);
-    }
-    for plants in chunks.values() {
-        Batch {
-            mesh: &mesh,
-            from: 0.0,
-            // Measured to the middle of the chunk; the shader does the rest.
-            to: reach + GRASS_CHUNK * 0.71,
-            shadows: ShadowCastingSetting::OFF,
-            layers: UNREFLECTED,
-        }
-        .add(
-            root,
-            &plants.iter().map(placement).collect::<Vec<_>>(),
-            None,
-            chunk_bounds(plants.iter().map(|p| p.pos), 1.0),
-        );
-    }
 }
 
 fn add_signs(root: &mut Gd<Node3D>, scenery: &Scenery) -> Vec<Gd<MeshInstance3D>> {

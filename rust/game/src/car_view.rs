@@ -16,6 +16,7 @@ use racer_core::car_model::{self, Material, Part};
 use racer_core::garage::Model;
 use racer_core::glam::{Vec2, Vec3};
 use racer_core::mesh::{Mesh, WHITE};
+use racer_core::scenery::ObstacleKind;
 use racer_core::track::{Season, Track};
 use racer_core::vehicle::{Car, Impact};
 use racer_core::{lerp, smoothstep, sound, texture};
@@ -62,7 +63,9 @@ struct Loose {
 struct Sounds {
     engine: Gd<AudioStreamPlayer>,
     gravel: Gd<AudioStreamPlayer>,
+    setts: Gd<AudioStreamPlayer>,
     squeal: Gd<AudioStreamPlayer>,
+    rustle: Gd<AudioStreamPlayer>,
     crash: Gd<AudioStreamPlayer>,
 }
 
@@ -207,7 +210,9 @@ impl CarView {
         let sounds = Sounds {
             engine: player(&sound::engine(model.voice()), true),
             gravel: player(&sound::gravel(), true),
+            setts: player(&sound::setts(), true),
             squeal: player(&sound::squeal(), true),
+            rustle: player(&sound::rustle(), false),
             crash: player(&sound::crash(), false),
         };
 
@@ -249,6 +254,10 @@ impl CarView {
 
     /// Dents the body around a hit and knocks off weakened parts.
     pub fn take_hit(&mut self, impact: &Impact, car: &Car) {
+        if let ObstacleKind::Bush(_) = impact.struck {
+            self.sounds.rustle.play();
+            return;
+        }
         let severity = impact.severity();
         self.sounds
             .crash
@@ -449,6 +458,13 @@ impl CarView {
         self.sounds
             .gravel
             .set_pitch_scale(0.75 + 0.5 * smoothstep(0.0, 40.0, speed));
+        let rumble = car.wheels.iter().map(|w| w.surface.rumble).sum::<f32>() / 4.0;
+        self.sounds.setts.set_volume_db(volume(
+            rumble * grounded * smoothstep(1.0, 14.0, speed) * 0.55,
+        ));
+        self.sounds
+            .setts
+            .set_pitch_scale(lerp(0.5, 1.7, smoothstep(2.0, 40.0, speed)));
         let squeal = smoothstep(1.3, 3.0, slip) * smoothstep(3.0, 9.0, speed);
         self.sounds.squeal.set_volume_db(volume(
             squeal * grounded * (1.0 - loose * 1.4).max(0.0) * 0.35,
@@ -460,6 +476,7 @@ impl CarView {
         for player in [
             &mut self.sounds.engine,
             &mut self.sounds.gravel,
+            &mut self.sounds.setts,
             &mut self.sounds.squeal,
         ] {
             player.set_volume_db(-60.0);

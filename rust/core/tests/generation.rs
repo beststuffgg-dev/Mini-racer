@@ -1,4 +1,7 @@
-use racer_core::scenery::Scenery;
+use std::collections::HashSet;
+
+use racer_core::ground::Paving;
+use racer_core::scenery::{Scenery, Shrub, Species};
 use racer_core::track::{GENERATOR_VERSION, ROAD_REACH, Season, Track};
 
 /// Reduces a track to one number, so any change to it is noticed.
@@ -84,7 +87,7 @@ fn known_seeds_have_not_changed() {
     let prints: Vec<u64> = [1, 2, 3]
         .map(|s| fingerprint(&Track::generate(s, Season::Summer)))
         .into();
-    assert_eq!(GENERATOR_VERSION, 1);
+    assert_eq!(GENERATOR_VERSION, 2);
     assert_eq!(
         prints,
         [
@@ -157,4 +160,34 @@ fn wet_and_leafy_patches_leave_clear_road() {
             }
         }
     }
+}
+
+/// Every surface and every plant turns up, and nothing grows on the road.
+#[test]
+fn stages_are_varied() {
+    let mut most = Paving::default();
+    let (mut species, mut shrubs) = (HashSet::new(), HashSet::new());
+    for seed in 1..12 {
+        let track = Track::generate(seed, Season::Summer);
+        for point in &track.points {
+            let p = point.paving;
+            assert!(p.hard() + p.dirt + p.sand < 1.001);
+            most.tarmac = most.tarmac.max(p.tarmac);
+            most.cobbles = most.cobbles.max(p.cobbles);
+            most.dirt = most.dirt.max(p.dirt);
+            most.sand = most.sand.max(p.sand);
+        }
+        let scenery = Scenery::generate(&track);
+        species.extend(scenery.trees.iter().map(|t| t.species));
+        shrubs.extend(scenery.shrubs.iter().map(|(kind, _)| *kind));
+        let count = |kind| scenery.shrubs.iter().filter(|s| s.0 == kind).count();
+        println!("seed {seed}: {:?}", Shrub::ALL.map(|k| (k, count(k))));
+        for (_, plant) in &scenery.shrubs {
+            let ground = track.ground(plant.pos.x, plant.pos.z);
+            assert!(ground.distance > ground.half_width + 1.0);
+        }
+    }
+    assert!(most.tarmac.min(most.cobbles).min(most.dirt).min(most.sand) > 0.99);
+    assert_eq!(species.len(), Species::ALL.len());
+    assert_eq!(shrubs.len(), Shrub::ALL.len());
 }

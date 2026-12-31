@@ -40,6 +40,10 @@ pub struct Surface {
     pub prints: f32,
     /// How thick loose leaves lie on it, 0 to 1.
     pub leaves: f32,
+    /// Standing water, which lifts tyres off the road at speed.
+    pub water: f32,
+    /// Drumming of joints and stones set in the road.
+    pub rumble: f32,
 }
 
 pub const GRAVEL: Surface = Surface {
@@ -51,6 +55,8 @@ pub const GRAVEL: Surface = Surface {
     dust: 1.0,
     prints: 1.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const DIRT: Surface = Surface {
     grip: 0.9,
@@ -61,6 +67,8 @@ pub const DIRT: Surface = Surface {
     dust: 0.7,
     prints: 0.7,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const TARMAC: Surface = Surface {
     grip: 1.35,
@@ -71,6 +79,8 @@ pub const TARMAC: Surface = Surface {
     dust: 0.0,
     prints: 0.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const GRASS: Surface = Surface {
     grip: 0.68,
@@ -81,6 +91,8 @@ pub const GRASS: Surface = Surface {
     dust: 0.25,
     prints: 0.25,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 
 pub const SNOW: Surface = Surface {
@@ -92,6 +104,8 @@ pub const SNOW: Surface = Surface {
     dust: 1.0,
     prints: 1.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 /// Snow polished to ice by traffic. Studded tyres still find some hold.
 pub const ICY_ROAD: Surface = Surface {
@@ -103,6 +117,8 @@ pub const ICY_ROAD: Surface = Surface {
     dust: 0.3,
     prints: 0.3,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const DEEP_SNOW: Surface = Surface {
     grip: 0.62,
@@ -113,6 +129,8 @@ pub const DEEP_SNOW: Surface = Surface {
     dust: 1.0,
     prints: 1.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const LAKE_ICE: Surface = Surface {
     grip: 0.42,
@@ -123,6 +141,8 @@ pub const LAKE_ICE: Surface = Surface {
     dust: 0.12,
     prints: 0.12,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const LAKE_BED: Surface = Surface {
     grip: 0.5,
@@ -133,6 +153,8 @@ pub const LAKE_BED: Surface = Surface {
     dust: 0.0,
     prints: 0.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 
 /// Spring: rain has settled the dust, and firm gravel still grips well.
@@ -145,6 +167,8 @@ pub const DAMP_GRAVEL: Surface = Surface {
     dust: 0.45,
     prints: 0.7,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const WET_TARMAC: Surface = Surface {
     grip: 1.12,
@@ -155,7 +179,51 @@ pub const WET_TARMAC: Surface = Surface {
     dust: 0.25,
     prints: 0.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
+/// Old stone setts: hard, but polished and uneven.
+pub const COBBLES: Surface = Surface {
+    grip: 1.14,
+    peak_slip: 0.15,
+    slide: 0.86,
+    rolling: 0.018,
+    bumps: 0.011,
+    dust: 0.05,
+    prints: 0.0,
+    leaves: 0.0,
+    water: 0.0,
+    rumble: 1.0,
+};
+pub const WET_COBBLES: Surface = Surface {
+    grip: 0.9,
+    slide: 0.8,
+    dust: 0.25,
+    ..COBBLES
+};
+/// Deep and loose: it drags at the wheels and gives way in corners.
+pub const SAND: Surface = Surface {
+    grip: 0.92,
+    peak_slip: 0.23,
+    slide: 0.95,
+    rolling: 0.055,
+    bumps: 0.014,
+    dust: 1.0,
+    prints: 1.0,
+    leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
+};
+/// Rain packs sand down, which makes it easier to drive on.
+pub const DAMP_SAND: Surface = Surface {
+    grip: 0.96,
+    rolling: 0.042,
+    dust: 0.4,
+    ..SAND
+};
+/// Speeds at which tyres begin to float on water, and at which they do so
+/// completely, in metres per second.
+const AQUAPLANING: (f32, f32) = (17.0, 33.0);
 /// Water lying on the road drags at the wheels and lets them slide.
 pub const PUDDLE: Surface = Surface {
     grip: 0.62,
@@ -166,6 +234,8 @@ pub const PUDDLE: Surface = Surface {
     dust: 1.0,
     prints: 0.0,
     leaves: 0.0,
+    water: 1.0,
+    rumble: 0.0,
 };
 /// What dirt sections turn into in the wet seasons.
 pub const MUD: Surface = Surface {
@@ -177,6 +247,8 @@ pub const MUD: Surface = Surface {
     dust: 0.5,
     prints: 1.0,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 pub const WET_GRASS: Surface = Surface {
     grip: 0.6,
@@ -187,6 +259,8 @@ pub const WET_GRASS: Surface = Surface {
     dust: 0.25,
     prints: 0.4,
     leaves: 0.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 /// A wet layer of leaves over whatever is below.
 pub const FALLEN_LEAVES: Surface = Surface {
@@ -198,9 +272,21 @@ pub const FALLEN_LEAVES: Surface = Surface {
     dust: 0.25,
     prints: 0.12,
     leaves: 1.0,
+    water: 0.0,
+    rumble: 0.0,
 };
 
 impl Surface {
+    /// The surface as a tyre meets it at `speed`: fast tyres ride up onto
+    /// standing water instead of cutting through it.
+    pub fn at_speed(self, speed: f32) -> Surface {
+        let floating = self.water * smoothstep(AQUAPLANING.0, AQUAPLANING.1, speed);
+        Surface {
+            grip: self.grip * (1.0 - 0.5 * floating),
+            ..self
+        }
+    }
+
     fn mix(self, other: Surface, t: f32) -> Surface {
         Surface {
             grip: lerp(self.grip, other.grip, t),
@@ -211,7 +297,48 @@ impl Surface {
             dust: lerp(self.dust, other.dust, t),
             prints: lerp(self.prints, other.prints, t),
             leaves: lerp(self.leaves, other.leaves, t),
+            water: lerp(self.water, other.water, t),
+            rumble: lerp(self.rumble, other.rumble, t),
         }
+    }
+}
+
+/// What a road is made of, as shares of the whole. The rest is gravel.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Paving {
+    pub tarmac: f32,
+    pub cobbles: f32,
+    pub dirt: f32,
+    pub sand: f32,
+}
+
+impl Paving {
+    pub fn lerp(self, other: Paving, t: f32) -> Paving {
+        Paving {
+            tarmac: lerp(self.tarmac, other.tarmac, t),
+            cobbles: lerp(self.cobbles, other.cobbles, t),
+            dirt: lerp(self.dirt, other.dirt, t),
+            sand: lerp(self.sand, other.sand, t),
+        }
+    }
+
+    /// Share that is sealed. In winter these are the icy sections.
+    pub fn hard(self) -> f32 {
+        self.tarmac + self.cobbles
+    }
+
+    fn surface(self, season: Season) -> Surface {
+        let (gravel, dirt, sand, cobbles, tarmac) = match season {
+            Season::Spring => (DAMP_GRAVEL, MUD, DAMP_SAND, WET_COBBLES, WET_TARMAC),
+            Season::Summer => (GRAVEL, DIRT, SAND, COBBLES, TARMAC),
+            Season::Autumn => (GRAVEL, MUD, DAMP_SAND, COBBLES, TARMAC),
+            Season::Winter => return SNOW.mix(ICY_ROAD, self.hard()),
+        };
+        gravel
+            .mix(dirt, self.dirt)
+            .mix(sand, self.sand)
+            .mix(cobbles, self.cobbles)
+            .mix(tarmac, self.tarmac)
     }
 }
 
@@ -222,8 +349,7 @@ pub struct Ground {
     /// Distance from the road's centre line, at most [`ROAD_REACH`](crate::track::ROAD_REACH).
     pub distance: f32,
     pub half_width: f32,
-    pub tarmac: f32,
-    pub dirt: f32,
+    pub paving: Paving,
     /// How much of the spot lies under water in spring or fallen leaves in
     /// autumn, 0 to 1.
     pub cover: f32,
@@ -232,19 +358,9 @@ pub struct Ground {
     pub season: Season,
 }
 
-/// The road's own surface. In winter the sealed sections are the icy ones.
-pub(crate) fn road_surface(season: Season, tarmac: f32, dirt: f32) -> Surface {
-    match season {
-        Season::Spring => DAMP_GRAVEL.mix(MUD, dirt).mix(WET_TARMAC, tarmac),
-        Season::Summer => GRAVEL.mix(DIRT, dirt).mix(TARMAC, tarmac),
-        Season::Autumn => GRAVEL.mix(MUD, dirt).mix(TARMAC, tarmac),
-        Season::Winter => SNOW.mix(ICY_ROAD, tarmac),
-    }
-}
-
 impl Ground {
     pub fn surface(&self) -> Surface {
-        let road = road_surface(self.season, self.tarmac, self.dirt);
+        let road = self.paving.surface(self.season);
         let (verge, cover, lake) = match self.season {
             Season::Spring => (WET_GRASS, PUDDLE, LAKE_BED),
             Season::Summer => (GRASS, GRASS, LAKE_BED),

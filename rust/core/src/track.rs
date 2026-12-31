@@ -5,13 +5,16 @@ use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
 
-pub use crate::ground::{Ground, Season};
+pub use crate::ground::{Ground, Paving, Season};
 use crate::noise::Noise;
 use crate::rng::Rng;
 use crate::{lerp, smoothstep};
 
 /// Raise this whenever a change alters the track a seed produces.
-pub const GENERATOR_VERSION: u32 = 1;
+pub const GENERATOR_VERSION: u32 = 2;
+/// Picks the numbers the road's course is made from. Surfaces were added since,
+/// without moving any road.
+const LAYOUT: u32 = 1;
 
 /// Distance between track points.
 pub const STEP: f32 = 2.0;
@@ -52,9 +55,7 @@ pub struct TrackPoint {
     pub half_width: f32,
     /// Sideways slope; positive drops to the right.
     pub bank: f32,
-    /// Surface mix: what is left after tarmac and dirt is gravel.
-    pub tarmac: f32,
-    pub dirt: f32,
+    pub paving: Paving,
 }
 
 impl TrackPoint {
@@ -133,7 +134,7 @@ impl Track {
     /// Generates a stage. The same seed always gives the same road, whatever
     /// the season.
     pub fn generate(seed: u32, season: Season) -> Track {
-        let mut rng = Rng::stream(seed, GENERATOR_VERSION);
+        let mut rng = Rng::stream(seed, LAYOUT);
         let hills = Noise::new(rng.next_u64() as u32);
 
         for _ in 0..MAX_ATTEMPTS {
@@ -171,7 +172,7 @@ impl Track {
             }
         }
 
-        let (tarmac, dirt) = paint_surfaces(count, rng);
+        let paving = paint_surfaces(count, seed, rng);
         let width_noise = Noise::new(rng.next_u64() as u32);
         let points: Vec<TrackPoint> = (0..count)
             .map(|i| {
@@ -185,8 +186,7 @@ impl Track {
                         + 0.4 * width_noise.at(i as f32 * 0.03, 0.5)
                         + (curvature.abs() * 12.0).min(0.8),
                     bank: (curvature * 1.3).clamp(-0.06, 0.06),
-                    tarmac: tarmac[i],
-                    dirt: dirt[i],
+                    paving: paving[i],
                 }
             })
             .collect();
@@ -264,8 +264,7 @@ impl Track {
             height: point.pos.y,
             distance: 0.0,
             half_width: point.half_width,
-            tarmac: point.tarmac,
-            dirt: point.dirt,
+            paving: point.paving,
             cover: 0.0,
             lake: 0.0,
             season: self.season,
@@ -290,8 +289,7 @@ impl Track {
             curvature: lerp(a.curvature, b.curvature, t),
             half_width: lerp(a.half_width, b.half_width, t),
             bank: lerp(a.bank, b.bank, t),
-            tarmac: lerp(a.tarmac, b.tarmac, t),
-            dirt: lerp(a.dirt, b.dirt, t),
+            paving: a.paving.lerp(b.paving, t),
         }
     }
 
@@ -376,8 +374,7 @@ impl Track {
             height: hill + self.undergrowth(x, z),
             distance: ROAD_REACH,
             half_width: 4.0,
-            tarmac: 0.0,
-            dirt: 0.0,
+            paving: Paving::default(),
             cover: 0.0,
             lake: 0.0,
             season: self.season,
@@ -424,8 +421,7 @@ impl Track {
             height: lerp(road, hill, away) + edge_height * ditch + self.undergrowth(x, z) * away,
             distance,
             half_width: edge,
-            tarmac: point.tarmac,
-            dirt: point.dirt,
+            paving: point.paving,
             cover: 0.0,
             lake: 0.0,
             season: self.season,
@@ -591,20 +587,30 @@ fn comes_too_close(path: &[(Vec2, f32)]) -> bool {
     })
 }
 
-/// Splits the stage into gravel, dirt and tarmac sections with soft joins.
-fn paint_surfaces(count: usize, rng: &mut Rng) -> (Vec<f32>, Vec<f32>) {
-    let (mut tarmac, mut dirt) = (vec![0.0; count], vec![0.0; count]);
+/// Splits the stage into sections of different surfaces with soft joins.
+fn paint_surfaces(count: usize, seed: u32, rng: &mut Rng) -> Vec<Paving> {
+    // Picks between similar surfaces apart from the rest, so that the road's
+    // course does not depend on it.
+    let mut kinds = Rng::stream(seed, 0x5A2D);
+    let mut shares = [(); 4].map(|()| vec![0.0; count]);
     let mut i = (rng.range(250.0, 500.0) / STEP) as usize;
     while i < count {
         let length = (rng.range(180.0, 420.0) / STEP) as usize;
-        let section = if rng.chance(0.45) {
-            &mut tarmac
-        } else {
-            &mut dirt
-        };
+        let hard = rng.chance(0.45);
+        let rarer = kinds.chance(0.42);
         let end = (i + length).min(count);
-        section[i..end].fill(1.0);
+        shares[usize::from(!hard) * 2 + usize::from(rarer)][i..end].fill(1.0);
         i = end + (rng.range(250.0, 600.0) / STEP) as usize;
     }
-    (blur(&tarmac, 2), blur(&dirt, 5))
+    let [tarmac, cobbles, dirt, sand] = shares;
+    let hard = [blur(&tarmac, 2), blur(&cobbles, 2)];
+    let loose = [blur(&dirt, 5), blur(&sand, 5)];
+    (0..count)
+        .map(|i| Paving {
+            tarmac: hard[0][i],
+            cobbles: hard[1][i],
+            dirt: loose[0][i],
+            sand: loose[1][i],
+        })
+        .collect()
 }

@@ -11,7 +11,7 @@ use racer_core::driver::Driver;
 use racer_core::garage::Model;
 use racer_core::glam::{Quat, Vec3};
 use racer_core::rng::Rng;
-use racer_core::scenery::Scenery;
+use racer_core::scenery::{ObstacleKind, Scenery};
 use racer_core::track::{Season, Track};
 use racer_core::vehicle::{Car, Controls, DT, Damage, Impact};
 use racer_core::{lerp, smoothstep, sound};
@@ -576,10 +576,14 @@ impl Race {
         for impact in &impacts {
             stage.view.take_hit(impact, &stage.car);
             self.camera_shake = self.camera_shake.max(impact.severity().sqrt() * 0.5);
-            if let Some(index) = impact.sign {
-                let sign = stage.world.signs[index].clone();
-                let velocity = stage.car.vel * 0.8 + Vec3::Y * 4.0;
-                stage.view.throw(sign.upcast(), Vec3::Y * 0.9, velocity);
+            match impact.struck {
+                ObstacleKind::Solid => {}
+                ObstacleKind::Sign(index) => {
+                    let sign = stage.world.signs[index].clone();
+                    let velocity = stage.car.vel * 0.8 + Vec3::Y * 4.0;
+                    stage.view.throw(sign.upcast(), Vec3::Y * 0.9, velocity);
+                }
+                ObstacleKind::Bush(index) => stage.world.shrubs.flatten(index),
             }
         }
         if !racing {
