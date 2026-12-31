@@ -78,8 +78,13 @@ impl Lookout {
         } else {
             android_report()
         };
+        let low = if self.careful() {
+            " Graphics are set to low."
+        } else {
+            ""
+        };
         let message = match step {
-            Some(step) => format!("It crashed last time while {step}. Graphics are set to low."),
+            Some(step) => format!("It crashed last time while {step}.{low}"),
             // Android remembers what happened to the version before this one.
             None if android.is_some() => "It crashed before this update.".into(),
             None => return None,

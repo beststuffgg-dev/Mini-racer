@@ -36,7 +36,7 @@ impl Pace {
     }
 
     /// Decides to lower the resolution after too many slow frames. Changing it
-    /// stalls the graphics driver and may even crash it, so the caller waits
+    /// stalls the graphics driver, so the caller waits
     /// until the next road is built and then clears `waiting`. It never goes
     /// back up by itself.
     pub fn ease(&mut self, delta: f32) {

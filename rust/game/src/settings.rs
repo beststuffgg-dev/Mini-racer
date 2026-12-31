@@ -25,13 +25,6 @@ impl Quality {
     fn suited_to_device() -> Self {
         if Self::desktop_renderer() {
             Quality::High
-        } else if RenderingServer::singleton()
-            .get_video_adapter_name()
-            .to_string()
-            .contains("PowerVR")
-        {
-            // This driver crashes at the higher levels.
-            Quality::Low
         } else {
             Quality::Medium
         }

@@ -117,7 +117,15 @@ pub fn material(
 }
 
 pub fn sound(samples: &[i16], repeat: bool) -> Gd<AudioStreamWav> {
-    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    // Godot also plays the sample that the loop ends on, and does not check
+    // that there is one. Without the first sample again it reads past the end,
+    // which crashes on phones.
+    let again = samples.first().filter(|_| repeat);
+    let bytes: Vec<u8> = samples
+        .iter()
+        .chain(again)
+        .flat_map(|s| s.to_le_bytes())
+        .collect();
     let mut stream = AudioStreamWav::new_gd();
     stream.set_format(audio_stream_wav::Format::FORMAT_16_BITS);
     stream.set_mix_rate(sound::SAMPLE_RATE as i32);

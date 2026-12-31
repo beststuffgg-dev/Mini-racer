@@ -166,7 +166,7 @@ impl INode3D for Race {
         self.switches = Switches::read();
         self.settings = Settings::load();
         self.settings.season = self.switches.season.unwrap_or(self.settings.season);
-        if self.lookout.crashed_while.is_some() {
+        if self.lookout.careful() {
             self.settings.quality = Quality::Low;
             self.settings.save();
         }
@@ -805,8 +805,7 @@ impl Race {
         if let Some(mut screen) = self.base().get_viewport() {
             screen.set_scaling_3d_scale(scale);
             // Godot's phone renderer sets this up in a way that the rules of
-            // Vulkan forbid, and drivers may crash on. Phones smooth the
-            // finished picture instead.
+            // Vulkan forbid. Phones smooth the finished picture instead.
             let smooth = quality != Quality::Low;
             let desktop = Quality::desktop_renderer();
             screen.set_msaa_3d(if smooth && desktop {
