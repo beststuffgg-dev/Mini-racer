@@ -30,6 +30,7 @@ mod rivals;
 mod rocks;
 mod settings;
 mod stage;
+mod stars;
 mod switches;
 mod trail;
 mod world;

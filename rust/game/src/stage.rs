@@ -9,6 +9,7 @@ use racer_core::ghost::Ghost;
 use racer_core::glam::Vec3;
 use racer_core::rock::Rock;
 use racer_core::scenery::{Board, ObstacleKind, Scenery};
+use racer_core::stars::{self, Targets};
 use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT, Impact};
 
@@ -54,7 +55,11 @@ pub struct Stage {
     pub last_car: Car,
     pub view: CarView,
     trails: Trails,
-    /// The best drive here so far, on show.
+    /// What it takes to get stars.
+    pub targets: Targets,
+    /// What each star is worth outside the career.
+    pub worth: u32,
+    /// The drive to race against, on show.
     ghost: Option<GhostView>,
     /// Those raced against, on circuits.
     pub field: Option<(Field, RivalViews)>,
@@ -83,6 +88,7 @@ impl Stage {
             track,
             scenery,
             field,
+            pace: (pace, par),
             ..
         } = plans;
         let (grid, side) = field.as_ref().map_or((track.start, 0.0), |field| {
@@ -95,9 +101,22 @@ impl Stage {
         let finish = Finish::of(event);
         let view = CarView::build(&setup, &finish);
         let trails = Trails::new(event.season, setup.quality);
-        let ghost = records::ghost(event, model)
-            .filter(|_| field.is_none())
-            .map(|ghost| GhostView::build(ghost, &model.shape(), &car));
+        let targets = setup
+            .entry
+            .map_or_else(|| Targets::of(event.course, par), Entry::targets);
+        let ghost = match setup.entry {
+            // In the career it shows the way to the next star, and once there
+            // are none left, the player's best drive.
+            Some(_) => {
+                let goal = (setup.stars + 1).clamp(2, stars::MOST);
+                let time = targets.time_for(goal).unwrap_or(par);
+                records::ghost(event, model)
+                    .filter(|_| setup.stars == stars::MOST)
+                    .or_else(|| Some(pace.stretched(time / par)))
+            }
+            None => records::ghost(event, model).filter(|_| field.is_none()),
+        };
+        let ghost = ghost.map(|ghost| GhostView::build(ghost, &model.shape(), &car));
         let field = field.map(|field| {
             let views = RivalViews::build(&field, &finish);
             (field, views)
@@ -131,6 +150,8 @@ impl Stage {
             car,
             view,
             trails,
+            targets,
+            worth: stars::worth(par),
             ghost,
             place: field
                 .as_ref()
@@ -399,7 +420,11 @@ impl Stage {
             rivals.update(field, blend);
         }
         if let Some(ghost) = &mut self.ghost {
-            ghost.update(ghost_time.unwrap_or(self.time), ghost_time.is_some());
+            ghost.update(
+                ghost_time.unwrap_or(self.time),
+                ghost_time.is_some(),
+                &self.car,
+            );
         }
     }
 }

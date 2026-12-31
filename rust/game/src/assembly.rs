@@ -19,6 +19,8 @@ pub struct Setup {
     pub event: Event,
     /// In the career.
     pub entry: Option<Entry>,
+    /// How many stars the player has there.
+    pub stars: usize,
     pub model: Model,
     pub owned: Owned,
     pub quality: Quality,

@@ -2,11 +2,13 @@
 
 use racer_core::career::{Entry, Payout};
 use racer_core::field::{NAMES, RIVALS};
+use racer_core::stars::{MOST, Targets};
 use racer_core::track::Course;
 
 use crate::records::{Times, format_time};
 use crate::settings::{setting, thousands};
 use crate::stage::Stage;
+use crate::stars::Row;
 
 /// One line of a table.
 pub struct Line {
@@ -18,7 +20,9 @@ pub struct Line {
 pub struct Results {
     pub title: String,
     pub summary: String,
-    /// What the career event paid.
+    /// How many there are, and what it takes to get one more.
+    pub stars: Option<Row>,
+    /// What the race paid.
     pub earned: String,
     /// Each lap, or each third of a stage.
     pub parts: Vec<Line>,
@@ -31,19 +35,38 @@ impl Results {
         Results {
             title: "Engine failed".into(),
             summary: "Out of the race".into(),
+            stars: None,
             earned: String::new(),
             parts: Vec::new(),
             order: Vec::new(),
         }
     }
 
+    pub fn rate(&mut self, stars: usize, targets: &Targets) {
+        let more = targets.time_for(stars + 1).map(|time| {
+            let time = format_time(time);
+            format!("{} stars: {time}", stars + 1)
+        });
+        self.stars = Some(Row {
+            earned: stars,
+            of: MOST,
+            says: more.unwrap_or_default(),
+        });
+    }
+
+    /// Adds what a race outside the career paid.
+    pub fn pay_outside(&mut self, paid: u32, stars: usize, credits: u32) {
+        let credits = thousands(credits);
+        self.earned = format!("{}. You have {credits}.", prize(paid, stars));
+    }
+
     /// Adds what a career event paid, and what that leaves.
     pub fn pay(&mut self, payout: Payout, credits: u32) {
-        let mut earned = format!("Prize {}", thousands(payout.prize));
+        let mut earned = prize(payout.prize, payout.stars);
         if payout.repairs > 0 {
             earned += &format!(", repairs {}", thousands(payout.repairs));
         }
-        earned += &format!(". You have {} credits.", thousands(credits));
+        earned += &format!(". You have {}.", thousands(credits));
         if !payout.opened.is_empty() {
             let named = |next: &Entry| setting(next.event());
             let opened: Vec<String> = payout.opened.iter().map(named).collect();
@@ -82,6 +105,7 @@ impl Results {
         Results {
             title,
             summary,
+            stars: None,
             earned: String::new(),
             parts: parts(stage.event.course, &stage.splits, &stage.best),
             order: match times {
@@ -111,6 +135,11 @@ impl Results {
             },
         }
     }
+}
+
+fn prize(prize: u32, stars: usize) -> String {
+    let ending = if stars == 1 { "" } else { "s" };
+    format!("Prize {} for {stars} star{ending}", thousands(prize))
 }
 
 /// Everyone's times on a rally stage, quickest first.

@@ -13,6 +13,7 @@ use racer_core::garage::Model;
 use racer_core::glam::Vec3;
 use racer_core::parts::{Fitted, Slot};
 use racer_core::scenery::Scenery;
+use racer_core::stars;
 use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, CarSpec, Controls, DT};
 
@@ -220,16 +221,42 @@ fn every_part_does_what_it_says() {
 }
 
 #[test]
-fn rally_times_fit_their_stages() {
-    let mut off = false;
-    for entry in Entry::all().filter(|entry| entry.event().course == Course::Stage) {
-        let par = entry.par();
+fn star_times_fit_their_events() {
+    let entries: Vec<Entry> = Entry::all().collect();
+    let times = side_by_side(&entries, |entry| {
         let spec = matched(&Model::RALLY_HATCH.spec(), entry.rating());
-        let time = drive(entry.event(), spec, SKILL);
+        let place = place(entry.event());
+        stars::pace(&place.0, &place.1, spec).1
+    });
+    let mut off = false;
+    for (entry, time) in entries.iter().zip(times) {
+        let par = entry.par();
         println!("{:?}: {time:.1} s, par {par}", entry.event());
-        off |= (time / par - 1.0).abs() > 0.03;
+        off |= (time / par - 1.0).abs() > 0.02;
     }
     assert!(!off);
+}
+
+#[test]
+fn every_car_can_set_a_pace_on_random_roads() {
+    let models: Vec<Model> = Model::all().collect();
+    let slow = side_by_side(&models, |model| {
+        let i = model.index();
+        let course = Course::ALL[i % Course::ALL.len()];
+        let season = Season::ALL[i / 5 % Season::ALL.len()];
+        let track = Track::of(on(course, 30 + i as u32, season));
+        let scenery = Scenery::generate(&track);
+        let (ghost, time) = stars::pace(&track, &scenery, model.spec());
+        println!("{model:?} {course:?} {season:?}: {time:.1} s");
+        let sensible = if course == Course::Drag {
+            8.0..25.0
+        } else {
+            60.0..260.0
+        };
+        (!sensible.contains(&time) || ghost.is_empty()).then_some((*model, time))
+    });
+    let slow: Vec<_> = slow.into_iter().flatten().collect();
+    assert!(slow.is_empty(), "{slow:?}");
 }
 
 /// The place that a computer driver comes in at when it takes the player's

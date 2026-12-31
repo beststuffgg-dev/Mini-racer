@@ -6,12 +6,14 @@ use godot::classes::{
     Button, ColorRect, Control, Label, ResourceLoader, ShaderMaterial, Texture2D,
 };
 use godot::prelude::*;
+use racer_core::stars::MOST;
 use racer_core::track::{Course, Event};
 
 use crate::convert;
 use crate::look;
-use crate::menu::Row;
+use crate::menu;
 use crate::settings::{course_id, season_name};
+use crate::stars::{Row, Stars};
 
 /// The picture of a race of this kind.
 pub fn picture_of(event: Event) -> String {
@@ -35,6 +37,7 @@ pub struct Card {
     face: Gd<ShaderMaterial>,
     name: Gd<Label>,
     state: Gd<Label>,
+    stars: Gd<Stars>,
     /// Which picture is on it.
     picture: String,
 }
@@ -63,10 +66,23 @@ impl Card {
         };
         let name = line(94.0, 36, look::INK);
         let state = line(46.0, 24, look::FAINT);
+        let mut stars = Stars::new_alloc();
+        stars.set_anchors_and_offsets_preset(LayoutPreset::BOTTOM_RIGHT);
+        for (side, offset) in [
+            (Side::LEFT, -96.0),
+            (Side::RIGHT, -10.0),
+            (Side::TOP, -46.0),
+            (Side::BOTTOM, -14.0),
+        ] {
+            stars.set_offset(side, offset);
+        }
+        stars.set_mouse_filter(MouseFilter::IGNORE);
+        button.add_child(&stars);
         Card {
             face,
             name,
             state,
+            stars,
             picture: String::new(),
         }
     }
@@ -74,6 +90,16 @@ impl Card {
     pub fn write(&mut self, name: &str, state: &str) {
         self.name.set_text(name);
         self.state.set_text(state);
+    }
+
+    /// Shows how many there are of the most that one event gives.
+    pub fn rate(&mut self, earned: usize) {
+        let row = Row {
+            earned,
+            of: MOST,
+            says: String::new(),
+        };
+        self.stars.bind_mut().show_rows(vec![row]);
     }
 
     pub fn mark(&mut self, chosen: bool, locked: bool) {
@@ -105,7 +131,7 @@ impl Card {
 }
 
 /// Makes cards of the buttons in a row.
-pub fn cards<T: Copy>(row: &Row<T>) -> Vec<(T, Card)> {
+pub fn cards<T: Copy>(row: &menu::Row<T>) -> Vec<(T, Card)> {
     row.iter()
         .map(|(value, button)| (*value, Card::new(button)))
         .collect()

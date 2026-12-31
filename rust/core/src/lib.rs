@@ -39,6 +39,7 @@ pub mod scenery;
 pub mod shade;
 mod single_seater;
 pub mod sound;
+pub mod stars;
 pub mod stock;
 pub mod texture;
 pub mod tombstone;

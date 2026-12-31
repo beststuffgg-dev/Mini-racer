@@ -9,11 +9,13 @@ use racer_core::career::{Entry, opponent};
 use racer_core::city_model::{self, Front};
 use racer_core::field::Field;
 use racer_core::garage::Model;
+use racer_core::ghost::Ghost;
 use racer_core::glam::Vec3;
 use racer_core::lamplight::LampLight;
 use racer_core::mesh::Mesh;
 use racer_core::scenery::Scenery;
 use racer_core::shade::{Caster, ShadeMap};
+use racer_core::stars;
 use racer_core::stock::{self, Woods};
 use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::CarSpec;
@@ -24,6 +26,8 @@ pub struct Plans {
     pub track: Track,
     pub scenery: Scenery,
     pub field: Option<Field>,
+    /// The drive that sets the pace in the player's car, and how long it took.
+    pub pace: (Ghost, f32),
     pub woods: Arc<Woods>,
     pub ground: Vec<Mesh>,
     /// Shadows of the trees. A city has none.
@@ -126,6 +130,7 @@ fn draw_up(brief: &Brief, done: impl Fn()) -> Plans {
         let nerve = brief.entry.map_or(1.0, Entry::nerve);
         Field::line_up(&track, brief.model, tune, nerve)
     });
+    let pace = stars::pace(&track, &scenery, brief.spec.clone());
     done();
     let woods = stock::woods(track.season);
     done();
@@ -149,6 +154,7 @@ fn draw_up(brief: &Brief, done: impl Fn()) -> Plans {
         track,
         scenery,
         field,
+        pace,
         woods,
         ground,
         shade,

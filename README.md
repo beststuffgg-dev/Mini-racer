@@ -9,11 +9,11 @@ Roadway Racer is a small street and rally racing game for Android, Windows and M
 
 ## What is in it
 
-- **Five kinds of race.** Rally stages are driven alone, against the clock and the ghost of your best drive. Circuit, off-road and street races have five rivals. Drag races are a quarter of a mile against one, with the start and the gear changes to time.
+- **Five kinds of race.** Rally stages are driven alone, against the clock and a ghost. Circuit, off-road and street races have five rivals. Drag races are a quarter of a mile against one, with the start and the gear changes to time.
 - **Four seasons.** They change the grip as well as the look: puddles in spring, loose gravel in summer, fallen leaves in autumn, snow and ice in winter.
 - **Day and night.** Every race can be run at either. After dark the country has only the moon and your headlights; by day the city puts out its neon.
 - **81 cars.** At least ten each of hatchbacks, saloons, SUVs, sports cars, racing cars, rally cars, pickups and classics, and one driverless pod that now has a driver. All are shaped after real cars, inside and out, under names of our own. Each has its own weight, power and grip.
-- **A career.** 40 events, a day and a night one for each kind of race in each season, pay credits, which buy cars, upgrades and paint. There is nothing to buy with real money.
+- **A career.** 40 events, a day and a night one for each kind of race in each season, pay credits, which buy cars, upgrades and paint. Quick drives earn two or three stars, which double or triple the prize, and a ghost shows the pace for the next star. Quick races on random roads pay too, but less. There is nothing to buy with real money.
 - **Damage.** Parts bend, come loose and fall off, and it shows in how the car drives.
 - **A radio.** Six stations play synthwave, house, funk, rock, drum and bass, and arcade tunes. The game composes every song itself, so they do not run out.
 

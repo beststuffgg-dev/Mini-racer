@@ -48,6 +48,15 @@ impl Ghost {
         })
     }
 
+    /// The same drive, taking `factor` times as long.
+    pub fn stretched(&self, factor: f32) -> Ghost {
+        let count = (self.poses.len() as f32 * factor).ceil() as usize;
+        let poses = (0..count).filter_map(|i| self.at(i as f32 * INTERVAL / factor));
+        Ghost {
+            poses: poses.collect(),
+        }
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = MARK.to_vec();
         for pose in &self.poses {
@@ -114,6 +123,13 @@ mod tests {
         assert!((ghost.at(0.25).unwrap().pos.x - 5.0).abs() < 1e-3);
         assert_eq!(ghost.at(99.0).unwrap().pos.x, 78.0);
         assert!(Ghost::default().at(1.0).is_none());
+    }
+
+    #[test]
+    fn can_be_slowed_down() {
+        let slow = drive().stretched(1.5);
+        assert!((slow.at(1.5).unwrap().pos.x - 20.0).abs() < 1e-3);
+        assert_eq!(slow.at(99.0).unwrap().pos.x, 78.0);
     }
 
     #[test]

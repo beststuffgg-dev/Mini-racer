@@ -1,4 +1,4 @@
-//! The see-through car that repeats the best drive.
+//! The see-through car that repeats a drive.
 
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{ArrayMesh, MeshInstance3D};
@@ -13,6 +13,9 @@ use racer_core::wheel;
 
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::effects::UNREFLECTED;
+
+/// Metres from the player's car at which it can be seen.
+const CLEAR: f32 = 2.5;
 
 pub struct GhostView {
     pub root: Gd<MeshInstance3D>,
@@ -57,10 +60,13 @@ impl GhostView {
         GhostView { root, ghost, drop }
     }
 
-    /// Shows the ghost as it was at `time`.
-    pub fn update(&mut self, time: f32, shown: bool) {
-        self.root.set_visible(shown);
-        if let Some(pose) = self.ghost.at(time) {
+    /// Shows the ghost as it was at `time`, unless it is inside `car`.
+    pub fn update(&mut self, time: f32, shown: bool, car: &Car) {
+        let pose = self.ghost.at(time);
+        let clear = |pose: &Pose| pose.pos.distance(car.pos) > CLEAR;
+        self.root
+            .set_visible(shown && pose.as_ref().is_some_and(clear));
+        if let Some(pose) = pose {
             self.stand(pose);
         }
     }

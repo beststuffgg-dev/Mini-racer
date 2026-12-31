@@ -315,6 +315,7 @@ impl Race {
         Setup {
             event: self.event(),
             entry: self.entry,
+            stars: self.entry.map_or(0, |entry| self.career.stars(entry)),
             model,
             owned: self.career.owned(model).copied().unwrap_or_default(),
             quality: self.settings.quality,
@@ -601,26 +602,32 @@ impl Race {
         match stage.judge() {
             None => {}
             Some(Turn::Lost) => self.put_back_on_road(),
-            Some(Turn::EngineDied) => self.finish(&Results::broken_down()),
+            Some(Turn::EngineDied) => self.finish(Results::broken_down()),
             Some(Turn::Finished) => {
                 let mut results = Results::of(stage);
+                let stars = stage.targets.stars(stage.time);
+                results.rate(stars, &stage.targets);
                 if let Some(entry) = stage.entry() {
-                    let place = stage.final_place();
-                    let payout = self.career.finish(entry, place, &stage.car.damage);
-                    profile::save(&self.career);
+                    let (place, damage) = (stage.final_place(), &stage.car.damage);
+                    let payout = self.career.finish(entry, place, stage.time, damage);
                     results.pay(payout, self.career.credits);
+                } else {
+                    let prize = stage.worth * stars as u32;
+                    self.career.earn(prize);
+                    results.pay_outside(prize, stars, self.career.credits);
                 }
+                profile::save(&self.career);
                 if stage.best.total().is_none_or(|best| stage.time < best) && !self.switches.demo {
                     records::save(stage.event, stage.model, &stage.splits, &stage.recording);
                 }
                 let time = format_time(stage.time);
                 godot_print!("{} finished in {time}", self.name());
-                self.finish(&results);
+                self.finish(results);
             }
         }
     }
 
-    fn finish(&mut self, results: &Results) {
+    fn finish(&mut self, results: Results) {
         self.phase = Phase::Finished;
         self.hud.set_visible(false);
         self.input.let_go_of_all();

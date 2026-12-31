@@ -68,7 +68,8 @@ pub struct HudState {
     pub start: f32,
     pub finish: f32,
     pub time: f32,
-    pub best: Option<f32>,
+    /// The most stars that can still be had, and until when.
+    pub goal: (usize, Option<f32>),
     /// Difference to the best time at the last split, while it is shown.
     pub split: Option<f32>,
     pub speed_kmh: f32,
@@ -267,10 +268,11 @@ impl Hud {
             INK,
             LEFT,
         );
-        let best = state.best.map_or("No best time yet".into(), |t| {
-            format!("Best {}", format_time(t))
-        });
-        self.text(&best, Vector2::new(left + 16.0, 110.0), 22, FAINT, LEFT);
+        let goal = match state.goal {
+            (stars, Some(until)) => format!("{stars} stars: {}", format_time(until)),
+            _ => "1 star to finish".into(),
+        };
+        self.text(&goal, Vector2::new(left + 16.0, 110.0), 22, ACCENT, LEFT);
         let mut top = 128.0;
         if let Some(standing) = &state.standing {
             self.panel(Vector2::new(left, top), Vector2::new(214.0, 64.0));

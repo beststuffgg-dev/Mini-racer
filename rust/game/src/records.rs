@@ -100,6 +100,7 @@ pub fn ghost(event: Event, car: Model) -> Option<Ghost> {
 }
 
 pub fn format_time(seconds: f32) -> String {
-    let tenths = (seconds.max(0.0) * 10.0).floor() as u32;
+    // The little more keeps whole tenths whole.
+    let tenths = (seconds.max(0.0) * 10.0 + 0.001).floor() as u32;
     format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
 }

@@ -57,7 +57,7 @@ impl Race {
             start: stage.track.start,
             finish: stage.track.finish,
             time: stage.time,
-            best: stage.best.total(),
+            goal: stage.targets.within_reach(stage.time),
             split: stage.split(),
             speed_kmh: stage.car.speed() * 3.6,
             gear: stage.car.gear,

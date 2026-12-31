@@ -515,6 +515,10 @@ unique_name_in_owner = true
 theme_override_font_sizes/font_size = 26
 autowrap_mode = 3
 
+[node name="StarTimes" type="Stars" parent="UI/Menu/Events/Items/Foot/Text"]
+unique_name_in_owner = true
+mouse_filter = 2
+
 [node name="CareerPrize" type="Label" parent="UI/Menu/Events/Items/Foot/Text"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
@@ -1402,10 +1406,19 @@ size_flags_vertical = 4
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Results"]
 theme_override_constants/separation = 12
 
-[node name="ResultsTitle" type="Label" parent="UI/Menu/Results/Items"]
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Results/Items"]
+theme_override_constants/separation = 32
+
+[node name="ResultsTitle" type="Label" parent="UI/Menu/Results/Items/Head"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
 theme_override_font_sizes/font_size = 56
+
+[node name="Stars" type="Stars" parent="UI/Menu/Results/Items/Head"]
+unique_name_in_owner = true
+mouse_filter = 2
+size_flags_horizontal = 3
+star = 32.0
 
 [node name="Summary" type="Label" parent="UI/Menu/Results/Items"]
 unique_name_in_owner = true

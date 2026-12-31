@@ -109,9 +109,9 @@ A test tries every part on every car where it should help and fails if it does n
 | Source or cost | Value `[P]` | Reason |
 | --- | --- | --- |
 | To start with | 500 and the rally hatch | The cheapest part at once, to learn what the garage does |
-| Win an event | 1,000 in summer, up to 2,000 in winter | Sets the scale for all prices |
+| Win an event | 1,000 a star in summer, up to 2,000 in winter | Sets the scale for all prices |
 | 2nd, 3rd, any other place | 60%, 45%, 30% | A bad race still moves you forward |
-| Another win of the same event | 50% | Stops grinding one event being the best option |
+| Another drive in an event already won, without a new star | 50% | Stops grinding one event being the best option |
 | Repairs | Up to 40% of the prize | Crashing costs, but never leaves you with less |
 | Parts | 400 to 2,800 | Half a win to nearly three |
 | Cars slower than the first one | 900 to 4,000 | A change of style for a win or two |
@@ -119,6 +119,10 @@ A test tries every part on every car where it should help and fails if it does n
 | The two fastest cars | 41,000 and 50,000 | Long-term goal |
 
 Each kind of race has four events, one for each season: summer, spring, autumn and winter. The next one opens with a third place, or a win in a drag race. Rally places are decided by five set times. Outside the career, any car can be tried.
+
+Every finish earns one to three stars, by time. Each star pays the prize for the place once `[P]`. The pace is that of a careful computer driver: in a car like the rivals' for career events, and in your own for random roads. Two stars take 99% of its time and three stars 93% `[P]`; on the first three rally stages by day and at night there is up to 6% more time. In drag races the pace is perfect timing, and the shares are 108% and 103.5% `[P]`. An event that is already won pays half, unless it brings a new star. Random races pay 2 credits a star for each second of the pace, 50 at the least `[P]`, so about 240 for one star on a stage, against 300 to 1,000 in the easiest career event.
+
+In the career a ghost drives at the pace of the next star. With three stars it is your own best drive.
 
 What counts as broken: a player who cannot afford anything after three races, or one setup that wins every discipline.
 

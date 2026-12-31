@@ -10,14 +10,16 @@ use racer_core::figures::Figures;
 use racer_core::garage::{Model, PAINTS};
 use racer_core::parts::{Fitted, Slot};
 use racer_core::roster::Class;
+use racer_core::stars::MOST;
 use racer_core::track::Course;
 
 use crate::bars::{self, Bars};
 use crate::cards::{Card, cards, on_show, picture_of, typical};
-use crate::menu::{Choice, Row, mark, row};
+use crate::menu::{self, Choice, mark, row};
 use crate::records::format_time;
 use crate::results::ordinal;
 use crate::settings::{conditions, course_name, rules, season_name, setting, thousands};
+use crate::stars::{Row, Stars};
 
 /// The most parts there are for one slot.
 const OPTIONS: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
@@ -40,11 +42,11 @@ pub struct CareerPages {
     kinds: Vec<(Course, Card)>,
     steps: Vec<(usize, Card)>,
     lots: Vec<(Lot, Card)>,
-    times: Row<bool>,
-    classes: Row<Class>,
-    paints: Row<usize>,
-    slots: Row<Slot>,
-    options: Row<usize>,
+    times: menu::Row<bool>,
+    classes: menu::Row<Class>,
+    paints: menu::Row<usize>,
+    slots: menu::Row<Slot>,
+    options: menu::Row<usize>,
     /// The event looked at.
     pub entry: Entry,
     pub lot: Lot,
@@ -200,11 +202,11 @@ impl CareerPages {
     }
 
     fn show_kinds(&mut self, career: &Career) {
-        let title = format!("Career, {} of {EVENTS} won", career.wins());
+        let title = format!("Career, {} of {} stars", career.all_stars(), EVENTS * MOST);
         self.write("%CareerTitle", &title);
         for (course, card) in &mut self.kinds {
-            let (won, all) = career.wins_in(*course);
-            card.write(course_name(*course), &format!("{won} of {all} won"));
+            let (stars, all) = (career.stars_in(*course), EVENTS * MOST / Course::ALL.len());
+            card.write(course_name(*course), &format!("{stars} of {all} stars"));
         }
     }
 
@@ -237,6 +239,7 @@ impl CareerPages {
         for (step, card) in &mut self.steps {
             let other = Entry::of(event.course, *step, entry.is_second());
             card.write(&capital(season_name(SEASONS[*step])), &state(other));
+            card.rate(career.stars(other));
             card.mark(*step == entry.step(), !career.is_open(other));
         }
         mark(&mut self.times, &event.night);
@@ -256,8 +259,14 @@ impl CareerPages {
             } else {
                 format!(" {needed} opens {}.", closed.join(" and "))
             };
-            let half = if career.place(entry) == Some(1) { 2 } else { 1 };
-            format!("1st pays {}.{opens}", thousands(entry.prize(1) / half))
+            let worth = entry.prize(1);
+            let won = career.place(entry) == Some(1);
+            let pays = match (won, career.stars(entry)) {
+                (true, MOST) => format!("{} a star", thousands(worth / 2)),
+                (true, _) => format!("{} a star, half without a new one", thousands(worth)),
+                (false, _) => format!("{} a star", thousands(worth)),
+            };
+            format!("1st pays {pays}.{opens}")
         } else {
             let before = entry.before().map_or(String::new(), |e| setting(e.event()));
             format!("Finish {before} {needed} to open this.")
@@ -274,6 +283,19 @@ impl CareerPages {
                 format!("Rivals rated {theirs:.0}. {name}, rated {mine:.0}.")
             }
         };
+        let targets = entry.targets();
+        let took = [
+            "to finish".into(),
+            format_time(targets.two),
+            format_time(targets.three),
+        ];
+        let rows = took.into_iter().zip(1..).map(|(says, stars)| Row {
+            earned: stars,
+            of: stars,
+            says,
+        });
+        let mut stars = self.root.get_node_as::<Stars>("%StarTimes");
+        stars.bind_mut().show_rows(rows.collect());
         self.write("%CareerPrize", &format!("{against} {prize}"));
         self.set_button("%CareerGo", if open { "Race" } else { "Locked" }, open);
     }

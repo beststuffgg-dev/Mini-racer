@@ -19,6 +19,7 @@ use crate::results::{Line, Results};
 use crate::settings::{
     Loudness, Quality, Resolution, Settings, Steering, Vibration, conditions, rules,
 };
+use crate::stars::Stars;
 
 /// Something picked from the menu.
 #[derive(Clone, Copy)]
@@ -354,7 +355,7 @@ impl Menu {
         self.open(Page::Paused);
     }
 
-    pub fn open_results(&mut self, results: &Results, in_career: bool) {
+    pub fn open_results(&mut self, results: Results, in_career: bool) {
         for (button, shown) in [("%Another", !in_career), ("%ToCareer", in_career)] {
             let mut button = self.root.get_node_as::<Control>(button);
             button.set_visible(shown);
@@ -363,6 +364,11 @@ impl Menu {
         self.root
             .get_node_as::<Control>("%Earned")
             .set_visible(!results.earned.is_empty());
+        let mut stars = self.root.get_node_as::<Stars>("%Stars");
+        stars.set_visible(results.stars.is_some());
+        stars
+            .bind_mut()
+            .show_rows(results.stars.into_iter().collect());
         self.write("%ResultsTitle", &results.title);
         self.write("%Summary", &results.summary);
         self.fill("%Parts", &results.parts);

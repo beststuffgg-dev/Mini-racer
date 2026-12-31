@@ -1,9 +1,11 @@
-//! The main game: forty events, the credits they pay and the cars they buy.
+//! The main game: forty events, the stars and credits they give, and the cars
+//! those buy.
 
 use crate::figures::{Figures, matched};
 use crate::garage::Model;
 use crate::parts::{Fitted, Slot};
 use crate::roster::Class;
+use crate::stars::{self, Targets};
 use crate::track::{Course, Event, Season};
 use crate::vehicle::{CarSpec, Damage};
 
@@ -51,9 +53,21 @@ const SECOND_SEEDS: [[u32; 4]; Course::ALL.len()] = [
     [5, 2, 8, 13],
     [6, 3, 9, 8],
 ];
-/// What a good drive through each rally stage takes, in seconds, and through
-/// the second ones.
-pub const PARS: [[f32; 4]; 2] = [[118.0, 123.5, 119.0, 125.5], [113.0, 133.0, 119.0, 131.0]];
+/// What [`stars::pace`] takes for each event, in seconds, in a car like the
+/// rivals'.
+#[rustfmt::skip]
+pub const PARS: [f32; EVENTS] = [
+    118.0, 123.5, 119.0, 125.5,
+    102.6, 126.7, 116.2, 123.5,
+    131.8, 123.0, 117.7, 118.1,
+    117.3, 126.9, 115.5, 114.9,
+    12.1, 11.9, 11.4, 11.4,
+    113.0, 133.0, 119.0, 131.0,
+    94.0, 117.4, 101.1, 118.3,
+    117.9, 129.5, 106.5, 113.3,
+    114.7, 142.5, 135.8, 120.1,
+    11.9, 11.6, 11.2, 11.2,
+];
 /// Times of the others on a rally stage, compared to that.
 const PACES: [f32; 5] = [1.0, 1.03, 1.06, 1.1, 1.15];
 /// How much slower they all are in the first to fourth event.
@@ -140,15 +154,31 @@ impl Entry {
         (prize as f32 * RAISES[self.step()] * more / 10.0).round() as u32 * 10
     }
 
-    /// What a good drive takes, if it is a rally stage.
+    /// What the driver who sets the pace takes, in a car like the rivals'.
     pub fn par(self) -> f32 {
-        PARS[usize::from(self.is_second())][self.step()]
+        PARS[self.0]
+    }
+
+    /// How much more time there is on a rally stage, where nobody else shows
+    /// how quick it can be done.
+    fn ease(self) -> f32 {
+        if self.event().course == Course::Stage {
+            EASE[self.step()]
+        } else {
+            1.0
+        }
+    }
+
+    /// The times that earn stars. They allow only half as much extra time as
+    /// it takes to win.
+    pub fn targets(self) -> Targets {
+        Targets::of(self.event().course, self.par() * self.ease().sqrt())
     }
 
     /// The times to beat on a rally stage, quickest first.
     pub fn times(self) -> Option<[f32; 5]> {
         (self.event().course == Course::Stage)
-            .then(|| PACES.map(|pace| pace * self.par() * EASE[self.step()]))
+            .then(|| PACES.map(|pace| pace * self.par() * self.ease()))
     }
 }
 
@@ -176,6 +206,7 @@ impl Owned {
 /// What an event brought in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Payout {
+    pub stars: usize,
     pub prize: u32,
     pub repairs: u32,
     /// The events that opened with this result.
@@ -187,6 +218,8 @@ pub struct Career {
     pub credits: u32,
     /// The best place in each event.
     places: [Option<usize>; EVENTS],
+    /// The most stars in each event.
+    stars: [usize; EVENTS],
     cars: [Option<Owned>; Model::COUNT],
 }
 
@@ -197,6 +230,7 @@ impl Default for Career {
         Career {
             credits: START_CREDITS,
             places: [None; EVENTS],
+            stars: [0; EVENTS],
             cars,
         }
     }
@@ -207,6 +241,22 @@ impl Career {
         self.places[entry.0]
     }
 
+    /// The most stars so far. Events done before there were any count for one.
+    pub fn stars(&self, entry: Entry) -> usize {
+        let least = usize::from(self.place(entry).is_some());
+        self.stars[entry.0].max(least)
+    }
+
+    pub fn all_stars(&self) -> usize {
+        Entry::all().map(|entry| self.stars(entry)).sum()
+    }
+
+    /// Stars in events of one kind.
+    pub fn stars_in(&self, course: Course) -> usize {
+        let events = Entry::all().filter(|entry| entry.event().course == course);
+        events.map(|entry| self.stars(entry)).sum()
+    }
+
     pub fn is_open(&self, entry: Entry) -> bool {
         entry.before().is_none_or(|before| {
             self.place(before)
@@ -214,24 +264,15 @@ impl Career {
         })
     }
 
-    pub fn wins(&self) -> usize {
-        self.places.iter().filter(|p| **p == Some(1)).count()
-    }
-
-    /// Wins in events of one kind, and how many such events there are.
-    pub fn wins_in(&self, course: Course) -> (usize, usize) {
-        let events = Entry::all().filter(|entry| entry.event().course == course);
-        let won = events.filter(|entry| self.place(*entry) == Some(1)).count();
-        (won, EVENTS / Course::ALL.len())
-    }
-
-    /// The event of a kind to go for: the first open one that is not won yet.
+    /// The event of a kind to go for: the first open one that is not won yet,
+    /// or else one that still has stars to give.
     pub fn next_up(&self, course: Course) -> Entry {
-        let events = (0..SEASONS.len())
-            .flat_map(|step| [false, true].map(|second| Entry::of(course, step, second)));
-        events
-            .into_iter()
-            .find(|entry| self.is_open(*entry) && self.place(*entry) != Some(1))
+        let mut open = (0..SEASONS.len())
+            .flat_map(|step| [false, true].map(|second| Entry::of(course, step, second)))
+            .filter(|entry| self.is_open(*entry));
+        let mut again = open.clone();
+        open.find(|entry| self.place(*entry) != Some(1))
+            .or_else(|| again.find(|entry| self.stars(*entry) < stars::MOST))
             .unwrap_or(Entry::of(course, 0, false))
     }
 
@@ -315,17 +356,21 @@ impl Career {
         enough
     }
 
-    /// Settles an event. A win that is not the first pays half.
-    pub fn finish(&mut self, entry: Entry, place: usize, damage: &Damage) -> Payout {
+    /// Settles an event. Each star pays the prize for the place once. Events
+    /// that were won before pay half, unless there are more stars than ever.
+    pub fn finish(&mut self, entry: Entry, place: usize, time: f32, damage: &Damage) -> Payout {
+        let stars = entry.targets().stars(time);
         let closed: Vec<Entry> = entry.opens().filter(|next| !self.is_open(*next)).collect();
-        let again = self.place(entry) == Some(1);
-        let prize = entry.prize(place) / if again { 2 } else { 1 };
+        let again = self.place(entry) == Some(1) && stars <= self.stars(entry);
+        let prize = entry.prize(place) / if again { 2 } else { 1 } * stars as u32;
         let harm = damage.engine + damage.wheels.iter().sum::<f32>() / 4.0;
         let repairs = (600.0 * harm).min(prize as f32 * DEAREST) as u32 / 10 * 10;
         self.credits += prize - repairs;
         let best = &mut self.places[entry.0];
         *best = Some(best.map_or(place, |best| best.min(place)));
+        self.stars[entry.0] = self.stars[entry.0].max(stars);
         Payout {
+            stars,
             prize,
             repairs,
             opened: closed
@@ -335,12 +380,20 @@ impl Career {
         }
     }
 
+    /// Pays for a race outside the career.
+    pub fn earn(&mut self, prize: u32) {
+        self.credits += prize;
+    }
+
     /// Everything as lines of text, to keep in a file.
     pub fn to_text(&self) -> String {
         let mut text = format!("credits {}\n", self.credits);
         for (i, place) in self.places.iter().enumerate() {
             if let Some(place) = place {
                 text += &format!("place {i} {place}\n");
+            }
+            if self.stars[i] > 0 {
+                text += &format!("stars {i} {}\n", self.stars[i]);
             }
         }
         for car in Model::all() {
@@ -373,6 +426,10 @@ impl Career {
             ["place", entry, place] => {
                 let place = place.parse().ok().filter(|place| *place > 0)?;
                 *self.places.get_mut(entry.parse::<usize>().ok()?)? = Some(place);
+            }
+            ["stars", entry, count] => {
+                let count = count.parse().ok().filter(|count| *count <= stars::MOST)?;
+                *self.stars.get_mut(entry.parse::<usize>().ok()?)? = count;
             }
             ["car", id, paint] => {
                 let paint = paint.parse().ok()?;
@@ -410,6 +467,9 @@ mod tests {
         Model::from_id("muscle").unwrap()
     }
 
+    /// Good for one star only.
+    const SLOW: f32 = 400.0;
+
     #[test]
     fn a_good_place_opens_the_next_event() {
         let mut career = Career::default();
@@ -417,7 +477,7 @@ mod tests {
         assert_eq!(open(&career), 5);
         let fine = Damage::default();
         let mut opened = |entry, place| {
-            let opened = career.finish(Entry(entry), place, &fine).opened;
+            let opened = career.finish(Entry(entry), place, SLOW, &fine).opened;
             opened.iter().map(|entry| entry.0).collect::<Vec<_>>()
         };
         assert_eq!(opened(0, 4), []);
@@ -430,8 +490,8 @@ mod tests {
         assert_eq!(opened(3, 1), [23]);
         assert_eq!(opened(23, 1), []);
         assert_eq!(open(&career), 10);
-        assert_eq!(career.wins(), 4);
-        assert_eq!(career.wins_in(Course::Stage), (3, 8));
+        assert_eq!(career.all_stars(), 4);
+        assert_eq!(career.stars_in(Course::Stage), 3);
         assert_eq!(career.next_up(Course::Stage), Entry(20));
         assert_eq!(career.next_up(Course::Street), Entry(12));
     }
@@ -469,20 +529,46 @@ mod tests {
     fn events_pay_and_repairs_never_eat_it_all() {
         let mut career = Career::default();
         let mut wreck = Damage::default();
-        assert_eq!(career.finish(Entry(4), 1, &wreck).prize, 1000);
-        assert_eq!(career.finish(Entry(4), 1, &wreck).prize, 500);
+        assert_eq!(career.finish(Entry(4), 1, SLOW, &wreck).prize, 1000);
+        assert_eq!(career.finish(Entry(4), 1, SLOW, &wreck).prize, 500);
         wreck.engine = 0.9;
         wreck.wheels = [1.0; 4];
-        let payout = career.finish(Entry(4), 6, &wreck);
+        let payout = career.finish(Entry(4), 6, SLOW, &wreck);
         assert_eq!((payout.prize, payout.repairs), (150, 60));
         assert_eq!(career.credits, 500 + 1500 + 90);
+    }
+
+    #[test]
+    fn stars_multiply_the_prize() {
+        let mut career = Career::default();
+        let (entry, fine) = (Entry(4), Damage::default());
+        let targets = entry.targets();
+        let mut drive = |place, time| {
+            let payout = career.finish(entry, place, time, &fine);
+            (payout.stars, payout.prize)
+        };
+        assert_eq!(drive(3, targets.two), (2, 900));
+        assert_eq!(drive(1, SLOW), (1, 1000));
+        // Won before, but never with this many stars.
+        assert_eq!(drive(1, targets.three), (3, 3000));
+        assert_eq!(drive(1, targets.three), (3, 1500));
+        assert_eq!(career.stars(entry), 3);
+        assert_eq!(career.next_up(Course::Circuit), Entry(24));
+    }
+
+    #[test]
+    fn careers_from_before_stars_have_one_for_each_event() {
+        let career = Career::from_text("place 0 1\nplace 1 4\nstars 2 9");
+        assert_eq!(career.all_stars(), 2);
+        // The first event was won, but has more stars to give.
+        assert_eq!(career.next_up(Course::Stage), Entry(20));
     }
 
     #[test]
     fn three_poor_races_pay_for_a_part() {
         let mut career = Career::default();
         for _ in 0..3 {
-            career.finish(Entry(0), 6, &Damage::default());
+            career.finish(Entry(0), 6, SLOW, &Damage::default());
         }
         let cheapest = Slot::ALL.map(|slot| slot.parts()[1].price);
         assert!(career.credits >= *cheapest.iter().max().unwrap());
@@ -508,7 +594,7 @@ mod tests {
             credits: 9000,
             ..Career::default()
         };
-        career.finish(Entry(7), 2, &Damage::default());
+        career.finish(Entry(7), 2, 1.0, &Damage::default());
         assert!(career.buy_car(muscle()));
         assert!(!career.buy_car(muscle()));
         assert!(career.fit(muscle(), Slot::Tyres, 4));
