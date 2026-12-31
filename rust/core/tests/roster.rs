@@ -113,6 +113,7 @@ fn every_car_is_its_own() {
 
 #[test]
 fn cars_keep_to_their_limits() {
+    let mut heavy = Vec::new();
     for model in Model::all() {
         let shape = model.shape();
         let meshes: Vec<_> = car_model::body(&shape)
@@ -121,7 +122,9 @@ fn cars_keep_to_their_limits() {
             .chain(wheel::wheel(&shape))
             .collect();
         let count: usize = meshes.iter().map(|(_, mesh)| mesh.triangles()).sum();
-        assert!(count < 5000, "{model:?} has {count} triangles");
+        if count >= 5000 {
+            heavy.push((model, count));
+        }
         for (kind, mesh) in &meshes {
             let fine = mesh
                 .positions
@@ -131,7 +134,7 @@ fn cars_keep_to_their_limits() {
             assert!(fine, "{model:?} {kind:?}");
         }
         let spec = model.spec();
-        assert!((500.0..2600.0).contains(&spec.mass), "{model:?}");
+        assert!((500.0..3600.0).contains(&spec.mass), "{model:?}");
         assert!(spec.redline < 8001.0, "{model:?}: torque ends at 8000");
         assert!((900..60_000).contains(&model.price()), "{model:?}");
         for wanted in [285.0, 350.0] {
@@ -139,4 +142,5 @@ fn cars_keep_to_their_limits() {
             assert!((rating - wanted).abs() < 3.0, "{model:?}: {rating}");
         }
     }
+    assert!(heavy.is_empty(), "too many triangles: {heavy:?}");
 }

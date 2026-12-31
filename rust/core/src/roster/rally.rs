@@ -24,7 +24,7 @@ pub(super) const CARS: [Car; 10] = [
     built("ternary", "Ternary Raid", Class::Rally, &TERNARY,
         Drive { mass: 1820.0, horsepower: 400.0, redline: 6800.0, pull: Pull::Low, front: 0.4, grip: 1.47, travel: 0.42, drag: 0.9, top: 215.0, voice: EngineVoice::SIX, ..RALLY_DRIVE }),
     built("pikebreaker", "Pikebreaker", Class::Rally, &PIKEBREAKER,
-        Drive { mass: 960.0, horsepower: 600.0, redline: 7800.0, pull: Pull::Even, front: 0.4, grip: 1.68, downforce: 3.2, brakes: 18.4, stiff: 1.35, travel: 0.22, drag: 0.84, top: 250.0, ..RALLY_DRIVE }),
+        Drive { mass: 960.0, horsepower: 560.0, redline: 7800.0, pull: Pull::Even, front: 0.4, grip: 1.68, downforce: 3.2, brakes: 18.4, stiff: 1.35, travel: 0.22, drag: 0.84, top: 250.0, ..RALLY_DRIVE }),
 ];
 
 const PLATE: Finish = Finish::Plain([0.8, 0.8, 0.76]);
@@ -623,7 +623,7 @@ const FROSTBITE: Blueprint = Blueprint {
         // A wide grille in chrome, with a round lamp at each end.
         plate(Part::FrontBumper, View::Front, &[(-0.41, 0.56), (0.41, 0.56), (0.46, 0.75), (-0.46, 0.75)], 0.012, Finish::Chrome),
         plate(Part::FrontBumper, View::Front, &[(-0.39, 0.575), (0.39, 0.575), (0.44, 0.735), (-0.44, 0.735)], 0.022, Finish::Black),
-        row(Part::FrontBumper, 3, [0.0, 0.048, 0.0], &Detail::Plate {
+        row(Part::FrontBumper, 2, [0.0, 0.06, 0.0], &Detail::Plate {
             view: View::Front, outline: &[(-0.39, 0.592), (0.39, 0.592), (0.39, 0.602), (-0.39, 0.602)], raise: 0.03, finish: Finish::Chrome,
         }),
         round(Part::FrontBumper, View::Front, (0.565, 0.675), 0.088, 0.05, Finish::HeadLamp, Finish::Chrome),
@@ -637,7 +637,7 @@ const FROSTBITE: Blueprint = Blueprint {
         // Bright strips along the sills.
         plate(Part::Shell, View::Side, &[(1.22, 0.3), (2.94, 0.3), (2.94, 0.325), (1.22, 0.325)], 0.01, Finish::Chrome),
         // Slots in the pillars.
-        row(Part::Shell, 3, [0.05, -0.012, 0.0], &Detail::Plate {
+        row(Part::Shell, 2, [0.06, -0.014, 0.0], &Detail::Plate {
             view: View::Side, outline: &[(3.3, 1.03), (3.325, 1.03), (3.26, 1.13), (3.235, 1.13)], raise: 0.008, finish: Finish::Black,
         }),
         // Tall lamps on the ends of the rear wings.

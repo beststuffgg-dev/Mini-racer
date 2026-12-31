@@ -1222,7 +1222,6 @@ const TROPHY: Blueprint = Blueprint {
         plate(Shell, Rear, rect!(-0.86, 1.14, 0.86, 1.36), 0.012, Black),
         plate(Shell, Rear, rect!(0.62, 1.18, 0.84, 1.32), 0.024, TailLamp),
         plate(Shell, Rear, rect!(-0.17, 1.2, 0.17, 1.31), 0.024, PLATE),
-        block(LampPod, [0.0, 2.0, 3.2], [0.3, 0.05, 0.04], 0.0, AMBER),
         tube(RearBumper, &[[-0.6, 1.1, 5.3], [-0.56, 0.86, 5.5], [0.56, 0.86, 5.5], [0.6, 1.1, 5.3]], 0.034, Accent),
         // Long arms, axle and dampers.
         drum(Shell, [0.62, 0.62, 2.9], [0.74, 0.5, 4.1], 0.065, Plain([0.7, 0.7, 0.7])),

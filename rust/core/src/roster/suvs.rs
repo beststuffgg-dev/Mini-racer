@@ -840,7 +840,6 @@ const ESCARP: Blueprint = Blueprint {
         (Shell, plate(Side, &[(4.6, 0.91), (4.76, 0.91), (4.76, 1.14), (4.55, 1.115)], 0.026, TailLamp)),
         (Shell, plate(Rear, &rect(-0.27, 0.890, 0.27, 1.000), 0.012, PLATE)),
         (RearBumper, plate(Rear, &[(-0.7, 0.33), (0.7, 0.33), (0.62, 0.5), (-0.62, 0.5)], 0.014, Black)),
-        (RearBumper, plate(Rear, &rect(0.62, 0.55, 0.8, 0.59), 0.014, TailLamp)),
         (Shell, row(2, [0.11, 0.0, 0.0], &drum([0.44, 0.37, 4.6], [0.44, 0.37, 4.95], 0.045, Chrome))),
     ],
     decals: &[

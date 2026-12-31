@@ -363,8 +363,8 @@ const BEACON: Blueprint = Blueprint {
         (Part::Shell, top(&[(-0.76, 1.65), (0.76, 1.65), (0.78, 1.73), (-0.78, 1.73)], 0.006, Finish::Black)),
         // A strip and a band of squares along the doors.
         (Part::Shell, side(&rect(1.5, 0.5, 3.5, 0.545), 0.012, Finish::Black)),
-        (Part::Shell, row(8, [0.22, 0.0, 0.0], &side(&rect(1.75, 0.63, 1.86, 0.69), 0.004, Finish::Black))),
-        (Part::Shell, row(8, [0.22, 0.0, 0.0], &side(&rect(1.86, 0.69, 1.97, 0.75), 0.004, Finish::Black))),
+        (Part::Shell, row(7, [0.22, 0.0, 0.0], &side(&rect(1.75, 0.63, 1.86, 0.69), 0.004, Finish::Black))),
+        (Part::Shell, row(7, [0.22, 0.0, 0.0], &side(&rect(1.86, 0.69, 1.97, 0.75), 0.004, Finish::Black))),
         (Part::Shell, side(&rect(2.895, 1.0, 3.005, 1.347), 0.004, Finish::Black)),
         (Part::Shell, side(&[(1.95, 0.962), (3.95, 0.992), (3.95, 1.01), (1.95, 0.98)], 0.01, Finish::Black)),
         // The sign on the roof, which is not lit.
