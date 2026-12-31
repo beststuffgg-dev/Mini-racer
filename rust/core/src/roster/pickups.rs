@@ -892,11 +892,9 @@ const STEPPE: Blueprint = Blueprint {
         ..Inside::PLAIN
     },
     details: &[
-        // Round lamps beside a black grille with three bars and a ring.
+        // Round lamps beside a black grille with three bars.
         plate(FrontBumper, Front, rect!(-0.46, 1.03, 0.46, 1.31), 0.012, Black),
         row!(3, [0.0, 0.08, 0.0], block(FrontBumper, [0.0, 1.09, -0.01], [0.88, 0.028, 0.05], 0.0, Chrome)),
-        drum(FrontBumper, [0.0, 1.17, 0.0], [0.0, 1.17, -0.05], 0.105, Chrome),
-        drum(FrontBumper, [0.0, 1.17, -0.05], [0.0, 1.17, -0.056], 0.085, Black),
         round(FrontBumper, Front, (0.655, 1.17), 0.112, 0.025, HeadLamp, Black),
         plate(FrontBumper, Front, rect!(0.52, 0.99, 0.79, 1.015), 0.016, HeadLamp),
         // The bumper with its wide mouth, and a plate below.
