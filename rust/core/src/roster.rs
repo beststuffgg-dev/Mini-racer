@@ -12,7 +12,9 @@ mod suvs;
 
 use glam::Vec3;
 
-use crate::blueprint::{Blueprint, Decal, Detail, Finish, View};
+use crate::blueprint::{
+    Blueprint, Cowl, Decal, Detail, Finish, Helm, Inlay, Inside, Lever, Seats, View,
+};
 use crate::car_model::Part;
 use crate::car_shape::{
     BodyShape, Cabin, Grille, HeadLamps, Hood, Rims, Stripes, Style, TailLamps, Wing,

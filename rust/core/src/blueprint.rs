@@ -138,6 +138,138 @@ pub struct Decal {
     pub colour: [f32; 3],
 }
 
+/// The housing of the rev counter and the speedometer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cowl {
+    /// A low curved one over both.
+    Arch,
+    /// A wide box with square corners.
+    Box,
+    /// A round housing for each.
+    Twin,
+    /// One long curve over them and the small dials beside them.
+    Wide,
+    /// None: the dials sit in the dashboard itself.
+    Flush,
+    /// The dials are in the middle of the car.
+    Central,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seats {
+    /// With headrests.
+    High,
+    /// Low backs without headrests.
+    Low,
+    /// One from door to door, without headrests.
+    Bench,
+    /// Hard racing shells.
+    Shell,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lever {
+    Short,
+    /// Long and thin, from the floor.
+    Long,
+    /// Behind the wheel.
+    Column,
+    /// A stout one of an automatic.
+    Automatic,
+    None,
+}
+
+/// A steering wheel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Helm {
+    pub radius: f32,
+    /// How thick the rim is.
+    pub thick: f32,
+    pub rim: [f32; 3],
+    /// Where the spokes are, in degrees to the left from straight up.
+    pub spokes: &'static [f32],
+    /// How wide they are. Thin ones are bright metal.
+    pub spoke: f32,
+    /// Half the width of the pad in the middle.
+    pub hub: f32,
+    /// A square pad rather than a round one.
+    pub square: bool,
+}
+
+/// Something let into the face of the dashboard. A place is how far to the
+/// right of the car's middle it is (the driver sits on the left, at about
+/// -0.36), and how far below the top of the dashboard. Faces go from about 0.09
+/// to 0.24 down; below that the console leans away.
+#[derive(Clone, Copy, Debug)]
+pub enum Inlay {
+    /// Slatted air vent, by width and height.
+    Vent((f32, f32), (f32, f32)),
+    RoundVent((f32, f32), f32),
+    /// A small dial with a needle, by its radius.
+    Dial((f32, f32), f32),
+    /// A lit display.
+    Screen((f32, f32), (f32, f32), [f32; 3]),
+    /// A flat plate: a wooden panel, a glovebox lid, a radio.
+    Plate((f32, f32), (f32, f32), [f32; 3]),
+    /// Rows of knobs or switches: how many, and how far apart.
+    Knobs((f32, f32), u8, f32),
+    /// A handle for the passenger, by its width.
+    Grip((f32, f32), f32),
+}
+
+/// What the inside is modelled on.
+#[derive(Clone, Copy, Debug)]
+pub struct Inside {
+    pub cowl: Cowl,
+    /// Radius of the two main dials, and how far apart their middles are.
+    pub dials: (f32, f32),
+    pub helm: Helm,
+    pub seats: Seats,
+    pub lever: Lever,
+    /// Dashboard, pillars and door tops.
+    pub dash: [f32; 3],
+    /// The band across the face of the dashboard: paint, wood or plastic.
+    pub band: [f32; 3],
+    /// Roof and visors.
+    pub lining: [f32; 3],
+    pub seat: [f32; 3],
+    pub leather: bool,
+    /// Belts, piping, gear knob, and the cage of a racing car.
+    pub bright: [f32; 3],
+    /// A thin dashboard with an open shelf below it, as in small old cars.
+    pub thin: bool,
+    /// The block between the seats, with its height over the floor. 0 is none.
+    pub tunnel: f32,
+    pub inlays: &'static [Inlay],
+}
+
+impl Inside {
+    pub const PLAIN: Inside = Inside {
+        cowl: Cowl::Arch,
+        dials: (0.056, 0.14),
+        helm: Helm {
+            radius: 0.18,
+            thick: 0.0165,
+            rim: [0.09, 0.09, 0.1],
+            spokes: &[180.0, 79.0, -79.0],
+            spoke: 0.042,
+            hub: 0.055,
+            square: false,
+        },
+        seats: Seats::High,
+        lever: Lever::Short,
+        dash: [0.22, 0.22, 0.235],
+        band: [0.2, 0.2, 0.21],
+        lining: [0.5, 0.49, 0.47],
+        seat: [0.28, 0.28, 0.31],
+        leather: false,
+        bright: [0.6, 0.6, 0.62],
+        thin: false,
+        tunnel: 0.2,
+        inlays: &[],
+    };
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Blueprint {
     pub long: f32,
@@ -224,6 +356,7 @@ pub struct Blueprint {
     /// that is on them.
     pub details: &'static [(Part, Detail)],
     pub decals: &'static [Decal],
+    pub inside: Inside,
 }
 
 /// Places along the car.
@@ -277,6 +410,7 @@ impl Blueprint {
         lamps: (0.6, 0.65),
         details: &[],
         decals: &[],
+        inside: Inside::PLAIN,
     };
 
     /// The body and its windows as seen from the right, for drawings: metres
