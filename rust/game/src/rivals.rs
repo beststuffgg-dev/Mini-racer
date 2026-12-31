@@ -9,12 +9,13 @@ use godot::prelude::*;
 use racer_core::car_model::{self, BodyShape, Material};
 use racer_core::field::{Field, Rival};
 use racer_core::garage::Model;
-use racer_core::glam::{Affine3A, Quat, Vec2, Vec3};
+use racer_core::glam::{Affine3A, Quat, Vec3};
 use racer_core::mesh::Mesh;
-use racer_core::track::Season;
 use racer_core::{lerp, sound};
 
+use crate::city_view::LAMPLIT;
 use crate::convert::{self, add_surface, quaternion, vector};
+use crate::finish::{self, Finish};
 
 struct RivalView {
     body: Gd<MeshInstance3D>,
@@ -31,16 +32,15 @@ pub struct RivalViews {
 }
 
 impl RivalViews {
-    pub fn build(field: &Field, season: Season) -> RivalViews {
+    pub fn build(field: &Field, finish: &Finish) -> RivalViews {
         let mut root = Node3D::new_alloc();
         root.set_name("Rivals");
-        let evening = season == Season::Winter;
         let mut views = Vec::new();
         let mut wheels = Vec::new();
         for (set, model) in Model::ALL.into_iter().enumerate() {
             let shape = model.shape();
             let team: Vec<&Rival> = field.rivals.iter().filter(|r| r.model == model).collect();
-            let rubber = trim_material(evening);
+            let rubber = finish.trim();
             let mut wheel = ArrayMesh::new_gd();
             add_surface(
                 &mut wheel,
@@ -74,9 +74,9 @@ impl RivalViews {
                     rally: shape.rally.map(|_| rival.number),
                     ..shape
                 });
-                let trim = trim_material(evening);
+                let trim = finish.trim();
                 let mut mesh = ArrayMesh::new_gd();
-                let coat = convert::material(Some(&livery), 0.3, 0.0);
+                let coat = finish.paint(&livery);
                 add_surface(&mut mesh, &paint, &coat.upcast());
                 add_surface(&mut mesh, &rest, &trim.clone().upcast());
                 let mut body = MeshInstance3D::new_alloc();
@@ -107,6 +107,7 @@ impl RivalViews {
                 .position(|rival| rival.number == *number)
         });
         let views = views.into_iter().map(|(_, view)| view).collect();
+        convert::join_layer(&root, LAMPLIT);
         RivalViews {
             root,
             views,
@@ -161,31 +162,11 @@ fn place(pos: Vec3, rot: Quat) -> Transform3D {
     Transform3D::new(Basis::from_quaternion(quaternion(rot)), vector(pos))
 }
 
-fn trim_material(evening: bool) -> Gd<ShaderMaterial> {
-    let mut material = convert::shader_material("res://shaders/trim.gdshader");
-    let glow: f32 = if evening { 5.0 } else { 0.2 };
-    material.set_shader_parameter("head_glow", &glow.to_variant());
-    material
-}
-
-/// Puts parts of several materials in one mesh. What tells them apart goes
-/// where the shader looks for it: roughness and metal in the UV, and which lamp
-/// it is in the colour's alpha.
+/// Puts parts of several materials in one mesh.
 fn trim(parts: Vec<(Material, Mesh)>) -> Mesh {
     let mut whole = Mesh::default();
     for (kind, mut mesh) in parts {
-        let (tone, look, lamp) = match kind {
-            Material::Paint | Material::Plastic => ([1.0; 3], Vec2::new(0.75, 0.0), 1.0),
-            Material::Glass => ([0.05, 0.07, 0.09], Vec2::new(0.06, 0.4), 1.0),
-            Material::Metal => ([1.0; 3], Vec2::new(0.35, 0.55), 1.0),
-            Material::HeadLamp => ([0.7, 0.72, 0.7], Vec2::new(0.1, 0.0), 0.5),
-            Material::TailLamp => ([0.5, 0.03, 0.02], Vec2::new(0.2, 0.0), 0.0),
-        };
-        mesh.uvs.fill(look);
-        for colour in &mut mesh.colours {
-            let [r, g, b, _] = *colour;
-            *colour = [r * tone[0], g * tone[1], b * tone[2], lamp];
-        }
+        finish::mark(kind, &mut mesh);
         whole.append(&mesh, Affine3A::IDENTITY);
     }
     whole

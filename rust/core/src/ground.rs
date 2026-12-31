@@ -236,6 +236,20 @@ pub const DAMP_SAND: Surface = Surface {
     dust: 0.4,
     ..SAND
 };
+/// City streets are cleared and salted, which leaves them wet but not icy.
+pub const SALTED_ROAD: Surface = Surface {
+    grip: 0.98,
+    peak_slip: 0.16,
+    ..WET_TARMAC
+};
+/// Wet paving stones.
+pub const PAVEMENT: Surface = Surface {
+    grip: 1.02,
+    rolling: 0.02,
+    bumps: 0.005,
+    rumble: 0.35,
+    ..WET_TARMAC
+};
 /// Speeds at which tyres begin to float on water, and at which they do so
 /// completely, in metres per second.
 const AQUAPLANING: (f32, f32) = (17.0, 33.0);
@@ -373,10 +387,15 @@ pub struct Ground {
     /// 0 on land, rising to 1 a few metres out on the lake.
     pub lake: f32,
     pub season: Season,
+    /// Whether it is paved all over.
+    pub city: bool,
 }
 
 impl Ground {
     pub fn surface(&self) -> Surface {
+        if self.city {
+            return self.street();
+        }
         let road = self.paving.surface(self.season);
         let (verge, cover, lake) = match self.season {
             Season::Spring => (WET_GRASS, PUDDLE, LAKE_BED),
@@ -400,5 +419,16 @@ impl Ground {
         road.mix(verge, smoothstep(edge - 0.2, edge + 0.6, self.distance))
             .mix(cover, self.cover)
             .mix(lake, smoothstep(0.0, 0.3, self.lake))
+    }
+    fn street(&self) -> Surface {
+        let (road, cover) = match self.season {
+            Season::Spring => (WET_TARMAC, PUDDLE),
+            Season::Summer => (WET_TARMAC, WET_TARMAC),
+            Season::Autumn => (WET_TARMAC, FALLEN_LEAVES),
+            Season::Winter => (SALTED_ROAD, SALTED_ROAD),
+        };
+        let edge = self.half_width;
+        road.mix(PAVEMENT, smoothstep(edge - 0.1, edge + 0.1, self.distance))
+            .mix(cover, self.cover)
     }
 }

@@ -1,9 +1,11 @@
 mod camera;
 mod car_view;
+mod city_view;
 mod controls;
 mod convert;
 mod crash;
 mod effects;
+mod finish;
 mod ghost_view;
 mod hud;
 mod light;

@@ -259,6 +259,13 @@ theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Off-road"
 
+[node name="Street" type="Button" parent="UI/Menu/Race/Items/CoursesRow/Groove/Courses"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Street"
+
 [node name="SeasonsRow" type="HBoxContainer" parent="UI/Menu/Race/Items"]
 theme_override_constants/separation = 12
 

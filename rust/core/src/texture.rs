@@ -211,6 +211,69 @@ pub fn tarmac() -> GroundTexture {
     )
 }
 
+/// Large paving stones, a few of them sunk or cracked.
+pub fn paving() -> GroundTexture {
+    let (cells, rough) = (Noise::tiling(25, 8), Noise::tiling(26, 32));
+    let stone = move |u: f32, v: f32| {
+        let row = v * 8.0;
+        let along = u * 4.0 + if row as i32 % 2 == 0 { 0.0 } else { 0.5 };
+        let hash = cells.hash(along as i32 % 4, row as i32);
+        let part = |by: u32| ((hash >> by) & 255) as f32 / 255.0;
+        let (across, up) = (
+            0.5 - (along.fract() - 0.5).abs(),
+            0.5 - (row.fract() - 0.5).abs(),
+        );
+        let edge = smoothstep(0.012, 0.05, (across * 2.0).min(up));
+        (edge, part(0), part(8))
+    };
+    ground_texture(
+        2.2,
+        move |u, v| {
+            let (edge, sunk, _) = stone(u, v);
+            edge * (0.62 + 0.14 * sunk) + 0.1 * rough.fbm(u * 32.0, v * 32.0, 3)
+        },
+        move |u, v, h| {
+            let (edge, _, tint) = stone(u, v);
+            let grey = (0.24 + 0.1 * tint + 0.1 * h) * (0.45 + 0.55 * edge);
+            [grey, grey * 0.985, grey * 0.95]
+        },
+    )
+}
+
+/// Bricks laid in running bond: 8 long and 24 high.
+pub fn bricks() -> GroundTexture {
+    let (cells, rough) = (Noise::tiling(27, 24), Noise::tiling(28, 48));
+    let brick = move |u: f32, v: f32| {
+        let row = v * 24.0;
+        let along = u * 8.0 + if row as i32 % 2 == 0 { 0.0 } else { 0.5 };
+        let hash = cells.hash(along as i32 % 8, row as i32);
+        let part = |by: u32| ((hash >> by) & 255) as f32 / 255.0;
+        let (across, up) = (
+            0.5 - (along.fract() - 0.5).abs(),
+            0.5 - (row.fract() - 0.5).abs(),
+        );
+        let ragged = 0.03 * rough.at(u * 48.0, v * 48.0);
+        let body = smoothstep(0.05, 0.13, (across * 3.0).min(up) + ragged);
+        (body, part(0), part(8))
+    };
+    ground_texture(
+        3.0,
+        move |u, v| {
+            let (body, proud, _) = brick(u, v);
+            0.15 + body * (0.55 + 0.2 * proud) + 0.1 * rough.fbm(u * 48.0, v * 48.0, 3)
+        },
+        move |u, v, h| {
+            // Light and dark ones; the wall's own colour comes on top.
+            let (body, _, tint) = brick(u, v);
+            let burnt = smoothstep(0.82, 0.95, tint);
+            let clay = Vec3::new(0.62, 0.6, 0.58) * (0.75 + 0.4 * tint) * (1.0 - 0.45 * burnt);
+            let mortar = Vec3::splat(0.5);
+            let colour = mortar.lerp(clay, body) * (0.75 + 0.4 * h);
+            colour.into()
+        },
+    )
+}
+
 /// Mown-looking meadow floor: many overlapping blades seen from above.
 pub fn meadow() -> GroundTexture {
     let n = GROUND_SIZE;

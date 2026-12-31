@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use glam::{Vec2, Vec3};
 
+use crate::city::{City, HALF_STREET};
 use crate::noise::Noise;
 use crate::rng::Rng;
 use crate::smoothstep;
@@ -81,13 +82,32 @@ pub struct Tree {
     pub plant: Plant,
 }
 
-/// Arrow board on the outside of a tight corner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Board {
+    /// Arrows on the outside of a tight corner.
+    Left,
+    Right,
+    /// Closes a street.
+    Barrier,
+}
+
+/// Something light that stands beside the road.
 #[derive(Clone, Copy, Debug)]
 pub struct Sign {
     pub pos: Vec3,
     /// Direction the board faces, as a turn about Y.
     pub turn: f32,
-    pub points_right: bool,
+    pub board: Board,
+}
+
+/// A street lamp, leaning out over the road.
+#[derive(Clone, Copy, Debug)]
+pub struct Lamp {
+    pub foot: Vec2,
+    /// Which way its arm points.
+    pub out: Vec2,
+    /// Old lamps are orange.
+    pub warm: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,6 +135,7 @@ pub struct Scenery {
     pub flowers: Vec<Plant>,
     pub shrubs: Vec<(Shrub, Plant)>,
     pub signs: Vec<Sign>,
+    pub lamps: Vec<Lamp>,
     obstacles: Vec<Obstacle>,
     grid: HashMap<(i32, i32), Vec<u32>>,
     density: Noise,
@@ -132,12 +153,17 @@ impl Scenery {
             flowers: Vec::new(),
             shrubs: Vec::new(),
             signs: Vec::new(),
+            lamps: Vec::new(),
             obstacles: Vec::new(),
             grid: HashMap::new(),
             density: Noise::new(rng.next_u64() as u32),
             stands: Noise::new(track.seed ^ 0x51A9),
         };
         scenery.place_signs(track);
+        if let Some(city) = &track.city {
+            scenery.furnish(track, city, &mut rng);
+            return scenery;
+        }
         scenery.plant_trees(track, &mut rng);
         scenery.plant_grass(track, &mut rng);
         scenery.plant_rough(track, &mut rng);
@@ -189,9 +215,9 @@ impl Scenery {
 
     fn place_signs(&mut self, track: &Track) {
         for note in &track.notes {
-            let (points_right, outside) = match note.kind {
-                NoteKind::Right(1..=3) => (true, -1.0),
-                NoteKind::Left(1..=3) => (false, 1.0),
+            let (board, outside) = match note.kind {
+                NoteKind::Right(1..=3) => (Board::Right, -1.0),
+                NoteKind::Left(1..=3) => (Board::Left, 1.0),
                 _ => continue,
             };
             for t in [0.4, 0.7] {
@@ -200,18 +226,100 @@ impl Scenery {
                 let pos = pos.with_y(track.height(pos.x, pos.z));
                 let approach = track.at(note.start - 25.0).pos;
                 let to_driver = approach - pos;
-                self.add_obstacle(Obstacle {
-                    centre: Vec2::new(pos.x, pos.z),
-                    radius: 0.35,
-                    kind: ObstacleKind::Sign(self.signs.len()),
-                });
-                self.signs.push(Sign {
+                self.add_sign(Sign {
                     pos,
                     turn: libm::atan2f(to_driver.x, to_driver.z),
-                    points_right,
+                    board,
                 });
             }
         }
+    }
+
+    fn add_sign(&mut self, sign: Sign) {
+        self.add_obstacle(Obstacle {
+            centre: Vec2::new(sign.pos.x, sign.pos.z),
+            radius: match sign.board {
+                Board::Left | Board::Right => 0.35,
+                Board::Barrier => 0.9,
+            },
+            kind: ObstacleKind::Sign(self.signs.len()),
+        });
+        self.signs.push(sign);
+    }
+
+    /// Puts barriers, lamps and trees in the streets.
+    fn furnish(&mut self, track: &Track, city: &City, rng: &mut Rng) {
+        const APART: f32 = 26.0;
+        for closure in &city.closures {
+            for i in 0..5 {
+                let across = closure.inward.perp() * (i as f32 - 2.0) * 2.5;
+                let at = closure.at + across;
+                self.add_sign(Sign {
+                    pos: Vec3::new(at.x, 0.0, at.y),
+                    turn: libm::atan2f(closure.inward.x, closure.inward.y) + rng.range(-0.12, 0.12),
+                    board: Board::Barrier,
+                });
+            }
+        }
+        for (from, to) in city.stretches() {
+            let ahead = (to - from).normalize();
+            let length = from.distance(to);
+            // Clear of the junctions at both ends.
+            let count = ((length - 32.0) / APART) as usize + 1;
+            let first = (length - (count - 1) as f32 * APART) / 2.0;
+            let (warm, leafy) = (rng.chance(0.55), rng.chance(0.4));
+            let species = [Species::Cherry, Species::Birch, Species::Oak][rng.below(3)];
+            for i in 0..2 * count - 1 {
+                let middle = from + ahead * (first + i as f32 * APART / 2.0);
+                let side = if (i / 2) % 2 == 0 { 1.0 } else { -1.0 };
+                let out = ahead.perp() * side;
+                let (roll, turn) = (rng.unit(), rng.range(0.0, std::f32::consts::TAU));
+                let (variant, size) = (rng.below(TREE_VARIANTS), rng.unit());
+                let tree = i % 2 == 1;
+                let foot = middle - out * (HALF_STREET + if tree { 1.3 } else { 0.7 });
+                let road = track.locate(foot.x, foot.y);
+                if road.is_some_and(|(_, side)| side.abs() < HALF_STREET + 0.5) {
+                    // The race cuts the corner here.
+                    continue;
+                }
+                if tree {
+                    if leafy && roll < 0.75 {
+                        self.plant_street_tree(foot, species, variant, turn, 0.5 + 0.16 * size);
+                    }
+                    continue;
+                }
+                self.lamps.push(Lamp { foot, out, warm });
+                self.add_obstacle(Obstacle {
+                    centre: foot,
+                    radius: 0.14,
+                    kind: ObstacleKind::Solid,
+                });
+            }
+        }
+    }
+
+    fn plant_street_tree(
+        &mut self,
+        at: Vec2,
+        species: Species,
+        variant: usize,
+        turn: f32,
+        scale: f32,
+    ) {
+        self.trees.push(Tree {
+            species,
+            variant,
+            plant: Plant {
+                pos: Vec3::new(at.x, -0.05, at.y),
+                turn,
+                scale,
+            },
+        });
+        self.add_obstacle(Obstacle {
+            centre: at,
+            radius: 0.24 * scale,
+            kind: ObstacleKind::Solid,
+        });
     }
 
     fn plant_trees(&mut self, track: &Track, rng: &mut Rng) {
@@ -219,7 +327,7 @@ impl Scenery {
         // Racing side by side needs somewhere to go wrong.
         let clearance = match track.course {
             Course::Stage => TREE_CLEARANCE,
-            Course::Circuit | Course::Offroad => TREE_CLEARANCE + 4.0,
+            Course::Circuit | Course::Offroad | Course::Street => TREE_CLEARANCE + 4.0,
         };
         for (spot, _) in spots_near_road(track, FOREST_DEPTH, TREE_SPACING) {
             let x = spot.x + rng.range(-0.45, 0.45) * TREE_SPACING;

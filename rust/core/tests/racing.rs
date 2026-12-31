@@ -48,7 +48,7 @@ fn race(course: Course, seed: u32, season: Season) -> (Vec<Option<f32>>, usize, 
 
 #[test]
 fn rivals_finish_races_in_every_season() {
-    let races: Vec<_> = [Course::Circuit, Course::Offroad]
+    let races: Vec<_> = [Course::Circuit, Course::Offroad, Course::Street]
         .into_iter()
         .flat_map(|course| (1..=4).map(move |seed| (course, seed)))
         .flat_map(|(course, seed)| Season::ALL.map(|season| (course, seed, season)))

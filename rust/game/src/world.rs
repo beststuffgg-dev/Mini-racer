@@ -8,14 +8,15 @@ use godot::classes::{
 };
 use godot::prelude::*;
 use racer_core::glam::{Affine3A, Quat, Vec2, Vec3};
-use racer_core::markings;
 use racer_core::mesh::{Mesh, UNIT_SQUARE, WHITE};
-use racer_core::scenery::Scenery;
+use racer_core::scenery::{Board, Scenery};
 use racer_core::shade::{Outline, ShadeMap};
 use racer_core::smoothstep;
 use racer_core::texture;
-use racer_core::track::{Course, Lake, Season, Track};
+use racer_core::track::{Course, Event, Lake, Season, Track};
+use racer_core::{city_model, markings};
 
+use crate::city_view::{self, LampLights};
 use crate::convert::{self, add_surface, vector};
 use crate::effects::{self, Mirror, UNREFLECTED};
 use crate::light;
@@ -26,6 +27,8 @@ const GROUND_CHUNK: f32 = 64.0;
 /// Coarse chunks are drawn this many by this many at once.
 const GROUND_GROUP: i32 = 3;
 const GROUND_REACH: f32 = 330.0;
+/// Signs and barriers are too small to see further away.
+const SIGN_REACH: f32 = 220.0;
 
 pub struct World {
     pub root: Gd<Node3D>,
@@ -33,33 +36,48 @@ pub struct World {
     pub falling: Option<Gd<GpuParticles3D>>,
     pub signs: Vec<Gd<MeshInstance3D>>,
     pub shrubs: Undergrowth,
+    /// In a city.
+    pub lamps: Option<LampLights>,
 }
 
 impl World {
-    pub fn build(track: &Track, scenery: &Scenery, quality: Quality) -> World {
+    pub fn build(event: Event, track: &Track, scenery: &Scenery, quality: Quality) -> World {
         let season = track.season;
         let mut root = Node3D::new_alloc();
         root.set_name("World");
-        let environment = light::add_light(&mut root, season, quality);
+        let environment = light::add_light(&mut root, event, quality);
         let outlines = plants::add_trees(&mut root, scenery, season, quality);
-        let mut ground = ground_material(season);
-        shade_ground(&mut ground, track, scenery, &outlines, quality);
-        add_ground(&mut root, track, scenery, &ground.upcast());
+        let plain = || convert::material(None, 0.6, 0.0).upcast();
+        let (lamps, ground, paint): (_, _, Gd<Material>) = if let Some(city) = &track.city {
+            let (lamps, surfaces) = city_view::build(&mut root, track, city, scenery, quality);
+            (Some(lamps), surfaces.street, surfaces.paint.upcast())
+        } else {
+            let mut ground = ground_material(season);
+            shade_ground(&mut ground, track, scenery, &outlines, quality);
+            (None, ground, plain())
+        };
+        add_ground(&mut root, track, scenery, &ground.clone().upcast());
         plants::add_grass(&mut root, scenery, season, quality);
         let shrubs = plants::add_shrubs(&mut root, scenery, season, quality);
         add_gate(&mut root, track, track.start + 4.0, "START");
         match track.course {
             Course::Stage => add_gate(&mut root, track, track.finish, "FINISH"),
             // Snow lies over the paint.
-            Course::Circuit if season != Season::Winter => add_markings(&mut root, track),
+            Course::Circuit if season != Season::Winter => add_markings(&mut root, track, &paint),
+            Course::Street => add_markings(&mut root, track, &paint),
             Course::Circuit | Course::Offroad => {}
         }
         let signs = add_signs(&mut root, scenery);
         let mirror = track.lake.and_then(|lake| {
             let surface = add_lake(&mut root, &lake, season, quality);
             let centre = Vector3::new(lake.centre.x, lake.level + 0.02, lake.centre.y);
-            Mirror::new(&surface, &environment, centre, lake.radius * 1.4, quality)
+            let extent = Some((centre, lake.radius * 1.4));
+            Mirror::new(&surface, &environment, centre.y, extent, quality)
         });
+        let mirror = match lamps {
+            Some(_) => Mirror::new(&ground, &environment, 0.0, None, quality),
+            None => mirror,
+        };
         if let Some(mirror) = &mirror {
             root.add_child(&mirror.root);
         }
@@ -73,6 +91,7 @@ impl World {
             falling,
             signs,
             shrubs,
+            lamps,
         }
     }
 }
@@ -315,6 +334,10 @@ fn add_ground(root: &mut Gd<Node3D>, track: &Track, scenery: &Scenery, material:
         let mut node = MeshInstance3D::new_alloc();
         node.set_mesh(&shape);
         node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        if track.city.is_some() {
+            // It is the mirror.
+            node.set_layer_mask(UNREFLECTED);
+        }
         root.add_child(&node);
     };
 
@@ -338,6 +361,14 @@ fn add_ground(root: &mut Gd<Node3D>, track: &Track, scenery: &Scenery, material:
                     group: (cx, cz, true),
                     corner,
                     cells: 32,
+                    drop: 0.0,
+                });
+            } else if track.city.is_some() && away < GROUND_REACH {
+                // Kerbs run everywhere.
+                pieces.push(Piece {
+                    group: (cx, cz, true),
+                    corner,
+                    cells: 16,
                     drop: 0.0,
                 });
             } else if away < GROUND_REACH {
@@ -445,13 +476,21 @@ fn add_signs(root: &mut Gd<Node3D>, scenery: &Scenery) -> Vec<Gd<MeshInstance3D>
         add_surface(&mut mesh, &posts, &post_material);
         mesh
     });
+    let mut barrier = ArrayMesh::new_gd();
+    let plastic = convert::material(None, 0.4, 0.0);
+    add_surface(&mut barrier, &city_model::barrier(), &plastic.upcast());
 
     scenery
         .signs
         .iter()
         .map(|sign| {
             let mut node = MeshInstance3D::new_alloc();
-            node.set_mesh(&shapes[usize::from(sign.points_right)]);
+            node.set_mesh(match sign.board {
+                Board::Left => &shapes[0],
+                Board::Right => &shapes[1],
+                Board::Barrier => &barrier,
+            });
+            node.set_visibility_range_end(SIGN_REACH);
             node.set_position(vector(sign.pos));
             node.set_rotation(Vector3::new(0.0, sign.turn, 0.0));
             root.add_child(&node);
@@ -460,14 +499,16 @@ fn add_signs(root: &mut Gd<Node3D>, scenery: &Scenery) -> Vec<Gd<MeshInstance3D>
         .collect()
 }
 
-fn add_markings(root: &mut Gd<Node3D>, track: &Track) {
-    let paint = convert::material(None, 0.6, 0.0).upcast();
-    for piece in markings::lay(track) {
+fn add_markings(root: &mut Gd<Node3D>, track: &Track, paint: &Gd<Material>) {
+    let mut pieces = markings::lay(track);
+    pieces.extend(track.city.as_ref().map(markings::crossings));
+    for piece in pieces {
         let mut mesh = ArrayMesh::new_gd();
-        add_surface(&mut mesh, &piece, &paint);
+        add_surface(&mut mesh, &piece, paint);
         let mut node = MeshInstance3D::new_alloc();
         node.set_mesh(&mesh);
         node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        node.set_layer_mask(UNREFLECTED);
         root.add_child(&node);
     }
 }

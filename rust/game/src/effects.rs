@@ -23,14 +23,15 @@ pub const UNREFLECTED: u32 = 1 << 1;
 /// Further from the lake than this, its reflection is not updated.
 const MIRROR_REACH: f32 = 170.0;
 
-/// Draws the scene as seen from below the lake's surface.
+/// Draws the scene as seen from below the surface of a lake or a wet road.
 pub struct Mirror {
     pub root: Gd<Node3D>,
     view: Gd<SubViewport>,
     camera: Gd<Camera3D>,
     surface: Gd<ShaderMaterial>,
-    centre: Vector3,
-    radius: f32,
+    level: f32,
+    /// Middle and radius of what mirrors, unless that is everywhere.
+    extent: Option<(Vector3, f32)>,
     scale: f32,
     every: u64,
     frame: u64,
@@ -41,8 +42,8 @@ impl Mirror {
     pub fn new(
         surface: &Gd<ShaderMaterial>,
         environment: &Gd<Environment>,
-        centre: Vector3,
-        radius: f32,
+        level: f32,
+        extent: Option<(Vector3, f32)>,
         quality: Quality,
     ) -> Option<Mirror> {
         let scale = quality.mirror_scale()?;
@@ -60,7 +61,8 @@ impl Mirror {
         camera.set_environment(&plain);
         camera.set_cull_mask(!UNREFLECTED);
         camera.set_near(0.3);
-        camera.set_far(420.0);
+        // Houses hide what is further away in a city.
+        camera.set_far(if extent.is_some() { 420.0 } else { 200.0 });
         let mut view = SubViewport::new_alloc();
         view.set_use_hdr_2d(true);
         view.set_update_mode(sub_viewport::UpdateMode::DISABLED);
@@ -73,8 +75,8 @@ impl Mirror {
             view,
             camera,
             surface: surface.clone(),
-            centre,
-            radius,
+            level,
+            extent,
             scale,
             every: if quality == Quality::High { 1 } else { 2 },
             frame: 0,
@@ -85,14 +87,14 @@ impl Mirror {
     /// Call once per frame after the main camera has moved.
     pub fn follow(&mut self, eye: &Gd<Camera3D>, screen: Vector2) {
         let place = eye.get_global_transform();
-        let away = (place.origin - self.centre) * Vector3::new(1.0, 0.0, 1.0);
         self.frame += 1;
         // Nothing to do while the lake is behind the camera or off to a side.
-        let unseen = eye
-            .get_frustum()
-            .iter_shared()
-            .any(|side| side.distance_to(self.centre) > self.radius);
-        if unseen || away.length() > MIRROR_REACH || !self.frame.is_multiple_of(self.every) {
+        let unseen = self.extent.is_some_and(|(centre, radius)| {
+            let away = (place.origin - centre) * Vector3::new(1.0, 0.0, 1.0);
+            let beside = |side: Plane| side.distance_to(centre) > radius;
+            away.length() > MIRROR_REACH || eye.get_frustum().iter_shared().any(beside)
+        });
+        if unseen || !self.frame.is_multiple_of(self.every) {
             return;
         }
         if !self.shown {
@@ -121,7 +123,7 @@ impl Mirror {
         );
         let origin = Vector3::new(
             place.origin.x,
-            2.0 * self.centre.y - place.origin.y,
+            2.0 * self.level - place.origin.y,
             place.origin.z,
         );
         let mirrored = Transform3D::new(basis, origin);

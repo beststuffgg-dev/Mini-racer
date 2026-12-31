@@ -4,8 +4,8 @@ use godot::classes::base_material_3d::{Flags, TextureFilter, TextureParam};
 use godot::classes::image::Format;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::classes::{
-    ArrayMesh, AudioStreamWav, Image, ImageTexture, ResourceLoader, Shader, ShaderMaterial,
-    StandardMaterial3D, audio_stream_wav,
+    ArrayMesh, AudioStreamWav, GeometryInstance3D, Image, ImageTexture, ResourceLoader, Shader,
+    ShaderMaterial, StandardMaterial3D, audio_stream_wav,
 };
 use godot::prelude::*;
 use racer_core::glam::{Quat, Vec3};
@@ -85,6 +85,30 @@ pub fn grey_texture(bytes: &[u8], width: usize) -> Gd<ImageTexture> {
     .expect("image size matches its data");
     picture.generate_mipmaps();
     ImageTexture::create_from_image(&picture).expect("image is valid")
+}
+
+/// A picture from three bytes for each point. It holds numbers, not colours
+/// for the eye.
+pub fn colour_texture(bytes: &PackedByteArray, width: usize) -> Gd<ImageTexture> {
+    let height = bytes.len() / 3 / width;
+    let picture = Image::create_from_data(width as i32, height as i32, false, Format::RGB8, bytes)
+        .expect("there are enough bytes");
+    ImageTexture::create_from_image(&picture).expect("image is valid")
+}
+
+/// Puts everything solid below `node` in one more draw layer.
+pub fn join_layer(node: &Gd<Node3D>, layer: u32) {
+    for child in node.get_children().iter_shared() {
+        if let Ok(child) = child.try_cast::<Node3D>() {
+            if let Ok(mut seen) = child.clone().try_cast::<GeometryInstance3D>() {
+                let layers = seen.get_layer_mask();
+                if layers & 1 != 0 {
+                    seen.set_layer_mask(layers | layer);
+                }
+            }
+            join_layer(&child, layer);
+        }
+    }
 }
 
 pub fn shader_material(path: &str) -> Gd<ShaderMaterial> {

@@ -6,6 +6,8 @@
 
 pub mod car_model;
 pub mod circuit;
+pub mod city;
+pub mod city_model;
 pub mod code;
 pub mod driver;
 pub mod field;
@@ -13,8 +15,10 @@ pub mod garage;
 pub mod ghost;
 pub mod glass;
 pub mod ground;
+pub mod lamplight;
 pub mod markings;
 pub mod mesh;
+pub mod neon;
 pub mod noise;
 pub mod rng;
 pub mod scenery;

@@ -3,6 +3,7 @@
 
 use glam::{Vec2, Vec3};
 
+use crate::city::{City, HALF_STREET};
 use crate::field::{RIVALS, grid_place};
 use crate::ground::KERB_WIDTH;
 use crate::mesh::{Colour, Mesh};
@@ -24,6 +25,12 @@ pub fn lay(track: &Track) -> Vec<Mesh> {
         .map(|piece| {
             let mut mesh = Mesh::default();
             for i in piece * PIECE..((piece + 1) * PIECE).min(count) {
+                if track.city.is_some() && (i / 2) % 3 == 0 {
+                    // Dashes down the middle.
+                    let s = i as f32 * STEP;
+                    let along = (s, s + STEP);
+                    strip(&mut mesh, track, along, (-0.07, 0.07), PAINT_HEIGHT, WHITE);
+                }
                 lay_edges(&mut mesh, track, i);
             }
             mesh
@@ -106,6 +113,38 @@ fn paint_start(mesh: &mut Mesh, track: &Track) {
             );
         }
     }
+}
+
+/// Zebra crossings at a city's junctions.
+pub fn crossings(city: &City) -> Mesh {
+    const STRIPE: f32 = 0.5;
+    let mut mesh = Mesh::default();
+    for (from, to) in city.stretches() {
+        let ahead = (to - from).normalize();
+        for (end, way) in [(from, ahead), (to, -ahead)] {
+            let near = end + way * (HALF_STREET + 1.2);
+            let mut across = -HALF_STREET + 0.7;
+            while across < HALF_STREET - 0.7 {
+                let corner = |along: f32, side: f32| {
+                    let at = near + way * along + way.perp() * (across + side);
+                    Vec3::new(at.x, PAINT_HEIGHT - 0.008, at.y)
+                };
+                mesh.quad(
+                    [
+                        corner(0.0, 0.0),
+                        corner(3.0, 0.0),
+                        corner(3.0, STRIPE),
+                        corner(0.0, STRIPE),
+                    ],
+                    [Vec2::ZERO; 4],
+                    WHITE,
+                    Vec3::Y,
+                );
+                across += 2.0 * STRIPE;
+            }
+        }
+    }
+    mesh
 }
 
 /// A flat piece between two distances along the road and two across it.

@@ -3,6 +3,7 @@
 
 use glam::Vec2;
 
+use crate::city::City;
 use crate::rng::Rng;
 use crate::track::{NoteKind, PaceNote, RADII, STEP};
 
@@ -22,6 +23,18 @@ pub struct Circuit {
     pub notes: Vec<PaceNote>,
     /// Centre, height and half length of each bump in the road.
     pub bumps: Vec<(f32, f32, f32)>,
+    /// What it goes through, if that is a city.
+    pub city: Option<City>,
+}
+
+/// What a circuit is like apart from its corners.
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
+    Smooth,
+    /// Has jumps.
+    Rough,
+    /// Level.
+    Street,
 }
 
 /// A straight and the corner after it.
@@ -72,6 +85,24 @@ pub fn lay_out(rough: bool, rng: &mut Rng) -> Option<Circuit> {
         })
         .collect();
 
+    let style = if rough { Style::Rough } else { Style::Smooth };
+    let legs = join(&corners, |_| rng.range(17.0, 75.0))?;
+    draw(legs, style, rng).map(|(circuit, _)| circuit)
+}
+
+/// A circuit through the streets of a city.
+pub fn lay_out_streets(rng: &mut Rng) -> Option<Circuit> {
+    let plan = City::plan(rng)?;
+    let corners: Vec<Vec2> = plan.corners.iter().map(|(at, _)| *at).collect();
+    let legs = join(&corners, |i| plan.corners[i].1)?;
+    let (mut circuit, stretch) = draw(legs, Style::Street, rng)?;
+    circuit.city = Some(plan.city.scaled(stretch));
+    Some(circuit)
+}
+
+/// Rounds off corners as far as there is room for the `radius` each wants.
+fn join(corners: &[Vec2], mut radius: impl FnMut(usize) -> f32) -> Option<Vec<Leg>> {
+    let count = corners.len();
     // How far from each corner's point the road starts to turn.
     let mut arcs = Vec::new();
     for i in 0..count {
@@ -84,13 +115,13 @@ pub fn lay_out(rough: bool, rng: &mut Rng) -> Option<Circuit> {
         let turn = libm::atan2f(arriving.perp_dot(leaving), arriving.dot(leaving));
         let tangent = libm::tanf(turn.abs() / 2.0);
         let room = 0.46 * arriving.length().min(leaving.length()) / tangent;
-        let radius = rng.range(17.0, 75.0).min(room);
+        let radius = radius(i).min(room);
         if radius < 14.5 || turn.abs() > 2.7 {
             return None;
         }
         arcs.push((radius, turn, radius * tangent));
     }
-    let mut legs: Vec<Leg> = (0..count)
+    let legs = (0..count)
         .map(|i| {
             let (from, to) = (corners[i], corners[(i + 1) % count]);
             let (cut, (radius, turn, tangent)) = (arcs[i].2, arcs[(i + 1) % count]);
@@ -104,7 +135,13 @@ pub fn lay_out(rough: bool, rng: &mut Rng) -> Option<Circuit> {
             }
         })
         .collect();
-    let longest = (0..count)
+    Some(legs)
+}
+
+/// Follows the legs step by step, from the longest straight on. Also gives how
+/// much larger that made the circuit.
+fn draw(mut legs: Vec<Leg>, style: Style, rng: &mut Rng) -> Option<(Circuit, f32)> {
+    let longest = (0..legs.len())
         .max_by(|&a, &b| legs[a].straight.total_cmp(&legs[b].straight))
         .unwrap_or(0);
     legs.rotate_left(longest);
@@ -121,6 +158,7 @@ pub fn lay_out(rough: bool, rng: &mut Rng) -> Option<Circuit> {
         curvature: Vec::with_capacity(steps),
         notes: Vec::new(),
         bumps: Vec::new(),
+        city: None,
     };
     let mut begin = 0.0;
     let mut heading = legs[0].heading;
@@ -135,20 +173,21 @@ pub fn lay_out(rough: bool, rng: &mut Rng) -> Option<Circuit> {
             circuit.path.push((place * stretch, heading + turned));
             circuit.curvature.push(curvature / stretch);
         }
-        circuit.describe(leg, begin * stretch, stretch, rough, rng);
+        circuit.describe(leg, begin * stretch, stretch, style, rng);
         heading += leg.turn;
         begin = end;
     }
-    Some(circuit)
+    Some((circuit, stretch))
 }
 
 impl Circuit {
     /// Adds a leg's pace note, and perhaps a crest on its straight.
-    fn describe(&mut self, leg: &Leg, begin: f32, stretch: f32, rough: bool, rng: &mut Rng) {
+    fn describe(&mut self, leg: &Leg, begin: f32, stretch: f32, style: Style, rng: &mut Rng) {
         let straight = leg.straight * stretch;
+        let rough = style == Style::Rough;
         // Not under the grid.
         let (room, chance) = if rough { (52.0, 0.9) } else { (75.0, 0.5) };
-        if begin > 0.0 && straight > room && rng.chance(chance) {
+        if style != Style::Street && begin > 0.0 && straight > room && rng.chance(chance) {
             let (height, half) = if rough {
                 (rng.range(1.1, 1.6), rng.range(14.0, 18.0))
             } else {

@@ -907,14 +907,14 @@ fn lamp_pod(shape: &BodyShape) -> CarPart {
             Vec2::ONE,
             [0.07, 0.07, 0.07, 1.0],
         );
-        let rim = |i: usize| {
-            let (sin, cos) = (i as f32 / 10.0 * std::f32::consts::TAU).sin_cos();
-            centre + Vec3::new(cos * 0.102, sin * 0.102, -0.022)
-        };
-        for i in 0..10 {
+        const SIDES: usize = 16;
+        let round = |i: usize| Vec2::from_angle(i as f32 / SIDES as f32 * std::f32::consts::TAU);
+        let rim = |i: usize| centre + (round(i) * 0.102).extend(-0.022);
+        let on_glass = |i: usize| Vec2::splat(0.5) + round(i) * Vec2::new(0.5, -0.5);
+        for i in 0..SIDES {
             lamps.triangle(
                 [centre - Vec3::Z * 0.045, rim(i), rim(i + 1)],
-                [Vec2::splat(0.5), Vec2::ZERO, Vec2::X],
+                [Vec2::splat(0.5), on_glass(i), on_glass(i + 1)],
                 WHITE,
                 Vec3::NEG_Z,
             );
@@ -1192,6 +1192,17 @@ pub fn livery(shape: &BodyShape) -> Image {
         }
     }
     image
+}
+
+/// Scratches paint around a hit: the alpha of its colour goes from 1 towards 0.
+pub fn scrape(paint: &mut Mesh, point: Vec3, severity: f32) {
+    let radius = 0.55 + 0.65 * severity;
+    for (p, colour) in paint.positions.iter().zip(&mut paint.colours) {
+        let away = ((*p - point) * Vec3::new(1.0, 0.6, 1.0)).length() / radius;
+        if away < 1.0 {
+            colour[3] = (colour[3] - (0.35 + severity) * (1.0 - away)).max(0.0);
+        }
+    }
 }
 
 /// Pushes in the metal around a hit. `point` and `push` use the model's axes.

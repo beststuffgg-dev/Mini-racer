@@ -436,6 +436,7 @@ impl Car {
 
         self.hit_ground(track, impacts);
         self.hit_obstacles(scenery, impacts);
+        self.hit_walls(track, impacts);
 
         self.pos += self.vel * DT;
         self.rot = (Quat::from_scaled_axis(self.ang * DT) * self.rot).normalize();
@@ -768,25 +769,64 @@ impl Car {
                 continue;
             }
 
-            if closing > 0.0 {
-                let slide = (velocity + normal * closing) * Vec3::new(1.0, 0.0, 1.0);
-                let spin = self
-                    .apply_inverse_inertia(offset.cross(normal))
-                    .cross(offset)
-                    .dot(normal);
-                let impulse = closing * 1.15 / (1.0 / self.spec.mass + spin);
-                let before = self.vel.xz().length();
-                self.push(normal * impulse, offset);
-                self.rub(slide, 0.25 * impulse, offset);
-                // A car stopped while driving uphill stops climbing too,
-                // instead of carrying on into the air.
-                if self.vel.y > 0.0 && before > 0.1 {
-                    self.vel.y *= (self.vel.xz().length() / before).min(1.0);
-                }
-                self.report(local_point, normal, closing, obstacle.kind, impacts);
-            }
-            self.pos += normal * depth;
+            self.stop_against(local_point, offset, normal, depth, impacts);
         }
+    }
+
+    /// Corners and sides against the buildings of a city.
+    fn hit_walls(&mut self, track: &Track, impacts: &mut Vec<Impact>) {
+        let Some(city) = &track.city else {
+            return;
+        };
+        let half = self.spec.half_size;
+        let round = [-1.0, 0.0, 1.0].into_iter().flat_map(|x| {
+            [-1.0, -0.5, 0.0, 0.5, 1.0].map(|z| Vec3::new(x * half.x, -0.05, z * half.z))
+        });
+        let deepest = round
+            .map(|local| {
+                let at = self.pos + self.rot * local;
+                let (away, out) = city.to_wall(Vec2::new(at.x, at.z));
+                (local, away, out)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((local, away, out)) = deepest.filter(|(_, away, _)| *away < 0.0) {
+            let offset = (self.rot * local).with_y(0.0);
+            self.stop_against(local, offset, Vec3::new(out.x, 0.0, out.y), -away, impacts);
+        }
+    }
+
+    /// Bounces off something that does not give way, `depth` metres inside
+    /// it. `offset` is where they touch, level with the centre of mass, and
+    /// `normal` points into the car.
+    fn stop_against(
+        &mut self,
+        local_point: Vec3,
+        offset: Vec3,
+        normal: Vec3,
+        depth: f32,
+        impacts: &mut Vec<Impact>,
+    ) {
+        let velocity = self.velocity_at(offset);
+        let closing = -velocity.dot(normal);
+        if closing > 0.0 {
+            let slide = (velocity + normal * closing) * Vec3::new(1.0, 0.0, 1.0);
+            let spin = self
+                .apply_inverse_inertia(offset.cross(normal))
+                .cross(offset)
+                .dot(normal);
+            let impulse = closing * 1.15 / (1.0 / self.spec.mass + spin);
+            let before = self.vel.xz().length();
+            self.push(normal * impulse, offset);
+            self.rub(slide, 0.25 * impulse, offset);
+            // A car stopped while driving uphill stops climbing too,
+            // instead of carrying on into the air.
+            if self.vel.y > 0.0 && before > 0.1 {
+                self.vel.y *= (self.vel.xz().length() / before).min(1.0);
+            }
+            self.report(local_point, normal, closing, ObstacleKind::Solid, impacts);
+        }
+
+        self.pos += normal * depth;
     }
 
     /// Friction against a sliding contact. It can stop the slide but never

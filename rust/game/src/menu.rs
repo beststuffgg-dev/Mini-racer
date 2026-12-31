@@ -312,7 +312,9 @@ impl Menu {
         self.set_text("%PickRace", &format!("{race}, {season}"));
         let rules = match settings.course {
             Course::Stage => "Alone against the clock and your best drive".into(),
-            Course::Circuit | Course::Offroad => format!("{LAPS} laps against {RIVALS} rivals"),
+            Course::Circuit | Course::Offroad | Course::Street => {
+                format!("{LAPS} laps against {RIVALS} rivals")
+            }
         };
         self.write("%Rules", &rules);
 
@@ -344,6 +346,7 @@ fn row<T: Copy>(
     connect: impl Fn(&Gd<Button>, Choice),
 ) -> Row<T> {
     let nodes = root.get_node_as::<Control>(name).get_children();
+    assert_eq!(nodes.len(), values.len(), "buttons in {name}");
     values
         .iter()
         .zip(nodes.iter_shared())

@@ -12,6 +12,7 @@ use godot::prelude::*;
 use racer_core::glam::Vec3;
 use racer_core::ground::Season;
 use racer_core::texture;
+use racer_core::track::{Course, Event};
 
 use crate::convert;
 use crate::settings::Quality;
@@ -63,6 +64,38 @@ impl Light {
             share(sky.g, self.bounce.g, self.sun.g),
             share(sky.b, self.bounce.b, self.sun.b),
         )
+    }
+
+    /// A city under low cloud, which glows with the light of its lamps.
+    fn night(season: Season) -> Light {
+        let rgb = Color::from_rgb;
+        let snowy = season == Season::Winter;
+        Light {
+            zenith: rgb(0.14, 0.17, 0.27),
+            horizon: rgb(0.36, 0.3, 0.3),
+            ground: rgb(0.2, 0.19, 0.2),
+            sun_glow: rgb(0.12, 0.14, 0.2),
+            dusk: 0.0,
+            cloud_light: rgb(0.34, 0.29, 0.31),
+            cloud_dark: rgb(0.19, 0.19, 0.25),
+            sun: rgb(0.62, 0.74, 1.0),
+            sun_energy: 0.22,
+            sun_at: (58.0, 150.0),
+            bounce: rgb(0.28, 0.29, 0.38),
+            ambient: if snowy { 1.15 } else { 0.95 },
+            exposure: 1.15,
+            fog: rgb(0.27, 0.24, 0.26),
+            fog_density: 0.0045,
+            haze: 0.018,
+            clouds: 0.12,
+        }
+    }
+
+    fn over(event: Event) -> Light {
+        match event.course {
+            Course::Street => Light::night(event.season),
+            _ => Light::of(event.season),
+        }
     }
 
     fn of(season: Season) -> Light {
@@ -157,6 +190,30 @@ pub fn sunlight(season: Season) -> (Vec3, Color) {
     (light.to_sun(), light.shade_tone())
 }
 
+/// What the shine on cars shows of the world: settings of the shaders that use
+/// `car.gdshaderinc`.
+pub fn mirrored(event: Event) -> [(&'static str, Variant); 5] {
+    let light = Light::over(event);
+    let street = event.course == Course::Street;
+    let linear = |colour: Color| {
+        let linear = colour.srgb_to_linear() * light.ambient;
+        Vector3::new(linear.r, linear.g, linear.b).to_variant()
+    };
+    let skyline = match event.season {
+        _ if street => Color::from_rgb(0.16, 0.14, 0.15),
+        Season::Spring | Season::Summer => Color::from_rgb(0.2, 0.27, 0.15),
+        Season::Autumn => Color::from_rgb(0.36, 0.25, 0.14),
+        Season::Winter => Color::from_rgb(0.3, 0.33, 0.4),
+    };
+    [
+        ("sky_high", linear(light.zenith)),
+        ("sky_low", linear(light.horizon)),
+        ("below", linear(light.ground)),
+        ("skyline", linear(skyline)),
+        ("windows", f32::from(u8::from(street)).to_variant()),
+    ]
+}
+
 /// The season's colour grade as a table that Godot can look colours up in.
 fn grade_table(season: Season) -> Gd<ImageTexture3D> {
     const N: i32 = 16;
@@ -184,8 +241,9 @@ fn grade_table(season: Season) -> Gd<ImageTexture3D> {
 /// Real shadows start to fade at this share of their distance.
 pub const SHADOW_FADE: f32 = 0.7;
 
-pub fn add_light(root: &mut Gd<Node3D>, season: Season, quality: Quality) -> Gd<Environment> {
-    let light = Light::of(season);
+pub fn add_light(root: &mut Gd<Node3D>, event: Event, quality: Quality) -> Gd<Environment> {
+    let season = event.season;
+    let light = Light::over(event);
     let desktop = Quality::desktop_renderer();
     let mut sky_material = convert::shader_material("res://shaders/sky.gdshader");
     for (name, value) in [
@@ -226,7 +284,7 @@ pub fn add_light(root: &mut Gd<Node3D>, season: Season, quality: Quality) -> Gd<
     environment.set_fog_sky_affect(0.0);
     environment.set_adjustment_enabled(true);
     environment.set_adjustment_color_correction(&grade_table(season));
-    if season == Season::Winter && quality != Quality::Low {
+    if event.dark() && quality != Quality::Low {
         // Lamps spill a little light into the lens.
         environment.set_glow_enabled(true);
         environment.set_glow_intensity(0.5);

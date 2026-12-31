@@ -6,6 +6,7 @@ use std::f32::consts::PI;
 use glam::{Vec2, Vec3};
 
 use crate::circuit;
+use crate::city::{City, HALF_STREET};
 pub use crate::ground::{Ground, Paving, Season};
 use crate::noise::Noise;
 use crate::rng::Rng;
@@ -99,10 +100,17 @@ pub enum Course {
     Circuit,
     /// The same on loose ground, with jumps.
     Offroad,
+    /// Round the blocks of a city, on a wet night.
+    Street,
 }
 
 impl Course {
-    pub const ALL: [Course; 3] = [Course::Stage, Course::Circuit, Course::Offroad];
+    pub const ALL: [Course; 4] = [
+        Course::Stage,
+        Course::Circuit,
+        Course::Offroad,
+        Course::Street,
+    ];
 
     /// Whether it comes back to where it began, to be driven in laps against
     /// others.
@@ -117,6 +125,23 @@ pub struct Event {
     pub course: Course,
     pub seed: u32,
     pub season: Season,
+}
+
+impl Event {
+    /// Whether cars need their lamps.
+    pub fn dark(self) -> bool {
+        self.season == Season::Winter || self.course == Course::Street
+    }
+
+    /// The season whose dust, water or snow the tyres throw up. City streets
+    /// are always wet.
+    pub fn spray(self) -> Season {
+        if self.course == Course::Street {
+            Season::Spring
+        } else {
+            self.season
+        }
+    }
 }
 
 /// A lake beside the road.
@@ -151,6 +176,8 @@ pub struct Track {
     pub course: Course,
     pub season: Season,
     pub lake: Option<Lake>,
+    /// Set when it runs through streets.
+    pub city: Option<City>,
     pub points: Vec<TrackPoint>,
     pub notes: Vec<PaceNote>,
     pub start: f32,
@@ -189,7 +216,7 @@ impl Track {
     pub fn of(event: Event) -> Track {
         match event.course {
             Course::Stage => Track::generate(event.seed, event.season),
-            Course::Circuit | Course::Offroad => {
+            Course::Circuit | Course::Offroad | Course::Street => {
                 Track::circuit(event.course, event.seed, event.season)
             }
         }
@@ -200,7 +227,11 @@ impl Track {
         let mut rng = Rng::stream(seed, CIRCUIT_LAYOUT + course as u32);
         let hills = Noise::new(rng.next_u64() as u32);
         loop {
-            let Some(circuit) = circuit::lay_out(course == Course::Offroad, &mut rng) else {
+            let circuit = match course {
+                Course::Street => circuit::lay_out_streets(&mut rng),
+                _ => circuit::lay_out(course == Course::Offroad, &mut rng),
+            };
+            let Some(circuit) = circuit else {
                 continue;
             };
             if comes_too_close(&circuit.path, true) {
@@ -211,8 +242,24 @@ impl Track {
                 notes: circuit.notes,
                 bumps: circuit.bumps,
             };
-            return Track::build(course, seed, season, hills, layout, circuit.path, &mut rng);
+            let mut track =
+                Track::build(course, seed, season, hills, layout, circuit.path, &mut rng);
+            if circuit.city.is_some() {
+                track.level(circuit.city);
+            }
+            return track;
         }
+    }
+
+    /// Turns the land into a city, which is flat.
+    fn level(&mut self, city: Option<City>) {
+        for point in &mut self.points {
+            point.pos.y = 0.0;
+            point.bank = 0.0;
+            point.half_width = HALF_STREET;
+        }
+        self.city = city;
+        self.lake = None;
     }
 
     fn build(
@@ -302,6 +349,7 @@ impl Track {
             course,
             season,
             lake: None,
+            city: None,
             notes: layout.notes,
             start,
             finish,
@@ -369,6 +417,7 @@ impl Track {
             cover: 0.0,
             lake: 0.0,
             season: self.season,
+            city: self.city.is_some(),
         };
         ground.cover = self.cover(&ground, point.pos.x, point.pos.z);
         ground.surface().grip
@@ -532,6 +581,24 @@ impl Track {
 
     /// The ground as it is without the lake.
     fn land(&self, x: f32, z: f32) -> Ground {
+        if let Some(city) = &self.city {
+            let at = Vec2::new(x, z);
+            let course = self.locate(x, z).map_or(ROAD_REACH, |(_, side)| side.abs());
+            return Ground {
+                height: 0.0,
+                distance: course.min(city.to_street(at)),
+                half_width: HALF_STREET,
+                paving: Paving {
+                    tarmac: 1.0,
+                    ..Paving::default()
+                },
+                kerb: 0.0,
+                cover: 0.0,
+                lake: 0.0,
+                season: self.season,
+                city: true,
+            };
+        }
         let hill = hill_height(&self.hills, x, z);
         let wild = Ground {
             height: hill + self.undergrowth(x, z),
@@ -542,6 +609,7 @@ impl Track {
             cover: 0.0,
             lake: 0.0,
             season: self.season,
+            city: false,
         };
 
         // Height averaged over every nearby piece of road. This stays smooth
@@ -590,6 +658,7 @@ impl Track {
             cover: 0.0,
             lake: 0.0,
             season: self.season,
+            city: false,
         }
     }
 

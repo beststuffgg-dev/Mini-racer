@@ -5,11 +5,12 @@ use racer_core::field::{Field, grid_place};
 use racer_core::garage::Model;
 use racer_core::ghost::Ghost;
 use racer_core::glam::Vec3;
-use racer_core::scenery::{ObstacleKind, Scenery};
+use racer_core::scenery::{Board, ObstacleKind, Scenery};
 use racer_core::track::{Event, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT, Impact};
 
 use crate::car_view::CarView;
+use crate::finish::Finish;
 use crate::ghost_view::GhostView;
 use crate::records::{self, Times};
 use crate::rivals::RivalViews;
@@ -72,7 +73,7 @@ impl Stage {
         let quality = settings.quality;
         let track = Track::of(event);
         let scenery = Scenery::generate(&track);
-        let world = World::build(&track, &scenery, quality);
+        let world = World::build(event, &track, &scenery, quality);
         let field = event.course.goes_round().then(|| Field::line_up(&track));
         let (grid, side) = field.as_ref().map_or((track.start, 0.0), |field| {
             grid_place(&track, field.rivals.len())
@@ -80,13 +81,14 @@ impl Stage {
         let start = start_at.unwrap_or(grid);
         let mut car = Car::on_road(model.spec(), &track, start);
         car.move_aside(&track, side);
-        let view = CarView::build(model, event.season, quality);
+        let finish = Finish::of(event);
+        let view = CarView::build(model, event, &finish, quality);
         let trails = Trails::new(event.season, quality);
         let ghost = records::ghost(event, model)
             .filter(|_| field.is_none())
             .map(|ghost| GhostView::build(ghost, &model.shape(), &car));
         let field = field.map(|field| {
-            let views = RivalViews::build(&field, event.season);
+            let views = RivalViews::build(&field, &finish);
             (field, views)
         });
 
@@ -136,7 +138,9 @@ impl Stage {
         let up = Vec3::Y * 2.0;
         let behind = |s: f32| (track.at(s - 7.0).pos + up, track.at(s + 6.0).pos);
         let mut sights = vec![behind(self.start.0), behind(track.finish - 15.0)];
-        if let Some(sign) = self.scenery.signs.first() {
+        let signs = &self.scenery.signs;
+        let barrier = signs.iter().find(|sign| sign.board == Board::Barrier);
+        for sign in signs.first().into_iter().chain(barrier) {
             let front = Vec3::new(sign.turn.sin(), 0.0, sign.turn.cos());
             sights.push((sign.pos + front * 9.0 + up, sign.pos));
         }
@@ -328,6 +332,9 @@ impl Stage {
             delta,
         );
         self.trails.update(&self.car, &self.track);
+        if let Some(lamps) = &mut self.world.lamps {
+            lamps.follow(self.car.pos);
+        }
         if let Some((field, rivals)) = &mut self.field {
             rivals.update(field, blend);
         }

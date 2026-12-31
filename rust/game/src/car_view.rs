@@ -1,14 +1,14 @@
 //! The visible, audible car: body panels, crumpling, loose parts and dust.
 
 use godot::classes::base_material_3d::{
-    BillboardMode, CullMode, Feature, Flags, ShadingMode, TextureParam, Transparency,
+    BillboardMode, CullMode, Flags, ShadingMode, TextureParam, Transparency,
 };
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::light_3d::Param as LightParam;
 use godot::classes::particle_process_material::{EmissionShape, Parameter};
 use godot::classes::{
-    ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, ImageTexture,
-    Material as GodotMaterial, MeshInstance3D, ParticleProcessMaterial, QuadMesh, SpotLight3D,
+    ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, Material as GodotMaterial,
+    MeshInstance3D, ParticleProcessMaterial, QuadMesh, ShaderMaterial, SpotLight3D,
     StandardMaterial3D,
 };
 use godot::prelude::*;
@@ -17,12 +17,14 @@ use racer_core::garage::Model;
 use racer_core::glam::{Vec2, Vec3};
 use racer_core::mesh::{Mesh, WHITE};
 use racer_core::scenery::ObstacleKind;
-use racer_core::track::{Season, Track};
+use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, Impact};
 use racer_core::{lerp, smoothstep, sound, texture};
 
+use crate::city_view::LAMPLIT;
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::effects::{self, UNREFLECTED};
+use crate::finish::{self, Finish};
 use crate::settings::Quality;
 
 const LOOSE_LIFETIME: f32 = 12.0;
@@ -83,46 +85,27 @@ pub struct CarView {
     headlights: Vec<Gd<Node3D>>,
     smoke: Gd<GpuParticles3D>,
     loose: Vec<Loose>,
-    glass: Gd<StandardMaterial3D>,
-    cracks: Gd<ImageTexture>,
-    broken_lamp: Gd<StandardMaterial3D>,
-    tail_lamp: Gd<StandardMaterial3D>,
+    /// Everything but the paint.
+    trim: Gd<ShaderMaterial>,
+    broken_lamp: Gd<ShaderMaterial>,
     sounds: Sounds,
 }
 
 impl CarView {
-    pub fn build(model: Model, season: Season, quality: Quality) -> CarView {
+    pub fn build(model: Model, event: Event, finish: &Finish, quality: Quality) -> CarView {
         let shape = &model.shape();
-        let evening = season == Season::Winter;
-        let mut paint = convert::material(Some(&car_model::livery(shape)), 0.32, 0.0);
-        paint.set_feature(Feature::CLEARCOAT, true);
-        paint.set_clearcoat(0.7);
-        paint.set_clearcoat_roughness(0.15);
-        let mut glass = convert::material(None, 0.06, 0.4);
-        glass.set_albedo(Color::from_rgb(0.05, 0.07, 0.09));
-        let plastic = convert::material(None, 0.75, 0.0);
-        let metal = convert::material(None, 0.35, 0.55);
-        let mut head_lamp = convert::material(None, 0.1, 0.0);
-        head_lamp.set_feature(Feature::EMISSION, true);
-        head_lamp.set_emission(Color::from_rgb(1.0, 0.95, 0.8));
-        head_lamp.set_albedo(Color::from_rgb(0.7, 0.72, 0.7));
-        head_lamp.set_emission_energy_multiplier(if evening { 5.0 } else { 0.2 });
-        let mut tail_lamp = convert::material(None, 0.2, 0.0);
-        tail_lamp.set_albedo(Color::from_rgb(0.5, 0.03, 0.02));
-        tail_lamp.set_feature(Feature::EMISSION, true);
-        tail_lamp.set_emission(Color::from_rgb(1.0, 0.06, 0.03));
-        let mut broken_lamp = convert::material(None, 0.6, 0.0);
-        broken_lamp.set_albedo(Color::from_rgb(0.12, 0.12, 0.12));
-
+        let (season, evening) = (event.season, event.dark());
+        let paint = finish.paint(&car_model::livery(shape));
+        let trim = finish.trim();
+        let mut broken_lamp = finish.trim();
+        broken_lamp.set_shader_parameter("broken", &1.0f32.to_variant());
         let pick = |kind: Material| -> Gd<GodotMaterial> {
-            match kind {
-                Material::Paint => paint.clone().upcast(),
-                Material::Glass => glass.clone().upcast(),
-                Material::Plastic => plastic.clone().upcast(),
-                Material::Metal => metal.clone().upcast(),
-                Material::HeadLamp => head_lamp.clone().upcast(),
-                Material::TailLamp => tail_lamp.clone().upcast(),
-            }
+            let material = if kind == Material::Paint {
+                &paint
+            } else {
+                &trim
+            };
+            material.clone().upcast()
         };
 
         let mut root = Node3D::new_alloc();
@@ -134,11 +117,14 @@ impl CarView {
                 let surfaces = part
                     .surfaces
                     .into_iter()
-                    .map(|(kind, mesh)| PartSurface {
-                        original: mesh.clone(),
-                        current: mesh,
-                        material: pick(kind),
-                        kind,
+                    .map(|(kind, mut mesh)| {
+                        finish::mark(kind, &mut mesh);
+                        PartSurface {
+                            original: mesh.clone(),
+                            current: mesh,
+                            material: pick(kind),
+                            kind,
+                        }
                     })
                     .collect();
                 let mesh = ArrayMesh::new_gd();
@@ -159,7 +145,8 @@ impl CarView {
             .collect();
 
         let mut wheel_mesh = ArrayMesh::new_gd();
-        for (kind, mesh) in car_model::wheel(shape) {
+        for (kind, mut mesh) in car_model::wheel(shape) {
+            finish::mark(kind, &mut mesh);
             add_surface(&mut wheel_mesh, &mesh, &pick(kind));
         }
         let wheels = (0..4)
@@ -181,14 +168,20 @@ impl CarView {
 
         let dust = (0..2)
             .map(|_| {
-                let node = dust_cloud(season);
+                let node = dust_cloud(event.spray());
                 root.add_child(&node);
                 node
             })
             .collect();
 
         let headlights = if evening {
-            add_headlights(&mut root, shape.lamps(), quality)
+            // Wet tarmac gives back less light than snow.
+            let energy = if event.course == Course::Street {
+                18.0
+            } else {
+                9.0
+            };
+            add_headlights(&mut root, shape.lamps(), energy, quality)
         } else {
             Vec::new()
         };
@@ -216,6 +209,7 @@ impl CarView {
             crash: player(&sound::crash(), false),
         };
 
+        convert::join_layer(&root, LAMPLIT);
         CarView {
             root,
             debris: Node3D::new_alloc(),
@@ -226,10 +220,8 @@ impl CarView {
             headlights,
             smoke,
             loose: Vec::new(),
-            glass,
-            cracks: convert::texture(&texture::cracks()),
+            trim,
             broken_lamp,
-            tail_lamp,
             sounds,
         }
     }
@@ -272,10 +264,8 @@ impl CarView {
 
         let point = impact.local_point + Vec3::Y * car.spec.com_height;
         if severity > 0.3 {
-            self.glass.set_albedo(Color::WHITE);
-            self.glass.set_texture(TextureParam::ALBEDO, &self.cracks);
-            self.glass.set_roughness(0.4);
-            self.glass.set_metallic(0.0);
+            self.trim
+                .set_shader_parameter("cracked", &1.0f32.to_variant());
         }
 
         for lamp in &mut self.headlights {
@@ -296,6 +286,9 @@ impl CarView {
                     impact.local_push,
                     severity,
                 );
+                if surface.kind == Material::Paint {
+                    car_model::scrape(&mut surface.current, point, severity);
+                }
             }
             let away = (view.centre - point) * Vec3::new(1.0, 0.5, 1.0);
             let share = smoothstep(1.7, 0.4, away.length());
@@ -420,8 +413,9 @@ impl CarView {
             leaves.set_emitting(amount > 0.05);
             leaves.set_amount_ratio(amount.clamp(0.05, 1.0));
         }
-        self.tail_lamp
-            .set_emission_energy_multiplier(if braking { 3.0 } else { 0.35 });
+        let glow: f32 = if braking { 3.0 } else { 0.35 };
+        self.trim
+            .set_shader_parameter("tail_glow", &glow.to_variant());
         let hurt = car.damage.engine;
         self.smoke.set_emitting(hurt > 0.35);
         self.smoke
@@ -485,7 +479,12 @@ impl CarView {
 }
 
 /// Two lamps lighting the road, with visible beams in the cold air.
-fn add_headlights(root: &mut Gd<Node3D>, at: [Vec3; 2], quality: Quality) -> Vec<Gd<Node3D>> {
+fn add_headlights(
+    root: &mut Gd<Node3D>,
+    at: [Vec3; 2],
+    energy: f32,
+    quality: Quality,
+) -> Vec<Gd<Node3D>> {
     let fog = quality == Quality::High && Quality::desktop_renderer();
     at.into_iter()
         .map(|at| {
@@ -494,7 +493,7 @@ fn add_headlights(root: &mut Gd<Node3D>, at: [Vec3; 2], quality: Quality) -> Vec
             holder.set_rotation_degrees(Vector3::new(-3.5, -at.x * 5.0, 0.0));
             let mut lamp = SpotLight3D::new_alloc();
             lamp.set_color(Color::from_rgb(1.0, 0.9, 0.7));
-            lamp.set_param(LightParam::ENERGY, 9.0);
+            lamp.set_param(LightParam::ENERGY, energy);
             lamp.set_param(LightParam::RANGE, 60.0);
             lamp.set_param(LightParam::ATTENUATION, 0.9);
             lamp.set_param(LightParam::SPOT_ANGLE, 27.0);

@@ -1,5 +1,8 @@
 use std::collections::HashSet;
 
+use racer_core::glam::Vec2;
+
+use racer_core::city::HALF_STREET;
 use racer_core::ground::Paving;
 use racer_core::scenery::{Scenery, Shrub, Species};
 use racer_core::track::{Course, GENERATOR_VERSION, LAPS, ROAD_REACH, STEP, Season, Track};
@@ -219,4 +222,45 @@ fn circuits_close_and_stay_apart() {
         assert!((track.carry_on(2.0 * lap - 9.0, s) - (2.0 * lap - 1.0)).abs() < 0.3);
         assert!(track.notes_ahead(2.0 * lap - 30.0, 420.0).count() > 0);
     }
+}
+
+#[test]
+fn streets_run_between_the_buildings() {
+    let mut corners = 0;
+    for seed in 1..300 {
+        let track = Track::circuit(Course::Street, seed, Season::Summer);
+        let city = track.city.as_ref().unwrap();
+        let lap = track.lap().unwrap();
+        assert!((800.0..1500.0).contains(&lap), "seed {seed}: {lap} m");
+        for point in &track.points {
+            let at = Vec2::new(point.pos.x, point.pos.z);
+            let (room, _) = city.to_wall(at);
+            assert!(
+                room > point.half_width + 2.0,
+                "seed {seed}: {room} m to a wall"
+            );
+            let ground = track.ground(at.x, at.y);
+            assert!(ground.distance < 0.1 && ground.height == 0.0);
+        }
+        corners += track.notes.len();
+        let scenery = Scenery::generate(&track);
+        assert!(scenery.lamps.len() > 100);
+        for tree in &scenery.trees {
+            let at = Vec2::new(tree.plant.pos.x, tree.plant.pos.z);
+            assert!(city.to_wall(at).0 > 1.0);
+        }
+        // The road is free of everything that stops or slows a car.
+        for point in &track.points {
+            for obstacle in scenery.obstacles_near(point.pos.x, point.pos.z) {
+                let away = obstacle
+                    .centre
+                    .distance(Vec2::new(point.pos.x, point.pos.z));
+                assert!(
+                    away - obstacle.radius > HALF_STREET,
+                    "seed {seed}: {obstacle:?} {away} m from the middle"
+                );
+            }
+        }
+    }
+    assert!(corners > 300 * 4, "{corners} corners");
 }
