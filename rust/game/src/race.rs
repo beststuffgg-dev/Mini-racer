@@ -1,7 +1,7 @@
 //! Runs a rally stage from countdown to finish.
 
 use godot::classes::notify::Node3DNotification;
-use godot::classes::viewport::Msaa;
+use godot::classes::viewport::{Msaa, ScreenSpaceAa};
 use godot::classes::{
     AudioStreamPlayer, AudioStreamWav, Camera3D, Control, DisplayServer, INode3D, InputEvent,
     Node3D, Os,
@@ -22,6 +22,7 @@ use crate::camera::{Rig, Shot};
 use crate::car_view::CarView;
 use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
+use crate::crash::Lookout;
 use crate::effects::MotionBlur;
 use crate::ghost_view::GhostView;
 use crate::hud::{Hud, HudState, Lamps, Standing};
@@ -124,6 +125,7 @@ pub struct Race {
     settings: Settings,
     blur: Option<MotionBlur>,
     pace: Pace,
+    lookout: Lookout,
     rig: Rig,
     unspent: f32,
     watch: Watch,
@@ -151,6 +153,7 @@ impl INode3D for Race {
             settings: Settings::load(),
             blur: None,
             pace: Pace::new(),
+            lookout: Lookout::new(),
             rig: Rig::default(),
             unspent: 0.0,
             watch: Watch::default(),
@@ -163,6 +166,10 @@ impl INode3D for Race {
         self.switches = Switches::read();
         self.settings = Settings::load();
         self.settings.season = self.switches.season.unwrap_or(self.settings.season);
+        if self.lookout.crashed_while.is_some() {
+            self.settings.quality = Quality::Low;
+            self.settings.save();
+        }
         self.settings.quality = self.switches.quality.unwrap_or(self.settings.quality);
         self.settings.course = self.switches.course.unwrap_or(self.settings.course);
         self.settings.car = self.switches.car.unwrap_or(self.settings.car);
@@ -207,6 +214,9 @@ impl INode3D for Race {
             Node3DNotification::WM_GO_BACK_REQUEST,
             Node3DNotification::APPLICATION_PAUSED,
         ];
+        if what == Node3DNotification::APPLICATION_PAUSED {
+            self.lookout.all_well();
+        }
         if self.phase == Phase::Title && what == Node3DNotification::WM_GO_BACK_REQUEST {
             self.choose(Choice::Quit);
         } else if leaving.contains(&what)
@@ -218,8 +228,12 @@ impl INode3D for Race {
 
     fn process(&mut self, delta: f64) {
         let delta = (delta as f32).min(0.1);
+        self.lookout.watch(delta);
         match self.phase {
-            Phase::Loading(0) => self.start_stage(),
+            Phase::Loading(0) => {
+                self.lookout.step("building the road");
+                self.start_stage();
+            }
             Phase::Loading(frames) => {
                 self.phase = Phase::Loading(frames - 1);
                 return;
@@ -281,7 +295,10 @@ impl Race {
                 self.at_title = true;
                 self.load(self.seed);
             }
-            Choice::Quit => self.base().get_tree().quit(),
+            Choice::Quit => {
+                self.lookout.all_well();
+                self.base().get_tree().quit();
+            }
         }
     }
 
@@ -409,6 +426,7 @@ impl Race {
 
     fn rehearse(&mut self, frame: usize) {
         const FRAMES_EACH: usize = 3;
+        self.lookout.step(&format!("preparing view {frame}"));
         let Some(stage) = &mut self.stage else {
             return;
         };
@@ -433,6 +451,9 @@ impl Race {
                 })
                 .map_or(centre, |p| p.pos);
             views.push((nearest + up, centre));
+        }
+        if self.lookout.careful() {
+            views.clear();
         }
         let Some((eye, target)) = views.get(frame / FRAMES_EACH).copied() else {
             stage.car.place(track, start);
@@ -501,7 +522,12 @@ impl Race {
             let best = records::best(self.event(), self.settings.car).total();
             let best = best.map_or(String::new(), |t| format!("   Best {}", format_time(t)));
             let details = format!("{}{best}", self.name());
+            let crash = self.lookout.report();
+            self.lookout.step("showing the menu");
             self.menu().open(Occasion::Title, "", &details);
+            if let Some(crash) = crash {
+                self.menu().tell_of_crash(&crash);
+            }
         } else {
             self.line_up();
         }
@@ -518,6 +544,7 @@ impl Race {
 
     /// Puts the car on the start line, with the clock about to run.
     fn line_up(&mut self) {
+        self.lookout.step("driving");
         self.hud.set_visible(true);
         if let Some(blur) = &mut self.blur {
             blur.cut();
@@ -752,9 +779,6 @@ impl Race {
             self.open_menu(Occasion::Paused, &title, &details);
         } else {
             self.menu().close();
-            if self.pace.waiting {
-                self.apply_quality();
-            }
         }
     }
 
@@ -779,10 +803,20 @@ impl Race {
         let scale = self.render_scale();
         if let Some(mut screen) = self.base().get_viewport() {
             screen.set_scaling_3d_scale(scale);
-            screen.set_msaa_3d(if quality == Quality::Low {
-                Msaa::DISABLED
-            } else {
+            // Godot's phone renderer sets this up in a way that the rules of
+            // Vulkan forbid, and drivers may crash on. Phones smooth the
+            // finished picture instead.
+            let smooth = quality != Quality::Low;
+            let desktop = Quality::desktop_renderer();
+            screen.set_msaa_3d(if smooth && desktop {
                 Msaa::MSAA_2X
+            } else {
+                Msaa::DISABLED
+            });
+            screen.set_screen_space_aa(if smooth && !desktop {
+                ScreenSpaceAa::FXAA
+            } else {
+                ScreenSpaceAa::DISABLED
             });
         }
     }
@@ -847,9 +881,6 @@ impl Race {
             // A quality set by a switch is for testing, and stays as it is.
             if self.switches.quality.is_none() {
                 self.pace.ease(delta);
-            }
-            if self.pace.waiting && self.phase != Phase::Racing {
-                self.apply_quality();
             }
         }
         let screen = self.hud.get_size();

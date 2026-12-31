@@ -150,6 +150,12 @@ impl Menu {
             .grab_focus();
     }
 
+    pub fn tell_of_crash(&mut self, report: &str) {
+        self.details.set_text(report);
+        // There is no room for both.
+        self.logo.set_visible(false);
+    }
+
     pub fn show_code(&mut self, code: &str) {
         self.code.set_text(code);
     }
