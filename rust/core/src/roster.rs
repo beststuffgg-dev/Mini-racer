@@ -697,14 +697,25 @@ const fn built(
 
 /// In the order of the garage. New cars may go anywhere but first, where the
 /// one stands that everyone starts with.
-static CLASSES: [[Car; 10]; 8] = [
-    hatchbacks::CARS,
-    saloons::CARS,
-    suvs::CARS,
-    sports::CARS,
-    racing::CARS,
-    rally::CARS,
-    pickups::CARS,
-    classics::CARS,
+static CLASSES: [&[Car]; 8] = [
+    &hatchbacks::CARS,
+    &saloons::CARS,
+    &suvs::CARS,
+    &sports::CARS,
+    &racing::CARS,
+    &rally::CARS,
+    &pickups::CARS,
+    &classics::CARS,
 ];
-pub(crate) static CARS: &[Car] = CLASSES.as_flattened();
+
+/// How many cars there are.
+pub(crate) const COUNT: usize = 81;
+
+/// The car at a place in the garage's order.
+pub(crate) fn car_at(place: usize) -> &'static Car {
+    CLASSES
+        .iter()
+        .flat_map(|class| class.iter())
+        .nth(place)
+        .expect("a car's place is below their number")
+}

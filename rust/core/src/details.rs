@@ -132,6 +132,14 @@ impl Fitter<'_> {
                     colour,
                 );
             }),
+            Detail::Film { corners, finish } => {
+                let beside = corners.iter().all(|corner| corner[0] > 0.0);
+                self.both(part, finish, beside, |mesh, side, colour| {
+                    let p = corners.map(|corner| self.place(corner, side));
+                    let middle = p.into_iter().sum::<Vec3>() / 4.0;
+                    mesh.quad(p, [PLAIN_UV; 4], colour, middle.with_y(0.0));
+                });
+            }
             Detail::Tube {
                 path,
                 radius,

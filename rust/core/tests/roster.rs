@@ -85,7 +85,7 @@ fn every_car_gets_round() {
 #[test]
 fn every_car_is_its_own() {
     for class in Class::ALL {
-        assert_eq!(Model::of_class(class).count(), 10, "{}", class.name());
+        assert!(Model::of_class(class).count() >= 10, "{}", class.name());
     }
     let models: Vec<Model> = Model::all().collect();
     for (i, a) in models.iter().enumerate() {

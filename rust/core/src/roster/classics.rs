@@ -1,9 +1,11 @@
-//! Muscle cars and classics: more engine than brakes.
+//! Muscle cars and classics: more engine than brakes. And an airport's pod.
+
+mod pod;
 
 use super::*;
 
 #[rustfmt::skip]
-pub(super) const CARS: [Car; 10] = [
+pub(super) const CARS: [Car; 11] = [
     Car {
         id: "muscle", name: "Muscle car", class: Class::Muscle,
         make: Make::ByHand(BodyShape::muscle_coupe, CarSpec::muscle_coupe, EngineVoice::EIGHT),
@@ -44,4 +46,6 @@ pub(super) const CARS: [Car; 10] = [
         Look { long: 3.9, wide: 1.56, high: 1.46, wheelbase: 2.35, paint: SKY, accent: WHITE, nose: 0.74, cowl: 0.96, tail: 0.84, screen: [0.3, 0.41, 0.66, 0.88], roof: 0.76, tread: 0.075,
             style: Style { grille: Grille::Closed, stripes: Stripes::Line, ..CLASSIC.style }, ..CLASSIC },
         Drive { mass: 830.0, horsepower: 112.0, redline: 5600.0, grip: 1.32, top: 170.0, ..CLASSIC_DRIVE }),
+    built("pod", "Shuttle pod", Class::Muscle, &pod::POD,
+        Drive { mass: 850.0, horsepower: 105.0, redline: 8000.0, pull: Pull::Low, front: 0.0, grip: 1.36, stiff: 1.1, slip: 1.2, brakes: 13.4, drag: 0.8, top: 135.0, voice: EngineVoice::ELECTRIC, ..CLASSIC_DRIVE }),
 ];

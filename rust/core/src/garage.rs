@@ -2,7 +2,7 @@
 
 use crate::car_shape::BodyShape;
 use crate::figures::Figures;
-use crate::roster::{CARS, Car, Class};
+use crate::roster::{self, Car, Class};
 use crate::sound::EngineVoice;
 use crate::vehicle::CarSpec;
 
@@ -25,7 +25,7 @@ pub const PAINTS: [Option<Colours>; 8] = [
 pub struct Model(u8);
 
 impl Model {
-    pub const COUNT: usize = CARS.len();
+    pub const COUNT: usize = roster::COUNT;
     /// The first car.
     pub const RALLY_HATCH: Model = Model(0);
 
@@ -42,7 +42,7 @@ impl Model {
     }
 
     fn car(self) -> &'static Car {
-        &CARS[self.0 as usize]
+        roster::car_at(self.0 as usize)
     }
 
     /// Its place among all cars.

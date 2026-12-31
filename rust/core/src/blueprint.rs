@@ -107,6 +107,12 @@ pub enum Detail {
         tip: f32,
         finish: Finish,
     },
+    /// Printed film over a window: a flat piece with its corners in order round
+    /// the edge. It cannot be seen from inside.
+    Film {
+        corners: [[f32; 3]; 4],
+        finish: Finish,
+    },
     Tube {
         path: &'static [[f32; 3]],
         radius: f32,

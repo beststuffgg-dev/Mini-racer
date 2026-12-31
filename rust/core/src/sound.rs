@@ -67,6 +67,12 @@ impl EngineVoice {
         boom: 58.0,
         rasp: 170.0,
     };
+    /// A motor that hums.
+    pub const ELECTRIC: Self = Self {
+        cylinders: &[],
+        boom: 210.0,
+        rasp: 1130.0,
+    };
 }
 
 /// An engine at [`ENGINE_RPM`]. Repeats seamlessly.
@@ -76,6 +82,22 @@ pub fn engine(voice: EngineVoice) -> Vec<i16> {
     let cycles = 20;
     let count = voice.cylinders.len();
     let length = (cycle * cycles as f32) as usize;
+    if count == 0 {
+        // Whole waves only, so that the end meets the start.
+        let whole = |pitch: f32| (pitch * length as f32 / SAMPLE_RATE as f32).round();
+        let tones = [
+            (whole(voice.boom), 1.0),
+            (whole(voice.boom * 2.0), 0.5),
+            (whole(voice.rasp), 0.3),
+            // Close enough to the last to waver against it.
+            (whole(voice.rasp) + 3.0, 0.22),
+        ];
+        let wave = (0..length).map(|k| {
+            let turn = TAU * k as f32 / length as f32;
+            tones.iter().map(|(n, loud)| (turn * n).sin() * loud).sum()
+        });
+        return to_samples(wave.collect(), 0.5);
+    }
     let mut rng = Rng::new(401);
     let strength: Vec<f32> = (0..cycles * count)
         .map(|i| voice.cylinders[i % count] * rng.range(0.93, 1.07))

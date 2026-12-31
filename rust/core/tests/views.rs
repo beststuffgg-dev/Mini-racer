@@ -52,16 +52,17 @@ fn meets(from: Vec3, way: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && at > 0.0).then_some(at)
 }
 
-/// The faces of all this, with or without the glass.
-fn faces(parts: &[CarPart], glass: bool) -> Vec<[Vec3; 3]> {
+/// The faces of all this that are turned to the eye, with or without the glass.
+fn faces(parts: &[CarPart], eye: Vec3, glass: bool) -> Vec<[Vec3; 3]> {
     parts
         .iter()
         .flat_map(|part| &part.surfaces)
         .filter(|(kind, _)| glass || *kind != Material::Glass)
         .flat_map(|(_, m)| {
-            m.indices
-                .chunks(3)
-                .map(|f| [0, 1, 2].map(|k| m.positions[f[k] as usize]))
+            m.indices.chunks(3).filter_map(move |f| {
+                let p = [0, 1, 2].map(|k| m.positions[f[k] as usize]);
+                (m.normals[f[0] as usize].dot(eye - p[0]) > 0.0).then_some(p)
+            })
         })
         .collect()
 }
@@ -72,9 +73,17 @@ fn views_are_clear() {
     let bad = side_by_side(&models, |model| {
         let shape = model.shape();
         let mut parts = car_model::body(&shape);
-        let over = look(&faces(&parts, true), shape.bonnet_view(), 0.06, 80.0);
+        let over = look(
+            &faces(&parts, shape.bonnet_view(), true),
+            shape.bonnet_view(),
+            0.06,
+            80.0,
+        );
         parts.push(interior::interior(&shape));
-        let inside = look(&faces(&parts, false), Cockpit::of(&shape).eye, 0.13, 68.0);
+        let inside = {
+            let eye = Cockpit::of(&shape).eye;
+            look(&faces(&parts, eye, false), eye, 0.13, 68.0)
+        };
         // Dents and shaking may bring things a little closer.
         let good =
             over.0 > NEAREST + 0.1 && over.1 < 0.02 && inside.0 > NEAREST + 0.03 && inside.1 < 0.25;
