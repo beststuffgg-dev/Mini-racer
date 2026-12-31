@@ -20,6 +20,7 @@ use crate::settings::{
     Loudness, Quality, Resolution, Settings, Steering, Vibration, conditions, rules,
 };
 use crate::stars::Stars;
+use crate::ui_scale::UiScale;
 
 /// Something picked from the menu.
 #[derive(Clone, Copy)]
@@ -60,6 +61,7 @@ pub enum Choice {
     Quality(Quality),
     Resolution(Resolution),
     MotionBlur(bool),
+    UiScale(UiScale),
     /// Tune the radio to another station, so many places on.
     StepStation(isize),
     Music(Loudness),
@@ -94,7 +96,7 @@ impl Tab {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page {
+pub enum Page {
     Home,
     /// The kinds of race.
     Career,
@@ -110,6 +112,15 @@ enum Page {
     Settings,
     Paused,
     Results,
+}
+
+impl Page {
+    pub fn fills_the_screen(self) -> bool {
+        matches!(
+            self,
+            Page::Career | Page::Events | Page::Cars | Page::Garage | Page::Shop
+        )
+    }
 }
 
 impl Page {
@@ -171,6 +182,7 @@ pub struct Menu {
     sides: Row<bool>,
     qualities: Row<Quality>,
     blur: Row<bool>,
+    ui_scales: Row<UiScale>,
     music: Row<Loudness>,
     effects: Row<Loudness>,
     playing: Playing,
@@ -271,6 +283,7 @@ impl Menu {
             sides: row(root, "%Sides", &[false, true], Choice::Swapped, connect),
             qualities: row(root, "%Qualities", &Quality::ALL, Choice::Quality, connect),
             blur: row(root, "%Blur", &[false, true], Choice::MotionBlur, connect),
+            ui_scales: row(root, "%UiScales", &UiScale::ALL, Choice::UiScale, connect),
             music: row(root, "%Music", &Loudness::ALL, Choice::Music, connect),
             effects: row(root, "%Effects", &Loudness::ALL, Choice::Effects, connect),
             playing: Playing::default(),
@@ -291,6 +304,22 @@ impl Menu {
 
     pub fn is_open(&self) -> bool {
         self.root.is_visible()
+    }
+
+    pub fn showing(&self) -> Option<Page> {
+        self.is_open().then_some(self.page)
+    }
+
+    /// Whether the open page has all the room it needs on a screen this big.
+    pub fn fits(&self, screen: Vector2) -> bool {
+        let needed = self.root.get_combined_minimum_size();
+        needed.x <= screen.x && needed.y <= screen.y
+    }
+
+    pub fn reveal(&mut self, seen: bool) {
+        let alpha = if seen { 1.0 } else { 0.0 };
+        self.root
+            .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, alpha));
     }
 
     pub fn close(&mut self) {
@@ -508,6 +537,7 @@ impl Menu {
         mark(&mut self.sides, &settings.swapped);
         mark(&mut self.qualities, &settings.quality);
         mark(&mut self.blur, &settings.motion_blur);
+        mark(&mut self.ui_scales, &settings.ui_scale);
         mark(&mut self.music, &settings.music);
         mark(&mut self.effects, &settings.effects);
 

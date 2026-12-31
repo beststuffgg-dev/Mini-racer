@@ -122,6 +122,8 @@ pub struct CarView {
     leaves: Option<Gd<GpuParticles3D>>,
     /// Left and right, each with its light and perhaps a visible beam.
     headlights: Vec<Gd<Node3D>>,
+    /// How far it reaches each way.
+    reach: Aabb,
     smoke: Gd<GpuParticles3D>,
     loose: Vec<Loose>,
     /// Everything but the paint.
@@ -241,8 +243,19 @@ impl CarView {
         };
 
         convert::join_layer(&root, LAMPLIT);
+        // With room for mirrors, wings and lamps on the roof.
+        let side = shape.half_width + shape.flare + 0.2;
+        let reach = Aabb::new(
+            Vector3::new(-side, 0.0, shape.front - 0.2),
+            Vector3::new(
+                side * 2.0,
+                shape.roof_height + 0.35,
+                shape.rear - shape.front + 0.6,
+            ),
+        );
         CarView {
             root,
+            reach,
             debris: Node3D::new_alloc(),
             parts,
             wheels,
@@ -502,6 +515,12 @@ impl CarView {
     }
 
     /// Turns the looping sounds off while the game is paused.
+    /// A box round the car, as what takes a cube from -1 to 1 there.
+    pub fn bounds(&self) -> Transform3D {
+        let scale = Basis::from_scale(self.reach.size / 2.0);
+        self.root.get_global_transform() * Transform3D::new(scale, self.reach.center())
+    }
+
     pub fn mute(&mut self) {
         for player in [
             &mut self.sounds.engine,
@@ -534,7 +553,9 @@ fn add_headlights(
             lamp.set_param(LightParam::ATTENUATION, 0.9);
             lamp.set_param(LightParam::SPOT_ANGLE, 27.0);
             lamp.set_param(LightParam::SPOT_ATTENUATION, 1.3);
-            lamp.set_param(LightParam::VOLUMETRIC_FOG_ENERGY, 2.2);
+            // As bright in the air whatever the ground needs, and never so much
+            // that it hides the road.
+            lamp.set_param(LightParam::VOLUMETRIC_FOG_ENERGY, 10.0 / energy);
             lamp.set_shadow(quality == Quality::High);
             holder.add_child(&lamp);
             if !fog && quality != Quality::Low {

@@ -16,6 +16,43 @@ use crate::records::format_time;
 
 /// Radius of the speedometer.
 const DIAL: f32 = 80.0;
+/// How far the clock reaches from the left, and the small buttons at the top
+/// from the right.
+const CLOCK_RIGHT: f32 = 242.0;
+const TOP_BUTTONS: f32 = 348.0;
+
+impl HudState {
+    /// The middle of the speedometer, on a screen of this size.
+    fn dial_at(&self, size: Vector2) -> Vector2 {
+        let x = size.x - DIAL - 26.0 - self.inset;
+        if self.buttons.is_empty() {
+            return Vector2::new(x, size.y - DIAL - 26.0);
+        }
+        // Out of the way of thumbs.
+        let above = Vector2::new(x, 110.0 + DIAL);
+        if self.covers(above, DIAL) {
+            above + Vector2::new(-215.0, 45.0)
+        } else {
+            above
+        }
+    }
+
+    /// Whether a touch control lies within `reach` of a place.
+    fn covers(&self, place: Vector2, reach: f32) -> bool {
+        let near = |centre: Vector2, half: Vector2| {
+            let away = (centre - place).abs() - half;
+            away.x < reach && away.y < reach
+        };
+        let buttons = self.buttons.iter();
+        let mut buttons = buttons.map(|(spot, _)| near(spot.centre, spot.half));
+        let pedal = self.sliders.as_ref().map(|[_, pedal]| pedal);
+        let slider = pedal.is_some_and(|pedal| {
+            let half = pedal.travel.abs() + Vector2::splat(Slider::PUCK);
+            near(pedal.centre, half)
+        });
+        slider || buttons.any(|near| near)
+    }
+}
 
 pub fn font() -> Option<Gd<Font>> {
     ResourceLoader::singleton()
@@ -259,7 +296,7 @@ impl Hud {
     }
 
     fn draw_clock(&mut self, state: &HudState) {
-        let left = 28.0 + state.inset;
+        let left = CLOCK_RIGHT - 214.0 + state.inset;
         self.panel(Vector2::new(left, 24.0), Vector2::new(214.0, 100.0));
         self.text(
             &format_time(state.time),
@@ -307,9 +344,10 @@ impl Hud {
 
     /// The station and its song, below what else is at the top.
     fn draw_radio(&mut self, playing: &Playing, state: &HudState, size: Vector2) {
-        const LONG: f32 = 360.0;
+        const LONG: f32 = 330.0;
         let high = if playing.song.is_empty() { 52.0 } else { 88.0 };
-        let middle = size.x / 2.0;
+        let dial = state.dial_at(size).x - DIAL - 8.0;
+        let middle = (size.x / 2.0).min(dial - LONG / 2.0);
         let top = if state.by_hand.is_some() {
             252.0
         } else {
@@ -373,11 +411,20 @@ impl Hud {
         if coming.is_empty() {
             return;
         }
-        let width = CELL * 4.0 + 24.0;
-        let left = (size.x - width) / 2.0;
+        // Between the clock and the buttons, in the middle if there is room.
+        let from = CLOCK_RIGHT + state.inset + 8.0;
+        let to = if state.buttons.is_empty() {
+            size.x
+        } else {
+            size.x - state.inset - TOP_BUTTONS - 8.0
+        };
+        let wide = |cells: usize| CELL * cells as f32 + 24.0;
+        let cells = if wide(4) > to - from { 3 } else { 4 };
+        let width = wide(cells);
+        let left = ((size.x - width) / 2.0).min(to - width).max(from);
         self.panel(Vector2::new(left, 24.0), Vector2::new(width, HEIGHT));
 
-        for (i, note) in coming.iter().enumerate() {
+        for (i, note) in coming.iter().take(cells).enumerate() {
             let x = left + if i == 0 { 0.0 } else { 24.0 + CELL * i as f32 };
             let cell = if i == 0 { CELL + 24.0 } else { CELL };
             let away = (note.start - state.progress).max(0.0);
@@ -519,13 +566,7 @@ impl Hud {
     }
 
     fn draw_speed(&mut self, state: &HudState, size: Vector2) {
-        // Out of the way of thumbs when there are buttons on screen.
-        let y = if state.buttons.is_empty() {
-            size.y - DIAL - 26.0
-        } else {
-            110.0 + DIAL
-        };
-        let centre = Vector2::new(size.x - DIAL - 26.0 - state.inset, y);
+        let centre = state.dial_at(size);
         let dial = self.glass.dial.clone();
         self.draw_pane(&dial, centre, 1.0);
 
@@ -580,6 +621,9 @@ impl Hud {
             214.0
         };
         let bottom = size.y - 250.0;
+        if bottom - top < 80.0 {
+            return;
+        }
         let x = 46.0 + state.inset;
         let share = |progress: f32| {
             ((progress - state.start) / (state.finish - state.start)).clamp(0.0, 1.0)

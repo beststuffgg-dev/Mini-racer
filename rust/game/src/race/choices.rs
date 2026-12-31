@@ -155,6 +155,10 @@ impl Race {
                 self.settings.motion_blur = on;
                 self.settings_changed();
             }
+            Choice::UiScale(scale) => {
+                self.settings.ui_scale = scale;
+                self.settings_changed();
+            }
             Choice::StepStation(by) => {
                 self.settings.station = next_station(self.settings.station, by);
                 self.sound_changed();

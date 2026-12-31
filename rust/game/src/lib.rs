@@ -33,6 +33,7 @@ mod stage;
 mod stars;
 mod switches;
 mod trail;
+mod ui_scale;
 mod world;
 
 use godot::prelude::*;

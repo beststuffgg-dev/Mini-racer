@@ -1124,6 +1124,47 @@ theme_type_variation = &"Choice"
 toggle_mode = true
 text = "On"
 
+[node name="UiScaleRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "UI scale"
+
+[node name="UiScalesGroove" type="PanelContainer" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="UiScales" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Small" type="Button" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove/UiScales"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "80%"
+
+[node name="Normal" type="Button" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove/UiScales"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "100%"
+
+[node name="Large" type="Button" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove/UiScales"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "115%"
+
+[node name="Largest" type="Button" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove/UiScales"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "130%"
+
 [node name="SoundRows" type="VBoxContainer" parent="UI/Menu/Settings/Items"]
 unique_name_in_owner = true
 visible = false

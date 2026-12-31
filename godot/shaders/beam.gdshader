@@ -5,7 +5,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabl
 // UV.y: 0 at the lamp, 1 at the far end.
 
 uniform vec3 colour : source_color = vec3(1.0, 0.92, 0.75);
-uniform float strength = 0.16;
+uniform float strength = 0.07;
 // 1 if it shines along -Z of its node. Such a beam is not seen from the front,
 // where it would only veil the car behind it.
 uniform float forwards = 0.0;

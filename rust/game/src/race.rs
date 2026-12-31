@@ -40,6 +40,7 @@ use crate::settings::{
 };
 use crate::stage::{Stage, Turn};
 use crate::switches::Switches;
+use crate::ui_scale::Sizer;
 
 /// Share of the loading that goes into putting the race together. The rest is
 /// the rehearsal.
@@ -98,6 +99,7 @@ pub struct Race {
     switches: Switches,
     settings: Settings,
     blur: Option<MotionBlur>,
+    sizer: Sizer,
     pace: Pace,
     lookout: Lookout,
     haptics: Haptics,
@@ -132,6 +134,7 @@ impl INode3D for Race {
             switches: Switches::default(),
             settings: Settings::load(),
             blur: None,
+            sizer: Sizer::default(),
             pace: Pace::new(),
             lookout: Lookout::new(),
             haptics: Haptics::default(),
@@ -241,6 +244,7 @@ impl INode3D for Race {
         let delta = (delta as f32).min(0.1);
         self.lookout.watch(delta);
         self.play_radio(delta);
+        self.fit_ui();
         match self.phase {
             Phase::Loading(0) => {
                 self.apply_quality();
@@ -667,6 +671,14 @@ impl Race {
         }
     }
 
+    fn fit_ui(&mut self) {
+        if let Some(mut window) = self.base().get_window() {
+            let mut sizer = std::mem::take(&mut self.sizer);
+            sizer.update(&mut window, self.settings.ui_scale, self.menu());
+            self.sizer = sizer;
+        }
+    }
+
     fn render_scale(&self) -> f32 {
         let fixed = self.settings.resolution.scale();
         fixed.unwrap_or(self.settings.quality.render_scale() - self.pace.drop)
@@ -754,7 +766,7 @@ impl Race {
             blur.update(
                 &self.settings,
                 &self.camera,
-                stage.view.root.get_global_transform(),
+                stage.view.bounds(),
                 stage.car.vel.length(),
                 self.rig.inside(),
                 delta,

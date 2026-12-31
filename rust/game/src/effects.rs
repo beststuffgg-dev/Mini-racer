@@ -144,7 +144,7 @@ pub struct MotionBlur {
     detailed: bool,
     /// Share of the full smear, which builds up with speed.
     amount: f32,
-    last: Option<(Projection, Transform3D)>,
+    last: Option<Projection>,
 }
 
 impl MotionBlur {
@@ -177,6 +177,7 @@ impl MotionBlur {
         }
     }
 
+    /// `car` takes a cube from -1 to 1 to where the car is.
     pub fn update(
         &mut self,
         settings: &Settings,
@@ -198,31 +199,38 @@ impl MotionBlur {
         self.amount += (wanted - self.amount) * (1.0 - (-2.5 * delta).exp());
         // Less than this cannot be seen, and is not worth its cost.
         self.node.set_visible(self.amount > 0.015);
+        let to_eye = camera.get_global_transform().affine_inverse();
+        let lens = camera.get_camera_projection();
         if !self.detailed {
             let strength = self.amount * 0.075;
-            self.material
-                .set_shader_parameter("strength", &strength.to_variant());
+            let middle = to_eye * car.origin;
+            let ahead = (-middle.z).max(0.5);
+            let (wide, high) = (lens.cols[0].x, lens.cols[1].y);
+            let across = Vector2::new(middle.x * wide, -middle.y * high) / ahead;
+            let reach = car.basis.col_a().length() * high / ahead / 2.0;
+            for (name, value) in [
+                ("strength", strength.to_variant()),
+                ("car_at", (across / 2.0 + Vector2::splat(0.5)).to_variant()),
+                ("car_reach", reach.to_variant()),
+            ] {
+                self.material.set_shader_parameter(name, &value);
+            }
             return;
         }
-        let view = camera.get_camera_projection()
-            * as_projection(camera.get_global_transform().affine_inverse());
-        let (view_before, car_before) = self.last.unwrap_or((view, car));
+        let view = lens * as_projection(to_eye);
+        let view_before = self.last.unwrap_or(view);
         // The same length of smear at any frame rate.
         let strength = self.amount * (0.45 / 60.0 / delta.max(1e-3)).min(1.0);
-        let back = as_projection(car_before * car.affine_inverse());
-        // The box is centred on the body, not on the ground below it.
-        let middle = Transform3D::new(Basis::IDENTITY, Vector3::new(0.0, 0.8, 0.0));
-        let to_car = as_projection((car * middle).affine_inverse());
+        let to_car = as_projection(car.affine_inverse());
         for (name, value) in [
             ("view_now", view.to_variant()),
             ("view_before", view_before.to_variant()),
             ("to_car", to_car.to_variant()),
-            ("car_before", back.to_variant()),
             ("strength", strength.to_variant()),
         ] {
             self.material.set_shader_parameter(name, &value);
         }
-        self.last = Some((view, car));
+        self.last = Some(view);
     }
 
     /// Shows the effect whatever the speed, to get it ready before driving.

@@ -1,4 +1,6 @@
 shader_type spatial;
+// Marks its pixels, so that motion blur leaves out exactly the car.
+stencil_mode write, 1;
 // Everything on a car that is not painted, in one go.
 //
 // COLOR.a tells what it is: 1 plastic, 0.8 glass, 0.6 metal, 0.4 a headlamp,
@@ -106,11 +108,11 @@ void fragment() {
 		ROUGHNESS = mix(0.05, 0.4, cracked);
 	} else if (kind == 3) {
 		// Polished: nearly all it shows is what it mirrors.
-		vec3 world = surroundings(way, place, 0.12);
-		ALBEDO = tone * 0.35;
-		EMISSION = tone * world * mix(0.75, 1.0, gloss);
+		vec3 world = surroundings(way, place, 0.08);
+		ALBEDO = tone * 0.4;
+		EMISSION = tone * world * mix(0.9, 1.15, gloss);
 		METALLIC = 0.9;
-		ROUGHNESS = 0.22;
+		ROUGHNESS = 0.18;
 	} else if (kind == 2) {
 		// A chrome bowl with a bulb in it, behind ribbed glass.
 		vec2 out_from = (bowl - 0.5) * 2.0;

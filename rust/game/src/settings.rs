@@ -7,6 +7,8 @@ use racer_core::garage::Model;
 use racer_core::music::Station;
 use racer_core::track::{Course, Event, LAPS, Season};
 
+use crate::ui_scale::UiScale;
+
 const FILE: &str = "user://settings.cfg";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -281,6 +283,7 @@ pub struct Settings {
     pub quality: Quality,
     pub resolution: Resolution,
     pub motion_blur: bool,
+    pub ui_scale: UiScale,
     /// What the radio is tuned to, if it is on.
     pub station: Option<Station>,
     pub music: Loudness,
@@ -306,6 +309,7 @@ impl Settings {
         let quality = text("quality");
         let (resolution, vibration) = (text("resolution"), text("vibration"));
         let steering = text("steering");
+        let ui_scale = text("ui_scale");
         let season = text("season");
         let car = text("car");
         let course = text("course");
@@ -334,6 +338,10 @@ impl Settings {
                 .find(|r| r.name() == resolution)
                 .unwrap_or(Resolution::Auto),
             motion_blur: text("motion_blur") != "off",
+            ui_scale: UiScale::ALL
+                .into_iter()
+                .find(|s| s.name() == ui_scale)
+                .unwrap_or_default(),
             station: if station == SILENCE {
                 None
             } else {
@@ -365,6 +373,7 @@ impl Settings {
             ("night", switch(self.night)),
             ("resolution", self.resolution.name()),
             ("motion_blur", switch(self.motion_blur)),
+            ("ui_scale", self.ui_scale.name()),
             ("station", self.station.map_or(SILENCE, Station::name)),
             ("music", self.music.name()),
             ("effects", self.effects.name()),
