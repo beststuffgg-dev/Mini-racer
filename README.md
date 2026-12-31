@@ -12,7 +12,7 @@ Roadway Racer is a small street and rally racing game for Android, Windows and M
 - **Five kinds of race.** Rally stages are driven alone, against the clock and the ghost of your best drive. Circuit, off-road and street races have five rivals. Drag races are a quarter of a mile against one, with the start and the gear changes to time.
 - **Four seasons.** They change the grip as well as the look: puddles in spring, loose gravel in summer, fallen leaves in autumn, snow and ice in winter.
 - **Day and night.** Every race can be run at either. After dark the country has only the moon and your headlights; by day the city puts out its neon.
-- **80 cars.** Ten each of hatchbacks, saloons, SUVs, sports cars, racing cars, rally cars, pickups and classics. Each has its own body, interior, weight, power and grip.
+- **81 cars.** At least ten each of hatchbacks, saloons, SUVs, sports cars, racing cars, rally cars, pickups and classics, and one driverless pod that now has a driver. All are shaped after real cars, inside and out, under names of our own. Each has its own weight, power and grip.
 - **A career.** 40 events, a day and a night one for each kind of race in each season, pay credits, which buy cars, upgrades and paint. There is nothing to buy with real money.
 - **Damage.** Parts bend, come loose and fall off, and it shows in how the car drives.
 - **A radio.** Six stations play synthwave, house, funk, rock, drum and bass, and arcade tunes. The game composes every song itself, so they do not run out.
@@ -57,6 +57,7 @@ The game is made with Godot 4.7 and Rust.
 - `scripts/build.sh`: builds the Android and Windows versions into `build/`
 - `scripts/build-mac.sh`: builds the Mac version, on a Mac. GitHub does this too, in the "Mac" workflow, and keeps the result in a draft release
 - `scripts/pictures.sh`: takes the pictures on the cards in the menus
+- `rust/core/src/roster/`: the drawings of all cars, one file for each class. `blueprint.rs` beside it explains what a drawing can hold
 - `docs/`: pictures for this page
 
 ## Building on Linux

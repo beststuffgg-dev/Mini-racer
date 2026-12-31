@@ -39,11 +39,18 @@ for name in "$@"; do
     shop) take shop --street --summer --unusual --seed=5 --at=150 --car=falchion ;;
     *)
       case "$kind" in
-        stage) place="--seed=21 --at=450 --car=hatch" ;;
-        circuit) place="--seed=9 --at=250 --car=gale" ;;
-        offroad) place="--seed=6 --at=250 --car=trophy" ;;
-        street) place="--seed=9 --at=150 --car=muscle" ;;
-        drag) place="--seed=6 --at=150 --car=copperline" ;;
+        stage) place="--seed=21 --at=450" cars=(timberline gravelhound hatch ridgeback) ;;
+        circuit) place="--seed=9 --at=250" cars=(torrent gale monsoon falchion) ;;
+        offroad) place="--seed=6 --at=250" cars=(burr trophy dunehopper boulder) ;;
+        street) place="--seed=9 --at=150" cars=(flint needle muscle adderley) ;;
+        drag) place="--seed=6 --at=150" cars=(thunderhead copperline brawler muscle) ;;
+      esac
+      # Every season has a car of its own.
+      case "$season" in
+        spring) place+=" --car=${cars[0]}" ;;
+        summer) place+=" --car=${cars[1]}" ;;
+        autumn) place+=" --car=${cars[2]}" ;;
+        winter) place+=" --car=${cars[3]}" ;;
       esac
       usual=day
       [[ $kind != street ]] || usual=night
