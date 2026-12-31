@@ -1,47 +1,850 @@
 //! Muscle cars and classics: more engine than brakes.
 
 use super::*;
+use crate::blueprint::Line;
 
 #[rustfmt::skip]
 pub(super) const CARS: [Car; 10] = [
+    // After the Dodge Charger R/T of 1969, a little shorter to fit its wheels.
     Car {
         id: "muscle", name: "Muscle car", class: Class::Muscle,
-        make: Make::ByHand(BodyShape::muscle_coupe, CarSpec::muscle_coupe, EngineVoice::EIGHT),
+        make: Make::Tuned(&MUSCLE_CAR, CarSpec::muscle_coupe, EngineVoice::EIGHT),
     },
-    car("thunderhead", "Thunderhead", Class::Muscle,
-        Look { long: 5.1, wide: 1.94, wheelbase: 2.95, paint: PURPLE, accent: WHITE, screen: [0.37, 0.5, 0.66, 0.86], wheel: 0.35, tread: 0.14,
-            style: Style { tail: TailLamps::Bar, head: HeadLamps::Twin, wing: Wing::Lip, ..MUSCLE.style }, ..MUSCLE },
-        Drive { mass: 1720.0, horsepower: 500.0, redline: 6200.0, grip: 1.4, slip: 2.6, top: 255.0, ..MUSCLE_DRIVE }),
-    car("copperline", "Copperline", Class::Muscle,
-        Look { long: 4.6, paint: GREEN, accent: CREAM, wheelbase: 2.74, screen: [0.39, 0.51, 0.67, 0.92], tail: 0.86,
-            style: Style { head: HeadLamps::Round, tail: TailLamps::Blocks, hood: Hood::Plain, chrome: true, grille: Grille::Bars, stripes: Stripes::Line, ..MUSCLE.style }, ..MUSCLE },
-        Drive { mass: 1430.0, horsepower: 325.0, redline: 6000.0, grip: 1.36, slip: 2.1, top: 230.0, ..MUSCLE_DRIVE }),
-    car("brawler", "Brawler", Class::Muscle,
-        Look { long: 4.8, wide: 1.95, high: 1.38, paint: GREY, accent: YELLOW, nose: 0.86, cowl: 0.96, tail: 1.0, wheel: 0.36, tread: 0.145, flare: 0.05, screen: [0.36, 0.48, 0.68, 0.84],
-            style: Style { head: HeadLamps::Slim, tail: TailLamps::Bar, wing: Wing::Lip, stripes: Stripes::Top, ..MUSCLE.style }, ..MUSCLE },
-        Drive { mass: 1750.0, horsepower: 600.0, redline: 6400.0, pull: Pull::Even, grip: 1.5, downforce: 0.6, brakes: 15.4, stiff: 1.05, slip: 2.3, top: 280.0, ..MUSCLE_DRIVE }),
-    car("sundown", "Sundown", Class::Muscle,
-        Look { long: 5.3, wide: 1.98, high: 1.32, wheelbase: 3.05, paint: PINK, accent: WHITE, nose: 0.8, cowl: 0.92, tail: 0.96, screen: [0.36, 0.44, 0.6, 0.62], doors: &[0.35], tread: 0.105,
-            style: Style { cabin: Cabin::Open, head: HeadLamps::Twin, tail: TailLamps::Round, grille: Grille::Chrome, chrome: true, hood: Hood::Plain, stripes: Stripes::TwoTone, rims: Rims::Steel, ..MUSCLE.style }, ..MUSCLE },
-        Drive { mass: 1910.0, horsepower: 340.0, redline: 5000.0, grip: 1.3, stiff: 0.7, slip: 2.0, brakes: 12.2, top: 215.0, ..MUSCLE_DRIVE }),
-    car("marquise", "Marquise", Class::Muscle,
-        Look { long: 4.7, wide: 1.7, high: 1.5, paint: MAROON, accent: CREAM, wheelbase: 2.85, nose: 0.88, cowl: 1.0, tail: 0.88, doors: &[0.12, 0.86], screen: [0.35, 0.43, 0.68, 0.78], wheel: 0.335,
-            style: Style { grille: Grille::Slots, stripes: Stripes::TwoTone, ..CLASSIC.style }, ..CLASSIC },
-        Drive { mass: 1420.0, horsepower: 225.0, redline: 5600.0, pull: Pull::Low, stiff: 0.8, voice: EngineVoice::SIX, ..CLASSIC_DRIVE }),
-    car("penny", "Penny Roadster", Class::Muscle,
-        Look { long: 3.75, wide: 1.54, high: 1.22, wheelbase: 2.2, wheel: 0.3, nose: 0.68, cowl: 0.82, tail: 0.78, paint: RED, accent: CREAM, screen: [0.43, 0.49, 0.6, 0.62], doors: &[0.45], tread: 0.075,
-            style: Style { cabin: Cabin::Open, grille: Grille::Slots, stripes: Stripes::Line, ..CLASSIC.style }, ..CLASSIC },
-        Drive { mass: 790.0, horsepower: 128.0, redline: 6200.0, grip: 1.33, top: 185.0, ..CLASSIC_DRIVE }),
-    car("duchess", "Duchess", Class::Muscle,
-        Look { long: 4.5, wide: 1.72, high: 1.24, wheelbase: 2.5, paint: SILVER, accent: MAROON, nose: 0.68, cowl: 0.85, tail: 0.78, screen: [0.44, 0.54, 0.68, 0.94], doors: &[0.58], wheel: 0.33, tread: 0.095,
-            style: Style { grille: Grille::Bars, rims: Rims::Spokes(16), ..CLASSIC.style }, ..CLASSIC },
-        Drive { mass: 1230.0, horsepower: 295.0, redline: 6400.0, grip: 1.38, brakes: 13.4, drag: 0.52, top: 250.0, voice: EngineVoice::SIX, ..CLASSIC_DRIVE }),
-    car("cinder", "Cinder", Class::Muscle,
-        Look { long: 4.4, paint: BLACK, accent: RED, wide: 1.82, high: 1.34, wheelbase: 2.65, wheel: 0.345, tread: 0.15, flare: 0.07, nose: 0.78, tail: 0.94, screen: [0.36, 0.5, 0.74, 0.95],
-            style: Style { tail: TailLamps::Round, wing: Wing::Racing, stripes: Stripes::Sills, rims: Rims::Spokes(5), ..MUSCLE.style }, ..MUSCLE },
-        Drive { mass: 1330.0, horsepower: 450.0, redline: 6800.0, pull: Pull::Even, grip: 1.45, downforce: 0.8, brakes: 14.2, slip: 2.4, stiff: 1.0, ..MUSCLE_DRIVE }),
-    car("bluebell", "Bluebell", Class::Muscle,
-        Look { long: 3.9, wide: 1.56, high: 1.46, wheelbase: 2.35, paint: SKY, accent: WHITE, nose: 0.74, cowl: 0.96, tail: 0.84, screen: [0.3, 0.41, 0.66, 0.88], roof: 0.76, tread: 0.075,
-            style: Style { grille: Grille::Closed, stripes: Stripes::Line, ..CLASSIC.style }, ..CLASSIC },
-        Drive { mass: 830.0, horsepower: 112.0, redline: 5600.0, grip: 1.32, top: 170.0, ..CLASSIC_DRIVE }),
+    // After the Ford Mustang Boss 429 of 1969.
+    built("thunderhead", "Thunderhead", Class::Muscle, &THUNDERHEAD,
+        Drive { mass: 1590.0, horsepower: 500.0, redline: 6200.0, grip: 1.4, slip: 2.6, top: 245.0, ..MUSCLE_DRIVE }),
+    // After the Chevrolet Chevelle SS of 1970.
+    built("copperline", "Copperline", Class::Muscle, &COPPERLINE,
+        Drive { mass: 1690.0, horsepower: 450.0, redline: 6000.0, grip: 1.36, slip: 2.1, top: 230.0, ..MUSCLE_DRIVE }),
+    // After the Plymouth Barracuda of 1970.
+    built("brawler", "Brawler", Class::Muscle, &BRAWLER,
+        Drive { mass: 1650.0, horsepower: 540.0, redline: 6400.0, pull: Pull::Even, grip: 1.5, downforce: 0.6, brakes: 15.4, stiff: 1.05, slip: 2.3, top: 260.0, ..MUSCLE_DRIVE }),
+    // After the Pontiac Firebird Trans Am of 1977.
+    built("sundown", "Sundown", Class::Muscle, &SUNDOWN,
+        Drive { mass: 1650.0, horsepower: 340.0, redline: 5200.0, grip: 1.38, stiff: 0.85, slip: 2.0, brakes: 12.8, top: 215.0, ..MUSCLE_DRIVE }),
+    // After the Cadillac Eldorado of 1959.
+    built("marquise", "Marquise", Class::Muscle, &MARQUISE,
+        Drive { mass: 2200.0, horsepower: 345.0, redline: 4800.0, stiff: 0.8, slip: 1.8, brakes: 12.2, top: 200.0, ..MUSCLE_DRIVE }),
+    // After the MG B.
+    built("penny", "Penny Roadster", Class::Muscle, &PENNY,
+        Drive { mass: 940.0, horsepower: 128.0, redline: 6200.0, grip: 1.33, top: 180.0, ..CLASSIC_DRIVE }),
+    // After the first Jaguar E-Type.
+    built("duchess", "Duchess", Class::Muscle, &DUCHESS,
+        Drive { mass: 1230.0, horsepower: 295.0, redline: 6000.0, grip: 1.38, brakes: 13.4, drag: 0.52, top: 245.0, voice: EngineVoice::SIX, ..CLASSIC_DRIVE }),
+    // After the Datsun 240Z.
+    built("cinder", "Cinder", Class::Muscle, &CINDER,
+        Drive { mass: 1045.0, horsepower: 240.0, redline: 7000.0, grip: 1.42, downforce: 0.3, brakes: 13.8, slip: 2.2, stiff: 1.0, top: 220.0, voice: EngineVoice::SIX, ..CLASSIC_DRIVE }),
+    // After the Volkswagen Beetle of the 1960s.
+    built("bluebell", "Bluebell", Class::Muscle, &BLUEBELL,
+        Drive { mass: 820.0, horsepower: 112.0, redline: 5400.0, grip: 1.32, top: 165.0, ..CLASSIC_DRIVE }),
 ];
+
+// Short ways to write the details, or each car would fill many pages.
+
+/// A box as an outline: from, to, low, high.
+macro_rules! rect {
+    ($from:expr, $to:expr, $low:expr, $high:expr) => {
+        &[($from, $low), ($to, $low), ($to, $high), ($from, $high)]
+    };
+}
+
+const PLATE_WHITE: Finish = Finish::Plain([0.8, 0.8, 0.76]);
+const AMBER: Finish = Finish::Plain([0.8, 0.35, 0.04]);
+const DARK_GREY: Finish = Finish::Plain([0.13, 0.13, 0.14]);
+const MID_GREY: Finish = Finish::Plain([0.3, 0.3, 0.31]);
+
+const fn plate(view: View, outline: Line, raise: f32, finish: Finish) -> Detail {
+    Detail::Plate {
+        view,
+        outline,
+        raise,
+        finish,
+    }
+}
+
+/// A plate on the nose.
+const fn front(outline: Line, raise: f32, finish: Finish) -> (Part, Detail) {
+    (Part::FrontBumper, plate(View::Front, outline, raise, finish))
+}
+
+/// A plate on the tail.
+const fn rear(outline: Line, raise: f32, finish: Finish) -> (Part, Detail) {
+    (Part::Shell, plate(View::Rear, outline, raise, finish))
+}
+
+/// A plate on both sides.
+const fn side(outline: Line, raise: f32, finish: Finish) -> (Part, Detail) {
+    (Part::Shell, plate(View::Side, outline, raise, finish))
+}
+
+/// A plate that lies on the bonnet.
+const fn hood(outline: Line, raise: f32, finish: Finish) -> (Part, Detail) {
+    (Part::Bonnet, plate(View::Top, outline, raise, finish))
+}
+
+/// A plate that lies on the roof or on the lid of the boot.
+const fn lid(outline: Line, raise: f32, finish: Finish) -> (Part, Detail) {
+    (Part::Shell, plate(View::Top, outline, raise, finish))
+}
+
+const fn row(part: Part, count: u8, step: [f32; 3], of: &'static Detail) -> (Part, Detail) {
+    (part, Detail::Row { count, step, of })
+}
+
+/// A round head lamp, or another lamp at the front.
+const fn lamp(at: (f32, f32), radius: f32, raise: f32, turned: f32, rim: Finish) -> (Part, Detail) {
+    let detail = Detail::Round {
+        view: View::Front,
+        at,
+        radius,
+        raise,
+        turned,
+        finish: Finish::HeadLamp,
+        rim,
+    };
+    (Part::FrontBumper, detail)
+}
+
+const fn slab(part: Part, outline: Line, across: (f32, f32), finish: Finish) -> (Part, Detail) {
+    let detail = Detail::Slab {
+        outline,
+        across,
+        finish,
+    };
+    (part, detail)
+}
+
+const fn drum(part: Part, from: [f32; 3], to: [f32; 3], radius: f32, finish: Finish) -> (Part, Detail) {
+    let detail = Detail::Drum {
+        from,
+        to,
+        radius,
+        finish,
+    };
+    (part, detail)
+}
+
+const fn front_bumper(profile: Line, wrap: f32, finish: Finish) -> (Part, Detail) {
+    let detail = Detail::Bumper {
+        view: View::Front,
+        profile,
+        wrap,
+        finish,
+    };
+    (Part::FrontBumper, detail)
+}
+
+const fn rear_bumper(profile: Line, wrap: f32, finish: Finish) -> (Part, Detail) {
+    let detail = Detail::Bumper {
+        view: View::Rear,
+        profile,
+        wrap,
+        finish,
+    };
+    (Part::RearBumper, detail)
+}
+
+/// A stripe or a field of colour.
+const fn paint(view: View, outline: Line, colour: [f32; 3]) -> Decal {
+    Decal {
+        view,
+        outline,
+        colour,
+    }
+}
+
+#[rustfmt::skip]
+const MUSCLE_CAR: Blueprint = Blueprint {
+    long: 4.9,
+    wide: 1.86,
+    high: 1.33,
+    axles: [0.9, 3.68],
+    wheel: [0.34, 0.23],
+    tuck: 0.015,
+    ride: 0.24,
+    deck: &[(0.0, 0.79), (0.12, 0.82), (0.9, 0.885), (1.5, 0.93), (3.6, 0.93), (4.6, 0.94), (4.9, 0.92)],
+    haunch: &[(0.0, 0.0), (0.3, 0.015), (1.0, 0.02), (1.7, -0.01), (2.6, -0.01), (3.3, 0.045), (3.9, 0.045), (4.9, 0.0)],
+    crown: 0.025,
+    plan: &[(0.0, 0.87), (0.3, 0.9), (1.0, 0.92), (1.9, 0.885), (2.6, 0.885), (3.5, 0.93), (4.2, 0.91), (4.9, 0.84)],
+    section: &[(0.0, 0.09), (0.25, 0.04), (0.6, 0.0), (0.82, 0.01), (1.0, 0.05)],
+    nose: &[(0.24, 0.16), (0.4, 0.04), (0.5, 0.02), (0.78, 0.0)],
+    tail: &[(0.24, 0.2), (0.42, 0.06), (0.6, 0.02), (0.88, 0.0)],
+    corners: [0.05, 0.06],
+    arch: 0.385,
+    flare: [0.012, 0.012],
+    screens: [1.52, 3.6],
+    roof: &[(2.12, 1.28), (2.5, 1.325), (2.85, 1.33), (3.1, 1.295)],
+    roof_plan: &[(2.0, 0.6), (3.1, 0.57)],
+    waist: &[(1.4, 0.8), (3.0, 0.79), (3.6, 0.74)],
+    panes: &[
+        [(1.88, 0.955), (2.76, 0.955), (2.78, 1.25), (2.22, 1.235)],
+        [(2.81, 0.955), (3.14, 0.96), (2.98, 1.21), (2.83, 1.245)],
+    ],
+    frames: [0.035, 0.05],
+    doors: &[1.56, 2.85],
+    rims: Rims::Spokes(5),
+    classic: true,
+    paint: [0.8, 0.24, 0.02],
+    accent: BLACK,
+    lamps: (0.62, 0.64),
+    details: &[
+        // One wide black mouth in a bright frame, with the lamps behind doors.
+        front(rect!(-0.85, 0.85, 0.5, 0.765), 0.008, Finish::Chrome),
+        front(rect!(-0.83, 0.83, 0.52, 0.745), 0.016, Finish::Black),
+        row(Part::FrontBumper, 4, [0.0, 0.045, 0.0], &plate(View::Front, rect!(-0.42, 0.42, 0.557, 0.565), 0.024, MID_GREY)),
+        row(Part::FrontBumper, 4, [0.0, 0.045, 0.0], &plate(View::Front, rect!(0.48, 0.8, 0.557, 0.565), 0.024, MID_GREY)),
+        front(rect!(0.445, 0.455, 0.53, 0.735), 0.024, MID_GREY),
+        front(rect!(-0.035, 0.035, 0.52, 0.745), 0.03, Finish::Chrome),
+        front(rect!(-0.022, 0.022, 0.535, 0.73), 0.036, Finish::Black),
+        front_bumper(&[(0.385, 0.01), (0.4, 0.06), (0.485, 0.065), (0.5, 0.015)], 0.3, Finish::Chrome),
+        lamp((0.56, 0.335), 0.05, 0.02, 0.0, Finish::Chrome),
+        front(rect!(-0.4, 0.4, 0.29, 0.365), 0.01, Finish::Black),
+        // Two dents in the bonnet, and two in each door.
+        hood(&[(0.2, 0.95), (0.42, 0.95), (0.4, 1.3), (0.24, 1.3)], 0.008, Finish::Black),
+        lid(rect!(-0.74, 0.74, 1.46, 1.52), 0.006, Finish::Black),
+        side(&[(1.66, 0.6), (1.98, 0.62), (1.98, 0.655), (1.66, 0.68)], 0.004, DARK_GREY),
+        side(&[(2.02, 0.62), (2.34, 0.63), (2.34, 0.65), (2.02, 0.665)], 0.004, DARK_GREY),
+        slab(Part::Shell, rect!(1.32, 3.27, 0.225, 0.26), (0.7, 0.84), Finish::Chrome),
+        // The roof's sides run on past the rear window.
+        slab(Part::Shell, &[(3.02, 1.27), (3.1, 1.275), (4.12, 0.94), (3.3, 0.92)], (0.5, 0.575), Finish::Paint),
+        slab(Part::Shell, &[(3.05, 1.17), (3.36, 1.17), (4.09, 0.94), (3.3, 0.92)], (0.56, 0.635), Finish::Paint),
+        slab(Part::Shell, &[(3.1, 1.06), (3.7, 1.06), (4.05, 0.94), (3.3, 0.92)], (0.62, 0.7), Finish::Paint),
+        // The fuel cap, on the left only.
+        drum(Part::Shell, [-0.72, 0.94, 3.95], [-0.73, 0.985, 3.95], 0.065, Finish::Chrome),
+        // A black tail with two long lamps.
+        rear(rect!(-0.8, 0.8, 0.62, 0.86), 0.008, Finish::Chrome),
+        rear(rect!(-0.785, 0.785, 0.635, 0.845), 0.015, Finish::Black),
+        rear(rect!(0.16, 0.74, 0.68, 0.8), 0.022, MID_GREY),
+        rear(rect!(0.175, 0.725, 0.695, 0.785), 0.028, Finish::TailLamp),
+        rear_bumper(&[(0.45, 0.01), (0.47, 0.06), (0.575, 0.065), (0.59, 0.015)], 0.3, Finish::Chrome),
+        rear(rect!(-0.2, 0.2, 0.32, 0.43), 0.03, PLATE_WHITE),
+        drum(Part::Shell, [0.56, 0.25, 4.5], [0.56, 0.25, 4.92], 0.036, Finish::Chrome),
+        drum(Part::Shell, [0.65, 0.25, 4.5], [0.65, 0.25, 4.92], 0.036, Finish::Chrome),
+    ],
+    decals: &[
+        // A band around the tail.
+        paint(View::Side, rect!(4.1, 4.4, 0.0, 1.0), BLACK),
+        paint(View::Side, rect!(4.03, 4.06, 0.0, 1.0), BLACK),
+        paint(View::Side, rect!(4.44, 4.47, 0.0, 1.0), BLACK),
+        paint(View::Top, rect!(-1.0, 1.0, 4.1, 4.4), BLACK),
+        paint(View::Top, rect!(-1.0, 1.0, 4.03, 4.06), BLACK),
+        paint(View::Top, rect!(-1.0, 1.0, 4.44, 4.47), BLACK),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const THUNDERHEAD: Blueprint = Blueprint {
+    long: 4.76,
+    wide: 1.84,
+    high: 1.29,
+    axles: [0.96, 3.7],
+    wheel: [0.335, 0.23],
+    tuck: 0.02,
+    ride: 0.22,
+    deck: &[(0.0, 0.76), (0.12, 0.79), (0.9, 0.86), (1.58, 0.92), (3.5, 0.93), (4.2, 0.93), (4.62, 0.93), (4.76, 0.95)],
+    haunch: &[(0.0, 0.0), (0.3, 0.02), (1.0, 0.02), (1.7, -0.01), (2.7, -0.01), (3.3, 0.04), (3.9, 0.03), (4.6, 0.0)],
+    crown: 0.025,
+    plan: &[(0.0, 0.82), (0.4, 0.88), (1.0, 0.905), (1.9, 0.88), (2.7, 0.88), (3.5, 0.92), (4.2, 0.9), (4.76, 0.83)],
+    section: &[(0.0, 0.08), (0.25, 0.03), (0.55, 0.0), (0.8, 0.015), (1.0, 0.055)],
+    nose: &[(0.22, 0.22), (0.4, 0.12), (0.5, 0.09), (0.76, 0.0)],
+    tail: &[(0.22, 0.2), (0.42, 0.05), (0.55, 0.04), (0.9, 0.02), (0.95, 0.0)],
+    corners: [0.1, 0.06],
+    arch: 0.385,
+    flare: [0.018, 0.018],
+    screens: [1.58, 4.12],
+    roof: &[(2.2, 1.24), (2.5, 1.28), (2.8, 1.29), (3.1, 1.255), (3.2, 1.235)],
+    roof_plan: &[(2.0, 0.58), (2.8, 0.57), (3.2, 0.53)],
+    waist: &[(1.5, 0.79), (3.0, 0.77), (4.1, 0.66)],
+    panes: &[
+        [(1.94, 0.945), (2.72, 0.945), (2.74, 1.21), (2.28, 1.195)],
+        [(2.79, 0.945), (3.32, 0.96), (3.1, 1.17), (2.8, 1.21)],
+    ],
+    frames: [0.035, 0.06],
+    doors: &[1.62, 2.78],
+    rims: Rims::Spokes(5),
+    classic: true,
+    paint: [0.22, 0.015, 0.03],
+    accent: BLACK,
+    lamps: (0.72, 0.64),
+    details: &[
+        // The mouth holds the inner lamps; the outer ones stand in the wings.
+        front(rect!(-0.61, 0.61, 0.51, 0.725), 0.008, Finish::Chrome),
+        front(rect!(-0.6, 0.6, 0.52, 0.715), 0.015, Finish::Black),
+        row(Part::FrontBumper, 4, [0.0, 0.04, 0.0], &plate(View::Front, rect!(-0.38, 0.38, 0.555, 0.562), 0.02, MID_GREY)),
+        lamp((0.5, 0.62), 0.07, 0.03, 0.0, Finish::Chrome),
+        front(rect!(0.64, 0.8, 0.54, 0.705), 0.01, Finish::Black),
+        lamp((0.72, 0.62), 0.078, 0.03, 0.0, Finish::Chrome),
+        front_bumper(&[(0.415, 0.01), (0.43, 0.055), (0.495, 0.06), (0.51, 0.015)], 0.3, Finish::Chrome),
+        front(rect!(-0.5, 0.5, 0.28, 0.38), 0.01, Finish::Black),
+        front(rect!(0.56, 0.74, 0.33, 0.38), 0.015, AMBER),
+        slab(Part::FrontBumper, &[(0.12, 0.17), (0.3, 0.24), (0.42, 0.24), (0.18, 0.15)], (-0.72, 0.72), Finish::Black),
+        // The scoop that feeds the great engine.
+        slab(Part::Bonnet, &[(0.62, 0.86), (0.6, 0.96), (0.75, 0.975), (1.42, 0.945), (1.42, 0.9)], (-0.33, 0.33), Finish::Paint),
+        slab(Part::Bonnet, rect!(0.59, 0.7, 0.885, 0.948), (-0.29, 0.29), Finish::Black),
+        lid(rect!(-0.74, 0.74, 1.51, 1.58), 0.006, Finish::Black),
+        // The scoop on the hip, and the sills.
+        slab(Part::Shell, &[(2.94, 0.8), (2.94, 0.89), (3.2, 0.87), (3.2, 0.82)], (0.8, 0.905), Finish::Paint),
+        slab(Part::Shell, rect!(2.93, 2.96, 0.812, 0.878), (0.8, 0.897), Finish::Black),
+        slab(Part::Shell, rect!(1.37, 3.29, 0.205, 0.24), (0.7, 0.83), Finish::Black),
+        // Three upright lamps on each side of the tail.
+        rear(rect!(-0.78, 0.78, 0.6, 0.86), 0.008, Finish::Black),
+        row(Part::Shell, 3, [0.115, 0.0, 0.0], &plate(View::Rear, rect!(0.42, 0.51, 0.625, 0.835), 0.016, Finish::Chrome)),
+        row(Part::Shell, 3, [0.115, 0.0, 0.0], &plate(View::Rear, rect!(0.432, 0.498, 0.637, 0.823), 0.026, Finish::TailLamp)),
+        drum(Part::Shell, [0.0, 0.73, 4.7], [0.0, 0.73, 4.79], 0.07, Finish::Chrome),
+        rear_bumper(&[(0.45, 0.01), (0.465, 0.06), (0.555, 0.065), (0.57, 0.015)], 0.3, Finish::Chrome),
+        rear(rect!(-0.2, 0.2, 0.31, 0.42), 0.03, PLATE_WHITE),
+        drum(Part::Shell, [0.52, 0.24, 4.4], [0.52, 0.24, 4.78], 0.036, Finish::Chrome),
+        drum(Part::Shell, [0.61, 0.24, 4.4], [0.61, 0.24, 4.78], 0.036, Finish::Chrome),
+        // A lip across the tail.
+        slab(Part::Wing, &[(4.5, 0.94), (4.7, 0.99), (4.8, 1.01), (4.78, 0.94)], (-0.76, 0.76), Finish::Paint),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const COPPERLINE: Blueprint = Blueprint {
+    long: 4.8,
+    wide: 1.9,
+    high: 1.34,
+    axles: [0.93, 3.77],
+    wheel: [0.34, 0.225],
+    tuck: 0.03,
+    ride: 0.24,
+    deck: &[(0.0, 0.8), (0.1, 0.83), (0.9, 0.9), (1.62, 0.95), (3.7, 0.95), (4.6, 0.93), (4.8, 0.89)],
+    haunch: &[(0.0, 0.0), (0.3, 0.01), (1.0, 0.01), (1.7, -0.015), (2.8, -0.015), (3.4, 0.03), (4.0, 0.03), (4.8, 0.0)],
+    crown: 0.03,
+    plan: &[(0.0, 0.87), (0.3, 0.9), (1.0, 0.93), (1.9, 0.905), (2.8, 0.905), (3.6, 0.945), (4.3, 0.92), (4.8, 0.86)],
+    section: &[(0.0, 0.09), (0.25, 0.04), (0.55, 0.0), (0.78, 0.01), (0.9, 0.035), (1.0, 0.07)],
+    nose: &[(0.24, 0.18), (0.36, 0.05), (0.55, 0.0), (0.72, 0.0), (0.82, 0.03)],
+    tail: &[(0.24, 0.2), (0.4, 0.05), (0.6, 0.0), (0.88, 0.05)],
+    corners: [0.07, 0.08],
+    arch: 0.39,
+    flare: [0.022, 0.022],
+    screens: [1.62, 3.82],
+    roof: &[(2.22, 1.29), (2.6, 1.335), (2.95, 1.34), (3.2, 1.31)],
+    roof_plan: &[(2.0, 0.61), (3.2, 0.57)],
+    waist: &[(1.5, 0.81), (3.0, 0.8), (3.8, 0.72)],
+    panes: &[
+        [(1.98, 0.975), (2.84, 0.975), (2.86, 1.26), (2.31, 1.245)],
+        [(2.9, 0.975), (3.25, 0.98), (3.1, 1.225), (2.91, 1.255)],
+    ],
+    frames: [0.035, 0.06],
+    doors: &[1.66, 2.94],
+    rims: Rims::Spokes(5),
+    classic: true,
+    paint: [0.02, 0.09, 0.3],
+    accent: WHITE,
+    lamps: (0.65, 0.68),
+    details: &[
+        // Two lamps on each side of a black grille with a bar across.
+        front(rect!(-0.84, 0.84, 0.575, 0.785), 0.006, Finish::Chrome),
+        front(rect!(-0.42, 0.42, 0.59, 0.77), 0.014, Finish::Black),
+        front(rect!(-0.42, 0.42, 0.67, 0.69), 0.024, Finish::Chrome),
+        row(Part::FrontBumper, 2, [0.0, 0.1, 0.0], &plate(View::Front, rect!(-0.41, 0.41, 0.63, 0.636), 0.02, MID_GREY)),
+        front(rect!(-0.08, 0.08, 0.65, 0.71), 0.028, Finish::Black),
+        front(rect!(0.44, 0.62, 0.59, 0.77), 0.014, DARK_GREY),
+        front(rect!(0.64, 0.82, 0.59, 0.77), 0.014, DARK_GREY),
+        lamp((0.53, 0.68), 0.073, 0.03, 0.0, Finish::Chrome),
+        lamp((0.73, 0.68), 0.073, 0.03, 0.0, Finish::Chrome),
+        front_bumper(&[(0.38, 0.01), (0.4, 0.06), (0.54, 0.07), (0.56, 0.015)], 0.32, Finish::Chrome),
+        front(rect!(0.48, 0.76, 0.435, 0.495), 0.075, AMBER),
+        front(rect!(-0.34, 0.34, 0.42, 0.49), 0.075, Finish::Black),
+        front(rect!(-0.6, 0.6, 0.28, 0.35), 0.01, Finish::Black),
+        // The bonnet is raised towards the screen, and breathes there.
+        slab(Part::Bonnet, &[(0.6, 0.87), (0.75, 0.93), (1.5, 0.995), (1.52, 0.94)], (-0.36, 0.36), Finish::Paint),
+        slab(Part::Bonnet, &[(0.62, 0.88), (0.75, 0.934), (1.5, 0.999), (1.5, 0.95)], (0.1, 0.33), Finish::Accent),
+        lid(rect!(-0.76, 0.76, 1.55, 1.62), 0.006, Finish::Black),
+        slab(Part::Shell, rect!(1.36, 3.34, 0.225, 0.255), (0.7, 0.85), Finish::Chrome),
+        // The tail lamps are let into the bumper.
+        rear_bumper(&[(0.42, 0.01), (0.44, 0.06), (0.635, 0.065), (0.655, 0.015)], 0.34, Finish::Chrome),
+        (Part::RearBumper, plate(View::Rear, rect!(0.42, 0.78, 0.47, 0.6), 0.075, Finish::Black)),
+        (Part::RearBumper, plate(View::Rear, rect!(0.435, 0.765, 0.485, 0.585), 0.085, Finish::TailLamp)),
+        (Part::RearBumper, plate(View::Rear, rect!(-0.34, 0.34, 0.47, 0.6), 0.075, Finish::Black)),
+        rear(rect!(-0.2, 0.2, 0.3, 0.41), 0.03, PLATE_WHITE),
+        drum(Part::Shell, [0.6, 0.25, 4.4], [0.6, 0.25, 4.82], 0.042, Finish::Chrome),
+    ],
+    decals: &[
+        // Two wide stripes over the bonnet and the boot.
+        paint(View::Top, rect!(0.1, 0.33, 0.05, 1.7), WHITE),
+        paint(View::Top, rect!(0.36, 0.375, 0.05, 1.7), WHITE),
+        paint(View::Top, rect!(0.1, 0.33, 3.8, 4.78), WHITE),
+        paint(View::Top, rect!(0.36, 0.375, 3.8, 4.78), WHITE),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const BRAWLER: Blueprint = Blueprint {
+    long: 4.74,
+    wide: 1.9,
+    high: 1.29,
+    axles: [0.92, 3.66],
+    wheel: [0.34, 0.25],
+    tuck: 0.015,
+    ride: 0.22,
+    deck: &[(0.0, 0.76), (0.12, 0.79), (0.9, 0.86), (1.7, 0.92), (3.5, 0.92), (4.55, 0.92), (4.74, 0.89)],
+    haunch: &[(0.0, 0.0), (0.3, 0.02), (1.0, 0.03), (1.8, -0.01), (2.5, -0.01), (3.1, 0.055), (3.7, 0.06), (4.74, 0.01)],
+    crown: 0.025,
+    plan: &[(0.0, 0.84), (0.35, 0.9), (1.0, 0.93), (1.9, 0.9), (2.5, 0.9), (3.4, 0.95), (4.1, 0.94), (4.74, 0.87)],
+    section: &[(0.0, 0.1), (0.25, 0.04), (0.6, 0.0), (0.82, 0.015), (1.0, 0.06)],
+    nose: &[(0.22, 0.2), (0.38, 0.07), (0.5, 0.05), (0.76, 0.0)],
+    tail: &[(0.22, 0.22), (0.42, 0.05), (0.6, 0.0), (0.88, 0.03)],
+    corners: [0.1, 0.07],
+    arch: 0.39,
+    flare: [0.015, 0.015],
+    screens: [1.7, 3.66],
+    roof: &[(2.3, 1.235), (2.6, 1.28), (2.88, 1.29), (3.1, 1.26)],
+    roof_plan: &[(2.0, 0.59), (3.1, 0.55)],
+    waist: &[(1.6, 0.8), (3.0, 0.78), (3.7, 0.7)],
+    panes: &[
+        [(2.05, 0.945), (2.8, 0.945), (2.8, 1.21), (2.38, 1.195)],
+        [(2.84, 0.945), (3.14, 0.95), (3.0, 1.18), (2.84, 1.205)],
+    ],
+    frames: [0.035, 0.05],
+    doors: &[1.74, 2.88],
+    rims: Rims::Spokes(5),
+    classic: true,
+    paint: [0.3, 0.6, 0.05],
+    accent: BLACK,
+    lamps: (0.66, 0.635),
+    details: &[
+        // One lamp on each side in its own deep frame, and a split grille.
+        front(rect!(-0.82, 0.82, 0.52, 0.735), 0.008, Finish::Black),
+        front(rect!(0.05, 0.5, 0.54, 0.715), 0.014, MID_GREY),
+        front(rect!(0.06, 0.49, 0.55, 0.705), 0.02, Finish::Black),
+        row(Part::FrontBumper, 3, [0.0, 0.04, 0.0], &plate(View::Front, rect!(0.07, 0.48, 0.583, 0.59), 0.026, MID_GREY)),
+        front(&[(-0.04, 0.52), (0.04, 0.52), (0.055, 0.735), (-0.055, 0.735)], 0.04, Finish::Paint),
+        front(rect!(0.515, 0.54, 0.52, 0.735), 0.03, Finish::Paint),
+        lamp((0.66, 0.63), 0.085, 0.03, 0.0, Finish::Chrome),
+        front_bumper(&[(0.41, 0.01), (0.425, 0.06), (0.5, 0.065), (0.515, 0.015)], 0.3, Finish::Chrome),
+        front(rect!(-0.55, 0.55, 0.26, 0.37), 0.01, Finish::Black),
+        lamp((0.42, 0.315), 0.055, 0.03, 0.0, Finish::Black),
+        front(rect!(0.62, 0.78, 0.31, 0.36), 0.012, AMBER),
+        // The scoop sits on the engine and shakes with it.
+        slab(Part::Bonnet, &[(0.92, 0.87), (0.9, 0.99), (0.98, 1.02), (1.3, 1.0), (1.46, 0.93), (1.46, 0.89)], (-0.21, 0.21), Finish::Black),
+        slab(Part::Bonnet, rect!(0.892, 0.92, 0.93, 0.985), (0.025, 0.19), MID_GREY),
+        slab(Part::Bonnet, &[(1.04, 1.0), (1.04, 1.022), (1.26, 1.01), (1.26, 0.99)], (-0.13, 0.13), DARK_GREY),
+        lid(rect!(-0.75, 0.75, 1.63, 1.7), 0.006, Finish::Black),
+        slab(Part::Shell, rect!(1.34, 3.24, 0.2, 0.24), (0.7, 0.84), Finish::Black),
+        // A black tail with long lamps.
+        rear(rect!(-0.8, 0.8, 0.6, 0.83), 0.008, Finish::Black),
+        rear(rect!(0.32, 0.76, 0.66, 0.79), 0.014, Finish::Chrome),
+        rear(rect!(0.332, 0.748, 0.672, 0.778), 0.022, Finish::TailLamp),
+        rear(rect!(0.47, 0.56, 0.69, 0.76), 0.03, Finish::Plain([0.75, 0.75, 0.72])),
+        rear(rect!(-0.2, 0.2, 0.66, 0.77), 0.018, PLATE_WHITE),
+        rear_bumper(&[(0.45, 0.01), (0.465, 0.06), (0.555, 0.065), (0.57, 0.015)], 0.3, Finish::Chrome),
+        slab(Part::RearBumper, rect!(4.55, 4.76, 0.29, 0.36), (0.45, 0.65), Finish::Chrome),
+        slab(Part::RearBumper, rect!(4.7, 4.765, 0.302, 0.348), (0.465, 0.635), Finish::Black),
+        // A wing across the boot on two feet.
+        slab(Part::Wing, &[(4.36, 1.02), (4.42, 1.045), (4.66, 1.07), (4.66, 1.05), (4.44, 1.015)], (-0.78, 0.78), Finish::Black),
+        slab(Part::Wing, &[(4.42, 0.9), (4.44, 1.03), (4.6, 1.05), (4.56, 0.9)], (0.52, 0.56), Finish::Black),
+    ],
+    decals: &[
+        // A stripe that runs along the hip and drops behind the door.
+        paint(View::Side, &[(2.5, 0.79), (4.7, 0.77), (4.7, 0.87), (3.0, 0.87)], BLACK),
+        paint(View::Side, &[(1.8, 0.78), (2.5, 0.79), (2.6, 0.82), (1.8, 0.79)], BLACK),
+        paint(View::Top, rect!(-0.42, 0.42, 0.55, 1.62), BLACK),
+    ],
+    ..Blueprint::PLAIN
+};
+
+const GOLD: [f32; 3] = [0.62, 0.42, 0.12];
+
+#[rustfmt::skip]
+const SUNDOWN: Blueprint = Blueprint {
+    long: 4.99,
+    wide: 1.86,
+    high: 1.26,
+    axles: [1.08, 3.83],
+    wheel: [0.34, 0.24],
+    tuck: 0.02,
+    ride: 0.21,
+    deck: &[(0.0, 0.67), (0.15, 0.73), (0.5, 0.79), (1.1, 0.845), (1.88, 0.89), (3.8, 0.89), (4.8, 0.88), (4.99, 0.86)],
+    haunch: &[(0.0, 0.0), (0.3, 0.02), (1.1, 0.03), (1.9, -0.01), (2.9, 0.0), (3.6, 0.035), (4.1, 0.03), (4.99, 0.0)],
+    crown: 0.035,
+    plan: &[(0.0, 0.76), (0.4, 0.86), (1.05, 0.915), (1.9, 0.885), (2.8, 0.885), (3.7, 0.925), (4.4, 0.9), (4.99, 0.82)],
+    section: &[(0.0, 0.08), (0.2, 0.03), (0.5, 0.0), (0.75, 0.015), (1.0, 0.075)],
+    nose: &[(0.21, 0.26), (0.34, 0.1), (0.44, 0.03), (0.52, 0.0), (0.68, 0.06)],
+    tail: &[(0.21, 0.2), (0.4, 0.03), (0.52, 0.0), (0.86, 0.09)],
+    corners: [0.16, 0.12],
+    arch: 0.385,
+    flare: [0.022, 0.022],
+    screens: [1.88, 3.9],
+    roof: &[(2.52, 1.215), (2.8, 1.255), (3.02, 1.26), (3.22, 1.23)],
+    roof_plan: &[(2.4, 0.57), (3.2, 0.54)],
+    waist: &[(1.8, 0.79), (3.0, 0.77), (3.9, 0.68)],
+    panes: &[[(2.24, 0.915), (3.04, 0.915), (3.02, 1.18), (2.6, 1.17)]],
+    frames: [0.035, 0.05],
+    doors: &[1.92, 3.12],
+    rims: Rims::Spokes(10),
+    paint: [0.035, 0.035, 0.042],
+    accent: GOLD,
+    lamps: (0.62, 0.61),
+    details: &[
+        // The beak between two nostrils, and two square lamps on each side.
+        front(rect!(0.4, 0.74, 0.55, 0.665), 0.008, Finish::Black),
+        front(rect!(0.415, 0.56, 0.562, 0.653), 0.02, Finish::HeadLamp),
+        front(rect!(0.58, 0.725, 0.562, 0.653), 0.02, Finish::HeadLamp),
+        front(&[(0.07, 0.53), (0.37, 0.54), (0.37, 0.66), (0.05, 0.655)], 0.006, Finish::Accent),
+        front(&[(0.085, 0.542), (0.36, 0.55), (0.36, 0.65), (0.065, 0.645)], 0.012, Finish::Black),
+        row(Part::FrontBumper, 3, [0.0, 0.026, 0.0], &plate(View::Front, rect!(0.09, 0.35, 0.568, 0.573), 0.018, MID_GREY)),
+        slab(Part::FrontBumper, &[(-0.03, 0.5), (0.0, 0.66), (0.2, 0.75), (0.2, 0.5)], (-0.04, 0.04), Finish::Paint),
+        front(rect!(-0.6, 0.6, 0.32, 0.43), 0.008, DARK_GREY),
+        front(rect!(0.4, 0.58, 0.345, 0.405), 0.018, AMBER),
+        // The air dam, with a deeper piece ahead of each wheel.
+        slab(Part::FrontBumper, &[(0.2, 0.16), (0.16, 0.27), (0.5, 0.27), (0.5, 0.18)], (-0.68, 0.68), Finish::Paint),
+        slab(Part::FrontBumper, &[(0.42, 0.15), (0.42, 0.3), (0.68, 0.3), (0.68, 0.15)], (0.66, 0.89), Finish::Paint),
+        slab(Part::Shell, &[(3.2, 0.15), (3.1, 0.3), (3.42, 0.3), (3.42, 0.15)], (0.72, 0.9), Finish::Paint),
+        // The scoop on the engine faces the screen.
+        slab(Part::Bonnet, &[(1.1, 0.86), (1.18, 0.96), (1.62, 1.0), (1.64, 0.88)], (-0.2, 0.2), Finish::Paint),
+        slab(Part::Bonnet, rect!(1.6, 1.648, 0.91, 0.985), (-0.17, 0.17), Finish::Accent),
+        slab(Part::Bonnet, &[(1.2, 0.92), (1.2, 0.93), (1.6, 0.965), (1.6, 0.955)], (0.19, 0.206), Finish::Accent),
+        lid(rect!(-0.74, 0.74, 1.81, 1.88), 0.006, Finish::Black),
+        // Vents behind the front wheels.
+        side(&[(1.54, 0.54), (1.78, 0.54), (1.74, 0.68), (1.54, 0.68)], 0.008, Finish::Accent),
+        side(&[(1.555, 0.552), (1.765, 0.552), (1.73, 0.668), (1.555, 0.668)], 0.014, Finish::Black),
+        // Glass panels in the roof.
+        lid(rect!(0.05, 0.5, 2.62, 3.06), 0.008, Finish::Black),
+        lid(rect!(0.08, 0.47, 2.66, 3.02), 0.012, Finish::Glass),
+        // Lamps from side to side behind black slats.
+        rear(rect!(-0.76, 0.76, 0.56, 0.75), 0.008, Finish::Black),
+        row(Part::Shell, 4, [0.0, 0.04, 0.0], &plate(View::Rear, rect!(0.24, 0.74, 0.58, 0.605), 0.016, Finish::TailLamp)),
+        rear(rect!(-0.2, 0.2, 0.595, 0.71), 0.018, PLATE_WHITE),
+        rear_bumper(&[(0.34, 0.0), (0.37, 0.03), (0.52, 0.035), (0.545, 0.005)], 0.4, Finish::Paint),
+        drum(Part::Shell, [0.58, 0.24, 4.6], [0.58, 0.24, 5.0], 0.036, Finish::Chrome),
+        drum(Part::Shell, [0.67, 0.24, 4.6], [0.67, 0.24, 5.0], 0.036, Finish::Chrome),
+        // The tail turns up into a wing that comes round the corners.
+        slab(Part::Wing, &[(4.6, 0.88), (4.84, 0.98), (4.99, 1.01), (4.95, 0.84)], (-0.7, 0.7), Finish::Paint),
+        slab(Part::Wing, &[(4.4, 0.84), (4.82, 0.96), (4.95, 0.98), (4.9, 0.78), (4.6, 0.78)], (0.69, 0.87), Finish::Paint),
+        slab(Part::Wing, &[(4.985, 0.985), (4.985, 1.012), (5.0, 1.012), (5.0, 0.985)], (-0.7, 0.7), Finish::Accent),
+    ],
+    decals: &[
+        // Thin gold lines.
+        paint(View::Side, rect!(0.3, 4.9, 0.765, 0.78), GOLD),
+        paint(View::Side, rect!(0.3, 4.9, 0.745, 0.752), GOLD),
+        paint(View::Side, rect!(1.5, 3.4, 0.3, 0.315), GOLD),
+        paint(View::Top, rect!(0.42, 0.435, 0.2, 1.8), GOLD),
+        paint(View::Top, rect!(0.455, 0.462, 0.2, 1.8), GOLD),
+        paint(View::Top, rect!(0.5, 0.512, 2.4, 3.3), GOLD),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const MARQUISE: Blueprint = Blueprint {
+    long: 5.6,
+    wide: 2.02,
+    high: 1.4,
+    axles: [0.9, 4.16],
+    wheel: [0.36, 0.21],
+    tuck: 0.08,
+    ride: 0.24,
+    deck: &[(0.0, 0.82), (0.12, 0.86), (1.0, 0.92), (1.75, 0.97), (3.6, 0.97), (4.4, 0.94), (5.3, 0.86), (5.6, 0.8)],
+    haunch: &[(0.0, 0.02), (0.2, 0.05), (1.0, 0.04), (1.8, 0.0), (3.0, 0.0), (4.2, 0.03), (5.0, 0.06), (5.6, 0.06)],
+    crown: 0.03,
+    plan: &[(0.0, 0.94), (0.3, 0.98), (1.2, 1.0), (3.0, 1.0), (4.6, 1.0), (5.3, 0.98), (5.6, 0.95)],
+    section: &[(0.0, 0.08), (0.2, 0.02), (0.5, 0.0), (0.62, 0.02), (0.85, 0.02), (1.0, 0.05)],
+    nose: &[(0.24, 0.15), (0.4, 0.02), (0.6, 0.0), (0.84, 0.02)],
+    tail: &[(0.24, 0.16), (0.42, 0.0), (0.6, 0.03), (0.86, 0.1)],
+    corners: [0.05, 0.03],
+    arch: 0.39,
+    flare: [0.0, 0.0],
+    screens: [1.7, 3.95],
+    roof: &[(2.2, 1.34), (2.6, 1.39), (3.1, 1.4), (3.5, 1.365)],
+    roof_plan: &[(2.0, 0.68), (3.5, 0.66)],
+    waist: &[(1.6, 0.86), (3.0, 0.86), (4.0, 0.8)],
+    panes: &[
+        [(1.86, 1.0), (2.86, 1.0), (2.88, 1.32), (2.24, 1.29)],
+        [(2.9, 1.0), (3.5, 1.0), (3.36, 1.285), (2.92, 1.32)],
+    ],
+    frames: [0.03, 0.035],
+    doors: &[1.8, 3.1],
+    rims: Rims::Steel,
+    classic: true,
+    paint: [0.82, 0.42, 0.48],
+    accent: WHITE,
+    lamps: (0.74, 0.76),
+    details: &[
+        // A grille full of jewels, cut in half by a bar, and four lamps.
+        front(rect!(-0.9, 0.9, 0.44, 0.665), 0.008, Finish::Black),
+        row(Part::FrontBumper, 9, [0.2, 0.0, 0.0], &Detail::Block { at: [-0.8, 0.55, -0.012], size: [0.012, 0.2, 0.02], tip: 0.0, finish: Finish::Chrome }),
+        row(Part::FrontBumper, 3, [0.0, 0.048, 0.0], &plate(View::Front, rect!(-0.88, 0.88, 0.462, 0.474), 0.018, Finish::Chrome)),
+        front(rect!(-0.93, 0.93, 0.6, 0.635), 0.05, Finish::Chrome),
+        front(rect!(0.5, 0.92, 0.68, 0.84), 0.006, Finish::Chrome),
+        lamp((0.6, 0.76), 0.078, 0.035, 0.0, Finish::Chrome),
+        lamp((0.81, 0.76), 0.078, 0.035, 0.0, Finish::Chrome),
+        front_bumper(&[(0.27, 0.02), (0.29, 0.09), (0.41, 0.11), (0.45, 0.03)], 0.4, Finish::Chrome),
+        front(rect!(-0.42, 0.42, 0.3, 0.38), 0.115, Finish::Black),
+        lamp((0.68, 0.36), 0.05, 0.11, 0.0, Finish::Chrome),
+        // Chrome along the sides, the sills and around the windows.
+        side(rect!(0.35, 4.9, 0.655, 0.672), 0.012, Finish::Chrome),
+        slab(Part::Shell, rect!(1.34, 3.72, 0.225, 0.29), (0.8, 0.965), Finish::Chrome),
+        lid(rect!(-0.84, 0.84, 1.64, 1.7), 0.006, Finish::Black),
+        slab(Part::Bonnet, &[(0.1, 0.87), (0.1, 0.9), (0.5, 0.925), (0.5, 0.9)], (-0.02, 0.02), Finish::Chrome),
+        // The fins: a broad foot and a thin blade.
+        slab(Part::Shell, &[(2.9, 0.93), (4.2, 1.03), (5.4, 1.1), (5.5, 0.8), (4.2, 0.85)], (0.82, 0.965), Finish::Paint),
+        slab(Part::Shell, &[(3.7, 0.98), (4.7, 1.1), (5.46, 1.22), (5.58, 1.24), (5.44, 1.0), (4.2, 0.95)], (0.865, 0.92), Finish::Paint),
+        slab(Part::Shell, &[(3.7, 1.0), (4.7, 1.104), (5.46, 1.224), (5.59, 1.245), (5.58, 1.228), (5.46, 1.208), (4.7, 1.088)], (0.86, 0.925), Finish::Chrome),
+        // Two lamps like rockets on each of them.
+        drum(Part::Shell, [0.89, 1.03, 5.2], [0.89, 1.03, 5.5], 0.062, Finish::Chrome),
+        drum(Part::Shell, [0.89, 1.03, 5.49], [0.89, 1.03, 5.57], 0.05, Finish::TailLamp),
+        drum(Part::Shell, [0.89, 1.03, 5.56], [0.89, 1.03, 5.64], 0.028, Finish::TailLamp),
+        drum(Part::Shell, [0.89, 0.9, 5.2], [0.89, 0.9, 5.52], 0.062, Finish::Chrome),
+        drum(Part::Shell, [0.89, 0.9, 5.51], [0.89, 0.9, 5.59], 0.05, Finish::TailLamp),
+        drum(Part::Shell, [0.89, 0.9, 5.58], [0.89, 0.9, 5.66], 0.028, Finish::TailLamp),
+        // A second grille on the tail, and a bumper that ends in two pods.
+        rear(rect!(-0.72, 0.72, 0.5, 0.66), 0.008, Finish::Black),
+        row(Part::Shell, 3, [0.0, 0.045, 0.0], &plate(View::Rear, rect!(-0.7, 0.7, 0.525, 0.537), 0.018, Finish::Chrome)),
+        rear_bumper(&[(0.27, 0.02), (0.29, 0.08), (0.43, 0.09), (0.47, 0.02)], 0.4, Finish::Chrome),
+        drum(Part::RearBumper, [0.8, 0.51, 5.3], [0.8, 0.51, 5.66], 0.12, Finish::Chrome),
+        drum(Part::RearBumper, [0.8, 0.51, 5.65], [0.8, 0.51, 5.675], 0.08, Finish::Black),
+        drum(Part::RearBumper, [0.8, 0.51, 5.67], [0.8, 0.51, 5.69], 0.045, Finish::Plain([0.8, 0.8, 0.76])),
+        (Part::RearBumper, plate(View::Rear, rect!(-0.2, 0.2, 0.3, 0.41), 0.1, PLATE_WHITE)),
+    ],
+    decals: &[paint(View::Top, rect!(-0.8, 0.8, 2.15, 3.55), WHITE)],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const PENNY: Blueprint = Blueprint {
+    long: 3.89,
+    wide: 1.53,
+    high: 1.23,
+    axles: [0.74, 3.05],
+    wheel: [0.3, 0.165],
+    tuck: 0.03,
+    ride: 0.22,
+    deck: &[(0.0, 0.66), (0.1, 0.7), (0.5, 0.75), (1.36, 0.83), (2.6, 0.82), (3.3, 0.8), (3.75, 0.75), (3.89, 0.71)],
+    haunch: &[(0.0, 0.04), (0.2, 0.05), (0.8, 0.035), (1.5, 0.0), (2.4, 0.0), (3.0, 0.02), (3.89, 0.03)],
+    crown: 0.03,
+    plan: &[(0.0, 0.68), (0.3, 0.73), (0.8, 0.755), (2.0, 0.76), (3.0, 0.755), (3.5, 0.735), (3.89, 0.67)],
+    section: &[(0.0, 0.07), (0.25, 0.02), (0.6, 0.0), (0.82, 0.015), (1.0, 0.07)],
+    nose: &[(0.22, 0.16), (0.36, 0.05), (0.5, 0.0), (0.64, 0.02), (0.7, 0.05)],
+    tail: &[(0.22, 0.16), (0.4, 0.02), (0.55, 0.0), (0.74, 0.07)],
+    corners: [0.08, 0.1],
+    arch: 0.335,
+    flare: [0.012, 0.012],
+    screens: [1.36, 2.6],
+    roof: &[(1.64, 1.2)],
+    roof_plan: &[(1.6, 0.56)],
+    doors: &[1.46, 2.3],
+    cabin: Cabin::Open,
+    rims: Rims::Spokes(16),
+    classic: true,
+    paint: [0.02, 0.13, 0.06],
+    accent: BROWN,
+    lamps: (0.57, 0.62),
+    details: &[
+        // A low wide grille of upright bars in a bright frame.
+        front(&[(-0.38, 0.455), (0.38, 0.455), (0.42, 0.5), (0.42, 0.62), (0.38, 0.645), (-0.38, 0.645), (-0.42, 0.62), (-0.42, 0.5)], 0.02, Finish::Chrome),
+        front(&[(-0.36, 0.475), (0.36, 0.475), (0.395, 0.51), (0.395, 0.61), (0.36, 0.625), (-0.36, 0.625), (-0.395, 0.61), (-0.395, 0.51)], 0.026, Finish::Black),
+        row(Part::FrontBumper, 17, [0.045, 0.0, 0.0], &plate(View::Front, rect!(-0.364, -0.356, 0.48, 0.62), 0.031, Finish::Chrome)),
+        front(rect!(-0.03, 0.03, 0.46, 0.66), 0.04, Finish::Chrome),
+        lamp((0.57, 0.605), 0.085, 0.035, 0.1, Finish::Chrome),
+        front(rect!(0.5, 0.63, 0.44, 0.49), 0.02, AMBER),
+        front_bumper(&[(0.345, 0.01), (0.355, 0.07), (0.41, 0.075), (0.42, 0.015)], 0.22, Finish::Chrome),
+        slab(Part::FrontBumper, &[(-0.1, 0.33), (-0.1, 0.45), (-0.04, 0.47), (-0.02, 0.33)], (0.3, 0.35), Finish::Chrome),
+        front(rect!(-0.4, 0.4, 0.26, 0.33), 0.01, Finish::Black),
+        front(rect!(-0.22, 0.22, 0.345, 0.435), 0.085, Finish::Black),
+        // A bright line along the sides.
+        side(rect!(0.3, 3.75, 0.605, 0.618), 0.008, Finish::Chrome),
+        slab(Part::Shell, rect!(1.1, 2.68, 0.2, 0.235), (0.6, 0.7), Finish::Black),
+        slab(Part::Bonnet, &[(0.12, 0.7), (0.14, 0.735), (1.2, 0.86), (1.2, 0.83)], (-0.012, 0.012), Finish::Chrome),
+        // The hood, folded behind the seats.
+        slab(Part::Shell, &[(2.66, 0.8), (2.68, 0.9), (2.78, 0.92), (2.92, 0.88), (2.94, 0.8)], (-0.6, 0.6), Finish::Accent),
+        // Upright lamps at the corners of the tail.
+        rear(&[(0.52, 0.49), (0.62, 0.49), (0.62, 0.67), (0.58, 0.7), (0.52, 0.67)], 0.012, Finish::Chrome),
+        rear(&[(0.532, 0.545), (0.61, 0.545), (0.61, 0.665), (0.58, 0.685), (0.532, 0.665)], 0.03, Finish::TailLamp),
+        rear(rect!(0.532, 0.61, 0.5, 0.54), 0.03, AMBER),
+        rear(rect!(-0.22, 0.22, 0.47, 0.57), 0.012, PLATE_WHITE),
+        rear_bumper(&[(0.355, 0.01), (0.365, 0.07), (0.42, 0.075), (0.43, 0.015)], 0.24, Finish::Chrome),
+        slab(Part::RearBumper, &[(3.91, 0.34), (3.93, 0.48), (3.99, 0.46), (3.99, 0.34)], (0.32, 0.37), Finish::Chrome),
+        drum(Part::Shell, [-0.42, 0.21, 3.5], [-0.42, 0.21, 3.94], 0.026, Finish::Chrome),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const DUCHESS: Blueprint = Blueprint {
+    long: 4.45,
+    wide: 1.66,
+    high: 1.22,
+    axles: [0.88, 3.32],
+    wheel: [0.325, 0.175],
+    tuck: 0.06,
+    ride: 0.2,
+    deck: &[(0.0, 0.54), (0.15, 0.61), (0.5, 0.69), (0.9, 0.745), (1.5, 0.795), (2.0, 0.83), (3.3, 0.85), (3.8, 0.79), (4.2, 0.7), (4.45, 0.61)],
+    haunch: &[(0.0, 0.0), (0.4, 0.03), (0.9, 0.02), (1.5, -0.035), (2.2, -0.02), (3.0, -0.01), (3.5, -0.03), (4.45, -0.02)],
+    crown: 0.05,
+    plan: &[(0.0, 0.5), (0.2, 0.64), (0.5, 0.75), (0.95, 0.81), (1.7, 0.815), (2.5, 0.81), (3.3, 0.8), (3.9, 0.7), (4.3, 0.56), (4.45, 0.48)],
+    section: &[(0.0, 0.14), (0.2, 0.06), (0.5, 0.0), (0.7, 0.01), (0.88, 0.05), (1.0, 0.11)],
+    nose: &[(0.2, 0.24), (0.32, 0.06), (0.42, 0.0), (0.54, 0.05)],
+    tail: &[(0.2, 0.3), (0.36, 0.12), (0.5, 0.0), (0.62, 0.03)],
+    corners: [0.12, 0.12],
+    arch: 0.345,
+    flare: [0.0, 0.0],
+    screens: [1.98, 3.95],
+    roof: &[(2.42, 1.165), (2.7, 1.215), (2.9, 1.22), (3.2, 1.165), (3.4, 1.1)],
+    roof_plan: &[(2.3, 0.52), (2.8, 0.52), (3.4, 0.42)],
+    waist: &[(1.9, 0.68), (2.7, 0.68), (3.3, 0.61), (3.95, 0.42)],
+    panes: &[
+        [(2.2, 0.865), (2.84, 0.87), (2.86, 1.145), (2.5, 1.115)],
+        [(2.89, 0.872), (3.36, 0.9), (3.2, 1.05), (2.92, 1.135)],
+    ],
+    frames: [0.03, 0.045],
+    doors: &[2.08, 2.88],
+    rims: Rims::Spokes(18),
+    classic: true,
+    paint: [0.3, 0.42, 0.52],
+    accent: BLACK,
+    lamps: (0.55, 0.62),
+    details: &[
+        // The oval mouth with one bar across it.
+        front(&[(-0.24, 0.36), (0.24, 0.36), (0.32, 0.42), (0.24, 0.49), (-0.24, 0.49), (-0.32, 0.42)], 0.01, Finish::Chrome),
+        front(&[(-0.23, 0.372), (0.23, 0.372), (0.3, 0.42), (0.23, 0.478), (-0.23, 0.478), (-0.3, 0.42)], 0.018, Finish::Black),
+        front(rect!(-0.3, 0.3, 0.418, 0.43), 0.035, Finish::Chrome),
+        // Lamps under glass, far back on the wings.
+        lamp((0.545, 0.6), 0.088, 0.012, 0.7, Finish::Chrome),
+        front(rect!(0.42, 0.55, 0.375, 0.42), 0.02, AMBER),
+        front(rect!(0.37, 0.62, 0.44, 0.475), 0.045, Finish::Chrome),
+        slab(Part::FrontBumper, &[(0.0, 0.38), (0.0, 0.54), (0.06, 0.55), (0.08, 0.38)], (0.37, 0.41), Finish::Chrome),
+        // The long hump in the bonnet, with slots beside it.
+        hood(&[(-0.1, 0.35), (0.1, 0.35), (0.2, 1.0), (0.2, 1.9), (-0.2, 1.9), (-0.2, 1.0)], 0.018, Finish::Paint),
+        row(Part::Bonnet, 7, [0.0, 0.05, 0.0], &plate(View::Top, rect!(0.29, 0.46, 1.25, 1.265), 0.006, Finish::Black)),
+        lid(rect!(-0.6, 0.6, 1.91, 1.98), 0.006, Finish::Black),
+        // Bright lines under the windows and around the rear one.
+        side(rect!(2.14, 3.4, 0.852, 0.86), 0.01, Finish::Chrome),
+        // Slim lamps over halves of a bumper.
+        rear(rect!(0.3, 0.5, 0.485, 0.54), 0.012, Finish::Chrome),
+        rear(rect!(0.31, 0.49, 0.495, 0.53), 0.022, Finish::TailLamp),
+        (Part::RearBumper, plate(View::Rear, rect!(0.24, 0.6, 0.42, 0.46), 0.04, Finish::Chrome)),
+        slab(Part::RearBumper, &[(4.36, 0.38), (4.4, 0.54), (4.5, 0.52), (4.5, 0.38)], (0.26, 0.3), Finish::Chrome),
+        rear(rect!(-0.2, 0.2, 0.42, 0.52), 0.015, PLATE_WHITE),
+        // Two pipes side by side in the middle.
+        drum(Part::Shell, [0.05, 0.27, 3.95], [0.05, 0.3, 4.48], 0.032, Finish::Chrome),
+        // Hinges of the door at the back.
+        rear(rect!(-0.012, 0.012, 0.56, 0.59), 0.012, Finish::Chrome),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const CINDER: Blueprint = Blueprint {
+    long: 4.14,
+    wide: 1.63,
+    high: 1.285,
+    axles: [0.8, 3.105],
+    wheel: [0.315, 0.2],
+    tuck: 0.01,
+    ride: 0.21,
+    deck: &[(0.0, 0.67), (0.1, 0.72), (0.8, 0.79), (1.68, 0.87), (3.0, 0.9), (3.6, 0.89), (3.95, 0.86), (4.14, 0.83)],
+    haunch: &[(0.0, -0.01), (0.3, 0.01), (0.9, 0.02), (1.6, -0.01), (2.6, 0.0), (3.1, 0.02), (3.7, 0.0)],
+    crown: 0.035,
+    plan: &[(0.0, 0.66), (0.35, 0.74), (0.85, 0.79), (1.8, 0.785), (2.5, 0.785), (3.15, 0.81), (3.7, 0.78), (4.14, 0.7)],
+    section: &[(0.0, 0.09), (0.2, 0.03), (0.5, 0.0), (0.72, 0.005), (0.88, 0.035), (1.0, 0.08)],
+    nose: &[(0.21, 0.2), (0.34, 0.09), (0.46, 0.05), (0.6, 0.0), (0.68, 0.02)],
+    tail: &[(0.21, 0.18), (0.4, 0.03), (0.6, 0.0), (0.84, 0.04)],
+    corners: [0.12, 0.08],
+    arch: 0.355,
+    flare: [0.018, 0.018],
+    screens: [1.68, 3.84],
+    roof: &[(2.2, 1.225), (2.45, 1.275), (2.7, 1.285), (3.0, 1.25), (3.2, 1.205)],
+    roof_plan: &[(2.0, 0.55), (2.6, 0.55), (3.2, 0.49)],
+    waist: &[(1.6, 0.7), (2.6, 0.7), (3.2, 0.67), (3.84, 0.59)],
+    panes: &[
+        [(1.94, 0.9), (2.62, 0.915), (2.62, 1.2), (2.28, 1.18)],
+        [(2.67, 0.917), (3.05, 0.94), (3.16, 1.06), (2.67, 1.195)],
+    ],
+    frames: [0.035, 0.055],
+    doors: &[1.74, 2.66],
+    rims: Rims::Spokes(8),
+    paint: [0.85, 0.5, 0.03],
+    accent: BLACK,
+    lamps: (0.6, 0.62),
+    details: &[
+        // Lamps at the back of deep scoops in the wings.
+        front(&[(0.47, 0.51), (0.68, 0.51), (0.7, 0.6), (0.67, 0.69), (0.5, 0.69), (0.46, 0.6)], 0.012, DARK_GREY),
+        lamp((0.58, 0.605), 0.082, 0.02, 0.2, Finish::Chrome),
+        // The mouth below and above a slim bumper.
+        front(rect!(-0.42, 0.42, 0.34, 0.6), 0.008, Finish::Black),
+        row(Part::FrontBumper, 5, [0.0, 0.045, 0.0], &plate(View::Front, rect!(-0.4, 0.4, 0.375, 0.383), 0.016, MID_GREY)),
+        front_bumper(&[(0.435, 0.01), (0.445, 0.05), (0.495, 0.055), (0.505, 0.015)], 0.25, Finish::Chrome),
+        slab(Part::FrontBumper, &[(-0.06, 0.4), (-0.05, 0.54), (0.02, 0.54), (0.04, 0.4)], (0.3, 0.34), Finish::Black),
+        front(rect!(0.48, 0.66, 0.36, 0.41), 0.015, AMBER),
+        front(rect!(-0.55, 0.55, 0.24, 0.3), 0.01, Finish::Black),
+        // The raised middle of the bonnet, and its two vents.
+        hood(&[(-0.2, 0.3), (0.2, 0.3), (0.28, 0.9), (0.28, 1.6), (-0.28, 1.6), (-0.28, 0.9)], 0.018, Finish::Paint),
+        hood(rect!(0.4, 0.58, 1.3, 1.52), 0.006, Finish::Black),
+        row(Part::Bonnet, 3, [0.0, 0.06, 0.0], &plate(View::Top, rect!(0.41, 0.57, 1.33, 1.35), 0.012, Finish::Paint)),
+        lid(rect!(-0.64, 0.64, 1.61, 1.68), 0.006, Finish::Black),
+        slab(Part::Shell, rect!(1.18, 2.72, 0.19, 0.23), (0.6, 0.73), Finish::Black),
+        // A round vent behind the side windows.
+        (Part::Shell, Detail::Round { view: View::Side, at: (3.36, 0.985), radius: 0.035, raise: 0.006, turned: 1.0, finish: Finish::Black, rim: Finish::Chrome }),
+        // Wide lamps in a grey tail.
+        rear(rect!(-0.66, 0.66, 0.56, 0.77), 0.008, DARK_GREY),
+        rear(rect!(0.3, 0.64, 0.6, 0.74), 0.015, Finish::Chrome),
+        rear(rect!(0.31, 0.56, 0.61, 0.73), 0.024, Finish::TailLamp),
+        rear(rect!(0.57, 0.63, 0.61, 0.73), 0.024, AMBER),
+        rear(rect!(-0.21, 0.21, 0.6, 0.71), 0.016, PLATE_WHITE),
+        rear_bumper(&[(0.435, 0.01), (0.445, 0.06), (0.51, 0.065), (0.52, 0.015)], 0.28, Finish::Chrome),
+        drum(Part::Shell, [-0.42, 0.24, 3.7], [-0.42, 0.24, 4.18], 0.035, Finish::Chrome),
+        // A small lip on the tail.
+        slab(Part::Wing, &[(3.93, 0.87), (4.08, 0.935), (4.15, 0.94), (4.14, 0.83)], (-0.62, 0.62), Finish::Paint),
+    ],
+    ..Blueprint::PLAIN
+};
+
+#[rustfmt::skip]
+const BLUEBELL: Blueprint = Blueprint {
+    long: 4.07,
+    wide: 1.55,
+    high: 1.5,
+    axles: [0.78, 3.18],
+    wheel: [0.325, 0.16],
+    tuck: 0.05,
+    ride: 0.27,
+    // Down the middle it is one arc from bumper to bumper. The wings are the
+    // edges: they drop far below it over the wheels.
+    deck: &[(0.0, 0.52), (0.1, 0.64), (0.3, 0.78), (0.6, 0.9), (0.95, 0.98), (1.25, 1.02), (2.9, 1.06), (3.2, 1.0), (3.5, 0.9), (3.8, 0.76), (3.97, 0.62), (4.07, 0.52)],
+    haunch: &[(0.0, -0.02), (0.1, -0.08), (0.3, -0.12), (0.6, -0.18), (0.95, -0.28), (1.14, -0.3), (1.26, -0.03), (2.6, -0.03), (2.76, -0.3), (3.2, -0.27), (3.5, -0.18), (3.8, -0.12), (3.97, -0.06), (4.07, -0.02)],
+    crown: 0.03,
+    plan: &[(0.0, 0.6), (0.2, 0.72), (0.5, 0.765), (1.05, 0.765), (1.2, 0.68), (1.32, 0.66), (2.5, 0.66), (2.65, 0.69), (2.8, 0.765), (3.5, 0.765), (3.85, 0.71), (4.07, 0.58)],
+    section: &[(0.0, 0.03), (0.3, 0.005), (0.6, 0.0), (0.85, 0.03), (1.0, 0.09)],
+    nose: &[(0.27, 0.16), (0.4, 0.05), (0.5, 0.0)],
+    tail: &[(0.27, 0.16), (0.4, 0.05), (0.5, 0.0)],
+    corners: [0.18, 0.2],
+    arch: 0.345,
+    flare: [0.012, 0.012],
+    screens: [1.25, 3.02],
+    roof: &[(1.5, 1.4), (1.7, 1.47), (1.95, 1.5), (2.2, 1.485), (2.5, 1.41), (2.7, 1.33)],
+    roof_plan: &[(1.4, 0.5), (2.0, 0.52), (2.7, 0.46)],
+    waist: &[(1.2, 0.58), (2.0, 0.6), (2.6, 0.58), (3.1, 0.5)],
+    panes: &[
+        [(1.4, 1.07), (2.1, 1.07), (2.1, 1.4), (1.6, 1.38)],
+        [(2.17, 1.07), (2.72, 1.09), (2.58, 1.31), (2.17, 1.39)],
+    ],
+    frames: [0.04, 0.09],
+    doors: &[1.3, 2.16],
+    rims: Rims::Steel,
+    classic: true,
+    paint: [0.26, 0.5, 0.68],
+    accent: CREAM,
+    lamps: (0.55, 0.62),
+    details: &[
+        lamp((0.53, 0.57), 0.09, 0.03, 0.35, Finish::Chrome),
+        front_bumper(&[(0.33, 0.01), (0.34, 0.08), (0.41, 0.085), (0.42, 0.015)], 0.26, Finish::Chrome),
+        // Handle and strip on the bonnet.
+        hood(rect!(-0.012, 0.012, 0.2, 1.15), 0.01, Finish::Chrome),
+        // A step from wing to wing.
+        slab(Part::Shell, rect!(1.1, 2.84, 0.27, 0.31), (0.6, 0.755), Finish::Black),
+        slab(Part::Shell, rect!(1.1, 2.84, 0.28, 0.3), (0.75, 0.765), Finish::Chrome),
+        side(rect!(1.28, 2.66, 0.93, 0.942), 0.008, Finish::Chrome),
+        // Slots for the engine's air, its door, and the lamps on the wings.
+        row(Part::Shell, 5, [0.075, 0.0, 0.0], &plate(View::Top, rect!(-0.165, -0.135, 3.1, 3.2), 0.006, Finish::Black)),
+        rear_bumper(&[(0.33, 0.01), (0.34, 0.08), (0.41, 0.085), (0.42, 0.015)], 0.26, Finish::Chrome),
+        rear(rect!(0.49, 0.57, 0.47, 0.6), 0.02, Finish::TailLamp),
+        drum(Part::Shell, [0.2, 0.27, 3.8], [0.2, 0.27, 4.12], 0.025, Finish::Chrome),
+    ],
+    ..Blueprint::PLAIN
+};
