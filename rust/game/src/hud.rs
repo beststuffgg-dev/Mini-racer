@@ -6,7 +6,7 @@ use godot::classes::{Control, Font, IControl, ResourceLoader, StyleBoxTexture};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use racer_core::glass::Glass;
-use racer_core::track::{NoteKind, PaceNote};
+use racer_core::track::{LAPS, NoteKind, PaceNote};
 
 use crate::controls::{ButtonSpot, Slider, TouchButton};
 use crate::look::{self, ACCENT, DANGER, DARK, FAINT, GOLD, GOOD, INK, Pane, SMOKE};
@@ -22,11 +22,21 @@ pub fn font() -> Option<Gd<Font>> {
         .ok()
 }
 
+pub struct Standing {
+    pub place: usize,
+    pub lap: u32,
+    /// How far along each rival is.
+    pub rivals: Vec<f32>,
+}
+
 /// What to show this frame.
 #[derive(Default)]
 pub struct HudState {
     pub visible: bool,
+    /// The nearest ones ahead, nearest first.
     pub notes: Vec<PaceNote>,
+    /// How a race against others is going.
+    pub standing: Option<Standing>,
     /// Distance along the stage.
     pub progress: f32,
     pub start: f32,
@@ -200,15 +210,33 @@ impl Hud {
             format!("Best {}", format_time(t))
         });
         self.text(&best, Vector2::new(left + 16.0, 110.0), 22, FAINT, LEFT);
+        let mut top = 128.0;
+        if let Some(standing) = &state.standing {
+            self.panel(Vector2::new(left, top), Vector2::new(214.0, 64.0));
+            let base = top + 47.0;
+            let place = standing.place.to_string();
+            self.text(&place, Vector2::new(left + 16.0, base), 50, ACCENT, LEFT);
+            let cars = format!("of {}", standing.rivals.len() + 1);
+            self.text(&cars, Vector2::new(left + 48.0, base), 24, FAINT, LEFT);
+            let lap = format!("Lap {}/{LAPS}", standing.lap);
+            self.text(&lap, Vector2::new(left + 112.0, base), 28, INK, LEFT);
+            top += 68.0;
+        }
         if let Some(split) = state.split {
             let (colour, sign) = if split <= 0.0 {
                 (GOOD, "-")
             } else {
                 (DANGER, "+")
             };
-            self.panel(Vector2::new(left, 128.0), Vector2::new(214.0, 50.0));
+            self.panel(Vector2::new(left, top), Vector2::new(214.0, 50.0));
             let text = format!("Split {sign}{:.1}", split.abs());
-            self.text(&text, Vector2::new(left + 16.0, 164.0), 32, colour, LEFT);
+            self.text(
+                &text,
+                Vector2::new(left + 16.0, top + 36.0),
+                32,
+                colour,
+                LEFT,
+            );
         }
     }
 
@@ -256,13 +284,7 @@ impl Hud {
     fn draw_notes(&mut self, state: &HudState, size: Vector2) {
         const CELL: f32 = 112.0;
         const HEIGHT: f32 = 124.0;
-        let coming: Vec<PaceNote> = state
-            .notes
-            .iter()
-            .filter(|n| n.end > state.progress + 2.0 && n.start < state.progress + 420.0)
-            .take(4)
-            .copied()
-            .collect();
+        let coming = &state.notes;
         if coming.is_empty() {
             return;
         }
@@ -414,9 +436,16 @@ impl Hud {
 
     /// Thin stage map down the left side.
     fn draw_progress(&mut self, state: &HudState, size: Vector2) {
-        let (top, bottom) = (214.0, size.y - 250.0);
+        let top = if state.standing.is_some() {
+            278.0
+        } else {
+            214.0
+        };
+        let bottom = size.y - 250.0;
         let x = 46.0 + state.inset;
-        let share = ((state.progress - state.start) / (state.finish - state.start)).clamp(0.0, 1.0);
+        let share = |progress: f32| {
+            ((progress - state.start) / (state.finish - state.start)).clamp(0.0, 1.0)
+        };
         let rail = self.glass.rail.clone();
         let around = Vector2::new(12.0, 14.0);
         let area = Rect2::new(
@@ -428,10 +457,13 @@ impl Hud {
         for split in 0..=3 {
             self.disc(height(split as f32 / 3.0), 3.0, Color { a: 0.7, ..INK });
         }
-        let car = height(share);
+        let car = height(share(state.progress));
         let done = (car - height(0.0)) / 2.0;
         if done.length() > 1.0 {
             self.draw_bar(height(0.0) + done, done, 2.5, ACCENT);
+        }
+        for rival in state.standing.iter().flat_map(|s| &s.rivals) {
+            self.disc(height(share(*rival)), 6.0, INK);
         }
         self.disc(car, 11.0, DARK);
         self.disc(car, 9.0, ACCENT);

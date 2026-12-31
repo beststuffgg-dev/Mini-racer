@@ -1,3 +1,4 @@
+mod camera;
 mod car_view;
 mod controls;
 mod convert;
@@ -11,6 +12,7 @@ mod pace;
 mod plants;
 mod race;
 mod records;
+mod rivals;
 mod settings;
 mod switches;
 mod trail;

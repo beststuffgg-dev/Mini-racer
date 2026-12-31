@@ -7,7 +7,7 @@ use glam::{Vec2, Vec3};
 use crate::noise::Noise;
 use crate::rng::Rng;
 use crate::smoothstep;
-use crate::track::{NoteKind, STEP, Season, Track};
+use crate::track::{Course, NoteKind, STEP, Season, Track};
 
 /// How far from the road trees are placed.
 pub const FOREST_DEPTH: f32 = 90.0;
@@ -216,6 +216,11 @@ impl Scenery {
 
     fn plant_trees(&mut self, track: &Track, rng: &mut Rng) {
         let mix = Noise::new(rng.next_u64() as u32);
+        // Racing side by side needs somewhere to go wrong.
+        let clearance = match track.course {
+            Course::Stage => TREE_CLEARANCE,
+            Course::Circuit => TREE_CLEARANCE + 4.0,
+        };
         for (spot, _) in spots_near_road(track, FOREST_DEPTH, TREE_SPACING) {
             let x = spot.x + rng.range(-0.45, 0.45) * TREE_SPACING;
             let z = spot.y + rng.range(-0.45, 0.45) * TREE_SPACING;
@@ -231,7 +236,7 @@ impl Scenery {
             let shore = track.lake.map_or(f32::MAX, |lake| lake.outside(x, z));
             if roll > 0.03 + 0.55 * forest * smoothstep(1.0, 16.0, shore)
                 || shore < 2.0
-                || ground.distance < ground.half_width + TREE_CLEARANCE
+                || ground.distance < ground.half_width + clearance
                 || self
                     .obstacles_near(x, z)
                     .any(|o| o.centre.distance(Vec2::new(x, z)) < 2.2)

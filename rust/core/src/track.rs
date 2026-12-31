@@ -5,6 +5,7 @@ use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
 
+use crate::circuit;
 pub use crate::ground::{Ground, Paving, Season};
 use crate::noise::Noise;
 use crate::rng::Rng;
@@ -15,6 +16,9 @@ pub const GENERATOR_VERSION: u32 = 2;
 /// Picks the numbers the road's course is made from. Surfaces were added since,
 /// without moving any road.
 const LAYOUT: u32 = 1;
+const CIRCUIT_LAYOUT: u32 = 2;
+/// Times round a circuit in one race.
+pub const LAPS: u32 = 3;
 
 /// Distance between track points.
 pub const STEP: f32 = 2.0;
@@ -30,7 +34,7 @@ const MAX_ATTEMPTS: u32 = 200;
 const SHORE: f32 = 13.0;
 
 /// Corner radius for pace note severities 1 (hairpin) to 6 (almost straight).
-const RADII: [f32; 6] = [13.0, 21.0, 33.0, 52.0, 82.0, 130.0];
+pub const RADII: [f32; 6] = [13.0, 21.0, 33.0, 52.0, 82.0, 130.0];
 /// How far each severity turns, in degrees.
 const ANGLES: [(f32, f32); 6] = [
     (115.0, 150.0),
@@ -56,6 +60,8 @@ pub struct TrackPoint {
     /// Sideways slope; positive drops to the right.
     pub bank: f32,
     pub paving: Paving,
+    /// How far the edges are laid with kerbs, 0 or 1.
+    pub kerb: f32,
 }
 
 impl TrackPoint {
@@ -82,6 +88,27 @@ pub struct PaceNote {
     pub kind: NoteKind,
     pub start: f32,
     pub end: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Course {
+    /// From one place to another, alone.
+    #[default]
+    Stage,
+    /// Laps against others.
+    Circuit,
+}
+
+impl Course {
+    pub const ALL: [Course; 2] = [Course::Stage, Course::Circuit];
+}
+
+/// Everything that decides what a race is like, apart from the car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub course: Course,
+    pub seed: u32,
+    pub season: Season,
 }
 
 /// A lake beside the road.
@@ -113,11 +140,13 @@ impl Lake {
 
 pub struct Track {
     pub seed: u32,
+    pub course: Course,
     pub season: Season,
     pub lake: Option<Lake>,
     pub points: Vec<TrackPoint>,
     pub notes: Vec<PaceNote>,
     pub start: f32,
+    /// On a circuit, after all laps.
     pub finish: f32,
     hills: Noise,
     grid: HashMap<(i32, i32), Vec<u32>>,
@@ -140,16 +169,52 @@ impl Track {
         for _ in 0..MAX_ATTEMPTS {
             let layout = lay_out(&mut rng);
             let path = trace_path(&layout.curvature);
-            if comes_too_close(&path) {
+            if comes_too_close(&path, false) {
                 continue;
             }
-            return Track::build(seed, season, hills, layout, path, &mut rng);
+            return Track::build(Course::Stage, seed, season, hills, layout, path, &mut rng);
         }
         // Tests cover thousands of seeds without getting near the limit.
         unreachable!("no valid stage found for seed {seed}");
     }
 
+    pub fn of(event: Event) -> Track {
+        match event.course {
+            Course::Stage => Track::generate(event.seed, event.season),
+            Course::Circuit => Track::circuit(event.seed, event.season),
+        }
+    }
+
+    /// Generates a closed circuit.
+    pub fn circuit(seed: u32, season: Season) -> Track {
+        let mut rng = Rng::stream(seed, CIRCUIT_LAYOUT);
+        let hills = Noise::new(rng.next_u64() as u32);
+        loop {
+            let Some(circuit) = circuit::lay_out(&mut rng) else {
+                continue;
+            };
+            if comes_too_close(&circuit.path, true) {
+                continue;
+            }
+            let layout = Layout {
+                curvature: blur_round(&blur_round(&circuit.curvature, 3), 2),
+                notes: circuit.notes,
+                bumps: circuit.bumps,
+            };
+            return Track::build(
+                Course::Circuit,
+                seed,
+                season,
+                hills,
+                layout,
+                circuit.path,
+                &mut rng,
+            );
+        }
+    }
+
     fn build(
+        course: Course,
         seed: u32,
         season: Season,
         hills: Noise,
@@ -157,6 +222,8 @@ impl Track {
         path: Vec<(Vec2, f32)>,
         rng: &mut Rng,
     ) -> Track {
+        let closed = course == Course::Circuit;
+        let blur = if closed { blur_round } else { blur };
         let count = path.len();
         let natural: Vec<f32> = path
             .iter()
@@ -172,7 +239,25 @@ impl Track {
             }
         }
 
-        let paving = paint_surfaces(count, seed, rng);
+        let paving = if closed {
+            // Under snow, what is sealed is icy; a whole lap of that is no fun.
+            let tarmac = if season == Season::Winter { 0.25 } else { 1.0 };
+            vec![
+                Paving {
+                    tarmac,
+                    ..Paving::default()
+                };
+                count
+            ]
+        } else {
+            paint_surfaces(count, seed, rng)
+        };
+        let bends: Vec<f32> = layout
+            .curvature
+            .iter()
+            .map(|k| f32::from(u8::from(closed && k.abs() > 0.009)))
+            .collect();
+        let kerbs = blur(&bends, 2);
         let width_noise = Noise::new(rng.next_u64() as u32);
         let points: Vec<TrackPoint> = (0..count)
             .map(|i| {
@@ -182,11 +267,15 @@ impl Track {
                     pos: Vec3::new(p.x, heights[i], p.y),
                     heading,
                     curvature,
-                    half_width: 4.1
-                        + 0.4 * width_noise.at(i as f32 * 0.03, 0.5)
-                        + (curvature.abs() * 12.0).min(0.8),
+                    half_width: if closed {
+                        5.6
+                    } else {
+                        4.1 + 0.4 * width_noise.at(i as f32 * 0.03, 0.5)
+                            + (curvature.abs() * 12.0).min(0.8)
+                    },
                     bank: (curvature * 1.3).clamp(-0.06, 0.06),
                     paving: paving[i],
+                    kerb: kerbs[i],
                 }
             })
             .collect();
@@ -198,13 +287,20 @@ impl Track {
                 .push(i as u32);
         }
 
+        let (start, finish) = if closed {
+            let laps = (count as u32 * LAPS) as f32 * STEP;
+            (circuit::TO_LINE, circuit::TO_LINE + laps)
+        } else {
+            (START_S, (count - 1) as f32 * STEP - RUN_OFF)
+        };
         let mut track = Track {
             seed,
+            course,
             season,
             lake: None,
             notes: layout.notes,
-            start: START_S,
-            finish: (count - 1) as f32 * STEP - RUN_OFF,
+            start,
+            finish,
             points,
             hills,
             grid,
@@ -265,6 +361,7 @@ impl Track {
             distance: 0.0,
             half_width: point.half_width,
             paving: point.paving,
+            kerb: 0.0,
             cover: 0.0,
             lake: 0.0,
             season: self.season,
@@ -277,19 +374,70 @@ impl Track {
         self.finish - self.start
     }
 
-    /// Track centre at distance `s` along the road.
+    /// Length of one lap, or `None` for a road that does not come back.
+    pub fn lap(&self) -> Option<f32> {
+        (self.course == Course::Circuit).then(|| self.points.len() as f32 * STEP)
+    }
+
+    /// The distance that [`locate`](Self::locate) gave, counted on from
+    /// `progress` over all the laps so far.
+    pub fn carry_on(&self, progress: f32, s: f32) -> f32 {
+        self.lap().map_or(s, |lap| {
+            let ahead = (s - progress).rem_euclid(lap);
+            progress
+                + if ahead > lap / 2.0 {
+                    ahead - lap
+                } else {
+                    ahead
+                }
+        })
+    }
+
+    /// Pace notes that have not passed yet, nearest first, up to `reach`
+    /// metres ahead. Their distances count on over the laps.
+    pub fn notes_ahead(&self, progress: f32, reach: f32) -> impl Iterator<Item = PaceNote> {
+        let lap = self.lap().unwrap_or(0.0);
+        let now = if lap > 0.0 {
+            (progress / lap).floor() * lap
+        } else {
+            0.0
+        };
+        let rounds = if lap > 0.0 { 2 } else { 1 };
+        (0..rounds)
+            .flat_map(move |round| {
+                let past = now + lap * round as f32;
+                self.notes.iter().map(move |note| PaceNote {
+                    start: note.start + past,
+                    end: note.end + past,
+                    ..*note
+                })
+            })
+            .filter(move |note| note.end > progress && note.start < progress + reach)
+    }
+
+    /// Track centre at distance `s` along the road. Circuits go on for ever.
     pub fn at(&self, s: f32) -> TrackPoint {
-        let x = (s / STEP).clamp(0.0, (self.points.len() - 1) as f32);
-        let i = (x as usize).min(self.points.len() - 2);
-        let t = x - i as f32;
-        let (a, b) = (&self.points[i], &self.points[i + 1]);
+        let count = self.points.len();
+        let (i, next, t) = if let Some(lap) = self.lap() {
+            let x = s.rem_euclid(lap) / STEP;
+            let i = (x as usize).min(count - 1);
+            (i, (i + 1) % count, x - i as f32)
+        } else {
+            let x = (s / STEP).clamp(0.0, (count - 1) as f32);
+            let i = (x as usize).min(count - 2);
+            (i, i + 1, x - i as f32)
+        };
+        let (a, b) = (&self.points[i], &self.points[next]);
+        // The heading at the end of a lap differs by whole turns.
+        let turns = ((a.heading - b.heading) / (2.0 * PI)).round();
         TrackPoint {
             pos: a.pos.lerp(b.pos, t),
-            heading: lerp(a.heading, b.heading, t),
+            heading: lerp(a.heading, b.heading + turns * 2.0 * PI, t),
             curvature: lerp(a.curvature, b.curvature, t),
             half_width: lerp(a.half_width, b.half_width, t),
             bank: lerp(a.bank, b.bank, t),
             paving: a.paving.lerp(b.paving, t),
+            kerb: lerp(a.kerb, b.kerb, t),
         }
     }
 
@@ -314,12 +462,21 @@ impl Track {
 
     fn project(&self, nearest: usize, x: f32, z: f32) -> Option<(f32, f32)> {
         let here = Vec2::new(x, z);
-        let from = nearest.saturating_sub(1);
-        let to = (nearest + 1).min(self.points.len() - 1);
-        let (_, s, side) = (from..to)
+        let count = self.points.len();
+        let pieces = if self.course == Course::Circuit {
+            [Some((nearest + count - 1) % count), Some(nearest)]
+        } else {
+            [
+                nearest.checked_sub(1),
+                Some(nearest).filter(|i| i + 1 < count),
+            ]
+        };
+        let (_, s, side) = pieces
+            .into_iter()
+            .flatten()
             .map(|i| {
                 let a = flat(self.points[i].pos);
-                let ab = flat(self.points[i + 1].pos) - a;
+                let ab = flat(self.points[(i + 1) % count].pos) - a;
                 let t = ((here - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
                 let offset = here - (a + ab * t);
                 let side = offset.length().copysign(ab.perp_dot(offset));
@@ -375,6 +532,7 @@ impl Track {
             distance: ROAD_REACH,
             half_width: 4.0,
             paving: Paving::default(),
+            kerb: 0.0,
             cover: 0.0,
             lake: 0.0,
             season: self.season,
@@ -422,6 +580,7 @@ impl Track {
             distance,
             half_width: edge,
             paving: point.paving,
+            kerb: point.kerb,
             cover: 0.0,
             lake: 0.0,
             season: self.season,
@@ -478,6 +637,18 @@ fn blur(values: &[f32], radius: usize) -> Vec<f32> {
         .map(|i| {
             let window = &values[i.saturating_sub(radius)..(i + radius + 1).min(values.len())];
             window.iter().sum::<f32>() / window.len() as f32
+        })
+        .collect()
+}
+
+/// Moving average of something that goes round.
+fn blur_round(values: &[f32], radius: usize) -> Vec<f32> {
+    let count = values.len();
+    let around = 2 * radius + 1;
+    (0..count)
+        .map(|i| {
+            let window = (0..around).map(|k| values[(i + count + k - radius) % count]);
+            window.sum::<f32>() / around as f32
         })
         .collect()
 }
@@ -575,13 +746,20 @@ fn trace_path(curvature: &[f32]) -> Vec<(Vec2, f32)> {
 }
 
 /// Whether separate parts of the road overlap or nearly touch.
-fn comes_too_close(path: &[(Vec2, f32)]) -> bool {
+fn comes_too_close(path: &[(Vec2, f32)], closed: bool) -> bool {
     const STRIDE: usize = 2;
     const SAME_CORNER: usize = 30;
     const SEPARATE: usize = 100;
     (0..path.len()).step_by(STRIDE).any(|i| {
         (i + SAME_CORNER..path.len()).step_by(STRIDE).any(|j| {
-            let limit: f32 = if j - i < SEPARATE { 23.0 } else { 34.0 };
+            let mut apart = j - i;
+            if closed {
+                apart = apart.min(path.len() - apart);
+                if apart < SAME_CORNER {
+                    return false;
+                }
+            }
+            let limit: f32 = if apart < SEPARATE { 23.0 } else { 34.0 };
             path[i].0.distance_squared(path[j].0) < limit * limit
         })
     })

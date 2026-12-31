@@ -182,6 +182,21 @@ pub const WET_TARMAC: Surface = Surface {
     water: 0.0,
     rumble: 0.0,
 };
+/// Width of the kerbs, on the inside of the road's edge.
+pub const KERB_WIDTH: f32 = 0.85;
+/// Painted ridges along the edge of a corner. They shake the car.
+pub const KERB: Surface = Surface {
+    grip: 1.15,
+    peak_slip: 0.15,
+    slide: 0.86,
+    rolling: 0.03,
+    bumps: 0.02,
+    dust: 0.0,
+    prints: 0.0,
+    leaves: 0.0,
+    water: 0.0,
+    rumble: 1.0,
+};
 /// Old stone setts: hard, but polished and uneven.
 pub const COBBLES: Surface = Surface {
     grip: 1.14,
@@ -350,6 +365,8 @@ pub struct Ground {
     pub distance: f32,
     pub half_width: f32,
     pub paving: Paving,
+    /// Whether the road has kerbs here, 0 to 1.
+    pub kerb: f32,
     /// How much of the spot lies under water in spring or fallen leaves in
     /// autumn, 0 to 1.
     pub cover: f32,
@@ -368,6 +385,18 @@ impl Ground {
             Season::Winter => (DEEP_SNOW, DEEP_SNOW, LAKE_ICE),
         };
         let edge = self.half_width;
+        // Snow buries kerbs.
+        let kerb = if self.season == Season::Winter {
+            0.0
+        } else {
+            self.kerb
+                * smoothstep(
+                    edge - KERB_WIDTH - 0.1,
+                    edge - KERB_WIDTH + 0.1,
+                    self.distance,
+                )
+        };
+        let road = road.mix(KERB, kerb);
         road.mix(verge, smoothstep(edge - 0.2, edge + 0.6, self.distance))
             .mix(cover, self.cover)
             .mix(lake, smoothstep(0.0, 0.3, self.lake))

@@ -341,6 +341,53 @@ impl Car {
         self.ang += self.apply_inverse_inertia(offset.cross(impulse));
     }
 
+    /// Pushes two cars apart where they touch. Gives back how fast they met
+    /// and where that was, relative to the first car, with the push it got.
+    pub fn collide(&mut self, other: &mut Car) -> Option<(f32, Vec3, Vec3)> {
+        // Three upright cylinders stand in for each car.
+        const SPOTS: [f32; 3] = [-1.3, 0.0, 1.3];
+        const RADIUS: f32 = 0.88;
+        let apart = other.pos - self.pos;
+        if apart.length_squared() > 25.0 || apart.y.abs() > 1.4 {
+            return None;
+        }
+        let spots = |car: &Car| SPOTS.map(|z| car.rot * Vec3::new(0.0, 0.0, z));
+        let (mine, theirs) = (spots(self), spots(other));
+        let (gap, a, b) = mine
+            .iter()
+            .flat_map(|a| theirs.iter().map(move |b| (*a, *b)))
+            .map(|(a, b)| {
+                let gap = (apart + b - a) * Vec3::new(1.0, 0.0, 1.0);
+                (gap, a, b)
+            })
+            .min_by(|x, y| x.0.length_squared().total_cmp(&y.0.length_squared()))?;
+        let depth = 2.0 * RADIUS - gap.length();
+        if depth <= 0.0 {
+            return None;
+        }
+        let normal = -gap.normalize_or(Vec3::X);
+        // Level with the middle of each car, so a touch does not roll it.
+        let level = Vec3::new(1.0, 0.0, 1.0);
+        let (a, b) = (a * level - normal * RADIUS, b * level + normal * RADIUS);
+        let closing = -(self.velocity_at(a) - other.velocity_at(b)).dot(normal);
+        self.pos += normal * depth * 0.5;
+        other.pos -= normal * depth * 0.5;
+        if closing <= 0.0 {
+            return None;
+        }
+        let ease = |car: &Car, offset: Vec3| {
+            1.0 / car.spec.mass
+                + car
+                    .apply_inverse_inertia(offset.cross(normal))
+                    .cross(offset)
+                    .dot(normal)
+        };
+        let impulse = closing * 1.2 / (ease(self, a) + ease(other, b));
+        self.push(normal * impulse, a);
+        other.push(-normal * impulse, b);
+        Some((closing, self.rot.inverse() * a, normal))
+    }
+
     /// Advances by [`DT`]. Hits are added to `impacts`.
     pub fn step(
         &mut self,

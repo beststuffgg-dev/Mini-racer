@@ -5,9 +5,9 @@ use godot::classes::{ConfigFile, DirAccess, FileAccess};
 use godot::prelude::*;
 use racer_core::garage::Model;
 use racer_core::ghost::Ghost;
-use racer_core::track::{GENERATOR_VERSION, Season};
+use racer_core::track::{Course, Event, GENERATOR_VERSION};
 
-use crate::settings::season_name;
+use crate::settings::{course_id, season_name};
 
 const FILE: &str = "user://times.cfg";
 const GHOSTS: &str = "user://ghosts";
@@ -23,22 +23,25 @@ impl Times {
 }
 
 /// Times only count for the generator that made the track.
-fn section(seed: u32, season: Season, car: Model) -> String {
-    let season = season_name(season);
-    let stage = format!("v{GENERATOR_VERSION}-{season}-{seed}");
-    // The hatchback was once the only car, and its times have no name.
+fn section(event: Event, car: Model) -> String {
+    let season = season_name(event.season);
+    let mut stage = format!("v{GENERATOR_VERSION}-{season}-{}", event.seed);
+    // There were once only stages, and one car. Their times have no names.
+    if event.course != Course::Stage {
+        stage = format!("{}-{stage}", course_id(event.course));
+    }
     if car == Model::RallyHatch {
         return stage;
     }
     format!("{stage}-{}", car.id())
 }
 
-pub fn best(seed: u32, season: Season, car: Model) -> Times {
+pub fn best(event: Event, car: Model) -> Times {
     let mut file = ConfigFile::new_gd();
     // A missing file just means there are no times yet.
     let _ = file.load(FILE);
     let saved = file
-        .get_value_ex(&section(seed, season, car), "splits")
+        .get_value_ex(&section(event, car), "splits")
         .default(&PackedFloat32Array::new().to_variant())
         .done();
     Times(
@@ -49,18 +52,18 @@ pub fn best(seed: u32, season: Season, car: Model) -> Times {
     )
 }
 
-pub fn save(seed: u32, season: Season, car: Model, times: &Times, drive: &Ghost) {
+pub fn save(event: Event, car: Model, times: &Times, drive: &Ghost) {
     let mut file = ConfigFile::new_gd();
     let _ = file.load(FILE);
     let splits = PackedFloat32Array::from(times.0.as_slice());
-    file.set_value(&section(seed, season, car), "splits", &splits.to_variant());
+    file.set_value(&section(event, car), "splits", &splits.to_variant());
     let result = file.save(FILE);
     if result != godot::global::Error::OK {
         godot_error!("Could not save best times: {result:?}");
     }
 
     let _ = DirAccess::make_dir_absolute(GHOSTS);
-    let path = ghost_file(seed, season, car);
+    let path = ghost_file(event, car);
     let bytes = PackedByteArray::from(drive.to_bytes());
     let saved =
         FileAccess::open(&path, ModeFlags::WRITE).is_some_and(|mut file| file.store_buffer(&bytes));
@@ -69,13 +72,13 @@ pub fn save(seed: u32, season: Season, car: Model, times: &Times, drive: &Ghost)
     }
 }
 
-fn ghost_file(seed: u32, season: Season, car: Model) -> String {
-    format!("{GHOSTS}/{}.ghost", section(seed, season, car))
+fn ghost_file(event: Event, car: Model) -> String {
+    format!("{GHOSTS}/{}.ghost", section(event, car))
 }
 
 /// The drive that set the best time, if there is one.
-pub fn ghost(seed: u32, season: Season, car: Model) -> Option<Ghost> {
-    let path = ghost_file(seed, season, car);
+pub fn ghost(event: Event, car: Model) -> Option<Ghost> {
+    let path = ghost_file(event, car);
     if !FileAccess::file_exists(&path) {
         return None;
     }

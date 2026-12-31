@@ -17,7 +17,7 @@ fn bot_run(model: Model, seed: u32, season: Season, skill: f32) -> Run {
     let track = Track::generate(seed, season);
     let scenery = Scenery::generate(&track);
     let mut car = Car::on_road(model.spec(), &track, track.start);
-    let driver = Driver { skill };
+    let driver = Driver { skill, lane: 0.0 };
     let mut impacts = Vec::new();
     let mut run = Run {
         time: 0.0,

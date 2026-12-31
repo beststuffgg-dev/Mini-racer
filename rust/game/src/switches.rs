@@ -1,10 +1,13 @@
 //! Command line switches for testing.
 
-use godot::classes::Os;
+use godot::classes::{Camera3D, Engine, Os};
 use godot::prelude::*;
 use racer_core::garage::Model;
-use racer_core::track::Season;
+use racer_core::glam::{Quat, Vec3};
+use racer_core::track::{Course, Season};
 
+use crate::camera::Shot;
+use crate::convert::vector;
 use crate::settings::{Quality, season_name};
 
 /// They come after `--`.
@@ -21,6 +24,7 @@ pub struct Switches {
     pub look: f32,
     /// Raises the eye while looking that way.
     pub above: f32,
+    pub course: Option<Course>,
     pub car: Option<Model>,
     pub season: Option<Season>,
     pub quality: Option<Quality>,
@@ -43,6 +47,8 @@ impl Switches {
                 "--above" => switches.above = value.parse().unwrap_or(0.0),
                 "--stats" => switches.stats = true,
                 "--orbit" => switches.orbit = true,
+                "--stage" => switches.course = Some(Course::Stage),
+                "--circuit" => switches.course = Some(Course::Circuit),
                 "--touch" => switches.touch = true,
                 "--low" => switches.quality = Some(Quality::Low),
                 "--medium" => switches.quality = Some(Quality::Medium),
@@ -64,5 +70,26 @@ impl Switches {
             }
         }
         switches
+    }
+
+    /// Takes the camera for a look around, if one was asked for.
+    pub fn point_camera(&self, camera: &mut Gd<Camera3D>, shot: &Shot) -> bool {
+        let (pos, rot) = shot.place();
+        if self.orbit {
+            let angle = 0.6 + Engine::singleton().get_process_frames() as f32 * 0.7;
+            let eye = pos + Vec3::new(angle.sin() * 4.6, 1.1, angle.cos() * 4.6);
+            camera.set_fov(50.0);
+            camera.look_at_from_position(vector(eye), vector(pos));
+            return true;
+        }
+        if self.look != 0.0 || self.above != 0.0 {
+            // Towards one side of the road, from above the far side of the car.
+            let turn = Quat::from_rotation_y(self.look);
+            let way = turn * rot * Vec3::NEG_Z;
+            let eye = pos - way * 6.0 + Vec3::Y * (2.4 + self.above);
+            camera.look_at_from_position(vector(eye), vector(eye + way * 10.0 - Vec3::Y * 2.0));
+            return true;
+        }
+        false
     }
 }

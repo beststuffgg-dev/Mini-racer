@@ -8,12 +8,13 @@ use godot::classes::{
 };
 use godot::prelude::*;
 use racer_core::glam::{Affine3A, Quat, Vec2, Vec3};
+use racer_core::markings;
 use racer_core::mesh::{Mesh, UNIT_SQUARE, WHITE};
 use racer_core::scenery::Scenery;
 use racer_core::shade::{Outline, ShadeMap};
 use racer_core::smoothstep;
 use racer_core::texture;
-use racer_core::track::{Lake, Season, Track};
+use racer_core::track::{Course, Lake, Season, Track};
 
 use crate::convert::{self, add_surface, vector};
 use crate::effects::{self, Mirror, UNREFLECTED};
@@ -47,7 +48,12 @@ impl World {
         plants::add_grass(&mut root, scenery, season, quality);
         let shrubs = plants::add_shrubs(&mut root, scenery, season, quality);
         add_gate(&mut root, track, track.start + 4.0, "START");
-        add_gate(&mut root, track, track.finish, "FINISH");
+        match track.course {
+            Course::Stage => add_gate(&mut root, track, track.finish, "FINISH"),
+            // Snow lies over the paint.
+            Course::Circuit if season == Season::Winter => {}
+            Course::Circuit => add_markings(&mut root, track),
+        }
         let signs = add_signs(&mut root, scenery);
         let mirror = track.lake.and_then(|lake| {
             let surface = add_lake(&mut root, &lake, season, quality);
@@ -452,6 +458,18 @@ fn add_signs(root: &mut Gd<Node3D>, scenery: &Scenery) -> Vec<Gd<MeshInstance3D>
             node
         })
         .collect()
+}
+
+fn add_markings(root: &mut Gd<Node3D>, track: &Track) {
+    let paint = convert::material(None, 0.6, 0.0).upcast();
+    for piece in markings::lay(track) {
+        let mut mesh = ArrayMesh::new_gd();
+        add_surface(&mut mesh, &piece, &paint);
+        let mut node = MeshInstance3D::new_alloc();
+        node.set_mesh(&mesh);
+        node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        root.add_child(&node);
+    }
 }
 
 /// Banner across the road.

@@ -3,7 +3,7 @@
 use godot::classes::{ConfigFile, RenderingServer};
 use godot::prelude::*;
 use racer_core::garage::Model;
-use racer_core::track::Season;
+use racer_core::track::{Course, Season};
 
 const FILE: &str = "user://settings.cfg";
 
@@ -76,8 +76,17 @@ pub fn season_name(season: Season) -> &'static str {
     }
 }
 
+/// Name in settings and saved times. Never change one.
+pub fn course_id(course: Course) -> &'static str {
+    match course {
+        Course::Stage => "stage",
+        Course::Circuit => "circuit",
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
+    pub course: Course,
     pub car: Model,
     pub season: Season,
     pub quality: Quality,
@@ -98,7 +107,12 @@ impl Settings {
         let quality = text("quality");
         let season = text("season");
         let car = text("car");
+        let course = text("course");
         Self {
+            course: Course::ALL
+                .into_iter()
+                .find(|c| course_id(*c) == course)
+                .unwrap_or_default(),
             car: Model::ALL
                 .into_iter()
                 .find(|m| m.id() == car)
@@ -119,6 +133,7 @@ impl Settings {
         let mut file = ConfigFile::new_gd();
         let blur = if self.motion_blur { "on" } else { "off" };
         for (key, value) in [
+            ("course", course_id(self.course)),
             ("car", self.car.id()),
             ("season", season_name(self.season)),
             ("quality", self.quality.name()),

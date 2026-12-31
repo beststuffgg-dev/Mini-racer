@@ -1,0 +1,80 @@
+use racer_core::field::{Field, grid_place};
+use racer_core::garage::Model;
+use racer_core::scenery::Scenery;
+use racer_core::track::{Season, Track};
+use racer_core::vehicle::{Car, Controls, DT};
+
+/// A whole race with the player parked at the back.
+fn race(seed: u32, season: Season) -> (Vec<Option<f32>>, usize, f32) {
+    let track = Track::circuit(seed, season);
+    let scenery = Scenery::generate(&track);
+    let mut field = Field::line_up(&track);
+    let (s, _) = grid_place(&track, field.rivals.len());
+    let mut player = Car::on_road(Model::RallyHatch.spec(), &track, s - 8.0);
+    player.move_aside(&track, 9.0);
+    let (mut time, mut furthest) = (0.0, 0.0f32);
+    let mut swaps = 0;
+    let mut order: Vec<usize> = Vec::new();
+    while time < 420.0 && field.rivals.iter().any(|r| r.finished.is_none()) {
+        let still = Controls {
+            handbrake: true,
+            ..Controls::default()
+        };
+        player.step(&still, &track, &scenery, &mut Vec::new());
+        field.step(
+            &mut player,
+            s,
+            Some(time),
+            &track,
+            &scenery,
+            &mut Vec::new(),
+        );
+        time += DT;
+        let mut now: Vec<usize> = (0..field.rivals.len()).collect();
+        now.sort_by(|a, b| {
+            let progress = |i: &usize| field.rivals[*i].progress;
+            progress(b).total_cmp(&progress(a))
+        });
+        swaps += usize::from(!order.is_empty() && now != order);
+        order = now;
+        for rival in &field.rivals {
+            let side = track.locate(rival.car.pos.x, rival.car.pos.z);
+            furthest = furthest.max(side.map_or(99.0, |(_, side)| side.abs()));
+        }
+    }
+    let times = field.rivals.iter().map(|r| r.finished).collect();
+    (times, swaps, furthest)
+}
+
+#[test]
+fn rivals_finish_races_in_every_season() {
+    let races: Vec<_> = (1..=4)
+        .flat_map(|seed| Season::ALL.map(|season| (seed, season)))
+        .map(|(seed, season)| std::thread::spawn(move || (seed, season, race(seed, season))))
+        .collect();
+    for thread in races {
+        let (seed, season, (times, swaps, furthest)) = thread.join().unwrap();
+        let shown: Vec<_> = times
+            .iter()
+            .map(|t| t.map_or(-1.0, |t| t.round()))
+            .collect();
+        println!("circuit {seed} {season:?}: {shown:?} s, {swaps} passes, {furthest:.0} m off");
+        assert!(times.iter().all(Option::is_some));
+    }
+}
+
+#[test]
+fn cars_push_each_other_apart() {
+    let track = Track::circuit(1, Season::Summer);
+    let mut front = Car::on_road(Model::RallyHatch.spec(), &track, 60.0);
+    let mut back = Car::on_road(Model::RallyHatch.spec(), &track, 56.0);
+    front.vel = front.forward() * 10.0;
+    back.vel = back.forward() * 20.0;
+    let before = front.vel + back.vel;
+    let (closing, place, _) = back.collide(&mut front).unwrap();
+    assert!((closing - 10.0).abs() < 0.5);
+    assert!(place.z < -1.0, "hit at {place}");
+    assert!(front.vel.length() > back.vel.length());
+    assert!((front.vel + back.vel - before).length() < 0.01);
+    assert!(front.pos.distance(back.pos) > 4.0);
+}

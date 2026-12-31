@@ -9,6 +9,8 @@ use crate::vehicle::{Car, Controls};
 pub struct Driver {
     /// Share of the available grip it plans to use, about 0.5 to 1.
     pub skill: f32,
+    /// Where on the road it keeps to: metres right of the middle.
+    pub lane: f32,
 }
 
 impl Driver {
@@ -17,7 +19,8 @@ impl Driver {
             return Controls::default();
         };
         let speed = car.speed().max(0.0);
-        let target = track.at(s + 6.0 + speed * 0.42).pos;
+        let point = track.at(s + 6.0 + speed * 0.42);
+        let target = point.pos + point.right() * self.lane;
         let to = target - car.pos;
         let right = car.rot * Vec3::X;
         let angle = to.dot(right).atan2(to.dot(car.forward()));
