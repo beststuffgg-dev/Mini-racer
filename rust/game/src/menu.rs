@@ -53,6 +53,7 @@ pub enum Choice {
     /// Leave one of those pages.
     Back,
     CopyReport,
+    HideReport,
     MainMenu,
     Quit,
 }
@@ -152,6 +153,7 @@ impl Menu {
             ("%OpenSettings", Choice::Settings),
             ("%Quit", Choice::Quit),
             ("%Report", Choice::CopyReport),
+            ("%CrashDone", Choice::HideReport),
             ("%SettingsDone", Choice::Back),
             ("%Resume", Choice::Go),
             ("%Restart", Choice::Restart),
@@ -355,6 +357,13 @@ impl Menu {
     pub fn copy_report(&mut self) {
         DisplayServer::singleton().clipboard_set(&self.report);
         self.set_text("%Report", "Copied, ready to paste");
+    }
+
+    pub fn hide_report(&mut self) {
+        self.root
+            .get_node_as::<Control>("%Crash")
+            .set_visible(false);
+        self.open(Page::Home);
     }
 
     pub fn show_code(&mut self, code: &str) {

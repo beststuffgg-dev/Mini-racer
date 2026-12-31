@@ -1,7 +1,7 @@
 //! Notices that the game crashed while starting, so that it can go easier on
 //! the device the next time and say what happened.
 
-use godot::classes::{ConfigFile, Engine, Os, ProjectSettings, RenderingServer};
+use godot::classes::{ConfigFile, Engine, Os, ProjectSettings, RenderingServer, Time};
 use godot::obj::Singleton;
 use godot::prelude::*;
 use racer_core::tombstone;
@@ -29,6 +29,9 @@ pub struct Lookout {
     pub crashed_while: Option<String>,
     /// This version has not run before.
     first_run: bool,
+    /// When the last crash that the player was told of happened, in seconds
+    /// since 1970.
+    told: i64,
     /// Counts down while there is something to look out for.
     left: Option<f32>,
 }
@@ -51,7 +54,10 @@ impl Lookout {
         } else {
             text("crashes").parse().unwrap_or(0)
         };
+        // Without a note of it, crashes from long ago are not worth telling.
+        let yesterday = Time::singleton().get_unix_time_from_system() as i64 - 24 * 3600;
         Lookout {
+            told: text("told").parse().unwrap_or(yesterday),
             crashes: before + i64::from(step.is_some()),
             crashed_while: step,
             first_run,
@@ -72,12 +78,14 @@ impl Lookout {
         }
         self.first_run = false;
         self.step(READING);
+        let told = self.told;
         // Unless that is what went wrong.
         let android = if step.as_deref() == Some(READING) {
             None
         } else {
-            android_report()
+            android_report(told)
         };
+        self.told = Time::singleton().get_unix_time_from_system() as i64;
         let low = if self.careful() {
             " Graphics are set to low."
         } else {
@@ -120,6 +128,7 @@ impl Lookout {
         for (key, value) in [
             ("version", version()),
             ("crashes", self.crashes.to_string()),
+            ("told", self.told.to_string()),
             ("step", step.to_string()),
         ] {
             file.set_value("start", key, &value.to_variant());
@@ -134,8 +143,8 @@ fn version() -> String {
         .to_string()
 }
 
-/// What Android noted down about the latest crashes.
-fn android_report() -> Option<String> {
+/// What Android noted down about crashes after a time.
+fn android_report(after: i64) -> Option<String> {
     if !Os::singleton().has_feature("android") {
         return None;
     }
@@ -155,7 +164,7 @@ fn android_report() -> Option<String> {
     // Newest first. Most are nothing to worry about, such as being closed.
     let count = ends.try_call("size", &[]).ok()?.try_to::<i64>().ok()?;
     let crashes: Vec<String> = (0..count)
-        .filter_map(|i| describe_end(&mut ask(&mut ends, "get", &[i.to_variant()])?))
+        .filter_map(|i| describe_end(&mut ask(&mut ends, "get", &[i.to_variant()])?, after))
         .take(MOST_CRASHES)
         .collect();
     if crashes.is_empty() {
@@ -171,8 +180,8 @@ fn android_report() -> Option<String> {
     ))
 }
 
-/// `None` if the game did not crash that time.
-fn describe_end(end: &mut Gd<Object>) -> Option<String> {
+/// `None` if the game did not crash that time, or not after the given one.
+fn describe_end(end: &mut Gd<Object>, after: i64) -> Option<String> {
     const NATIVE: i64 = 5;
     let reason = number(end, "getReason")?;
     let name = match reason {
@@ -184,6 +193,9 @@ fn describe_end(end: &mut Gd<Object>) -> Option<String> {
     };
     let status = number(end, "getStatus").unwrap_or(0);
     let when = number(end, "getTimestamp").unwrap_or(0) / 1000;
+    if when <= after {
+        return None;
+    }
     let record = ask(end, "getTraceInputStream", &[])
         .and_then(|mut trace| trace.try_call("readAllBytes", &[]).ok())
         .and_then(|bytes| bytes.try_to::<PackedByteArray>().ok())

@@ -191,10 +191,22 @@ visible = false
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Home/Side/Crash"]
 theme_override_constants/separation = 12
 
-[node name="CrashText" type="Label" parent="UI/Menu/Home/Side/Crash/Items"]
+[node name="Top" type="HBoxContainer" parent="UI/Menu/Home/Side/Crash/Items"]
+theme_override_constants/separation = 12
+
+[node name="CrashText" type="Label" parent="UI/Menu/Home/Side/Crash/Items/Top"]
 unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_vertical = 4
 theme_override_font_sizes/font_size = 25
 autowrap_mode = 3
+
+[node name="CrashDone" type="Button" parent="UI/Menu/Home/Side/Crash/Items/Top"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(84, 84)
+size_flags_vertical = 0
+theme_override_font_sizes/font_size = 34
+text = "X"
 
 [node name="Report" type="Button" parent="UI/Menu/Home/Side/Crash/Items"]
 unique_name_in_owner = true

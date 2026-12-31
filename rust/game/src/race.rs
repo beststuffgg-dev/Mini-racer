@@ -188,7 +188,12 @@ impl INode3D for Race {
             Node3DNotification::WM_GO_BACK_REQUEST,
             Node3DNotification::APPLICATION_PAUSED,
         ];
-        if what == Node3DNotification::APPLICATION_PAUSED {
+        if [
+            Node3DNotification::APPLICATION_PAUSED,
+            Node3DNotification::WM_CLOSE_REQUEST,
+        ]
+        .contains(&what)
+        {
             self.lookout.all_well();
         }
         if self.phase == Phase::Title && what == Node3DNotification::WM_GO_BACK_REQUEST {
@@ -359,6 +364,7 @@ impl Race {
                 self.menu().back();
             }
             Choice::CopyReport => self.menu().copy_report(),
+            Choice::HideReport => self.menu().hide_report(),
             Choice::MainMenu => {
                 self.at_title = true;
                 self.load();
