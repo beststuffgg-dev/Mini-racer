@@ -51,8 +51,8 @@ impl World {
         match track.course {
             Course::Stage => add_gate(&mut root, track, track.finish, "FINISH"),
             // Snow lies over the paint.
-            Course::Circuit if season == Season::Winter => {}
-            Course::Circuit => add_markings(&mut root, track),
+            Course::Circuit if season != Season::Winter => add_markings(&mut root, track),
+            Course::Circuit | Course::Offroad => {}
         }
         let signs = add_signs(&mut root, scenery);
         let mirror = track.lake.and_then(|lake| {

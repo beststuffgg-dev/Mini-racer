@@ -81,10 +81,11 @@ pub fn course_id(course: Course) -> &'static str {
     match course {
         Course::Stage => "stage",
         Course::Circuit => "circuit",
+        Course::Offroad => "offroad",
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub course: Course,
     pub car: Model,

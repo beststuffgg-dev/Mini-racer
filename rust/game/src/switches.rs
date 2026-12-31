@@ -8,7 +8,7 @@ use racer_core::track::{Course, Season};
 
 use crate::camera::Shot;
 use crate::convert::vector;
-use crate::settings::{Quality, season_name};
+use crate::settings::{Quality, course_id, season_name};
 
 /// They come after `--`.
 #[derive(Default)]
@@ -47,8 +47,6 @@ impl Switches {
                 "--above" => switches.above = value.parse().unwrap_or(0.0),
                 "--stats" => switches.stats = true,
                 "--orbit" => switches.orbit = true,
-                "--stage" => switches.course = Some(Course::Stage),
-                "--circuit" => switches.course = Some(Course::Circuit),
                 "--touch" => switches.touch = true,
                 "--low" => switches.quality = Some(Quality::Low),
                 "--medium" => switches.quality = Some(Quality::Medium),
@@ -58,6 +56,12 @@ impl Switches {
                 }
                 "--seed" => switches.seed = value.parse().ok(),
                 "--at" => switches.start_at = value.parse().ok(),
+                _ if let Some(course) = Course::ALL
+                    .into_iter()
+                    .find(|c| name == format!("--{}", course_id(*c))) =>
+                {
+                    switches.course = Some(course);
+                }
                 _ => {
                     let season = Season::ALL
                         .into_iter()

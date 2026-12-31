@@ -43,7 +43,7 @@ A grid of 20 events: five disciplines, each in four seasons. Each event uses a h
 | --- | --- | --- |
 | Rally | Point-to-point stage against the clock | Times and a ghost |
 | Street | City route with traffic-free closed roads | 5 to 7 AI cars `[P]` |
-| Circuit | 3 laps `[P]` on a closed loop | 7 AI cars `[P]` |
+| Circuit | 3 laps `[P]` on a closed loop | 5 AI cars `[P]` |
 | Off-road | Short mixed-surface loop with jumps | 5 AI cars `[P]` |
 | Drag | Straight sprint; timing of launch and gear shifts | 1 AI car |
 
@@ -133,7 +133,7 @@ The generator has a version number. Tests store fingerprints of known seeds so a
 
 Dry tarmac, wet tarmac, cobbles, kerbs, gravel, dirt, mud, sand, grass, snow, ice and standing water. Each has its own grip, rolling drag, sound, tyre marks and particles. Standing water adds aquaplaning.
 
-All are in except kerbs, which come with the circuits and streets of milestone 3. In winter the tarmac and cobbled sections are icy ones. Best times start again whenever the surfaces of a stage change.
+All are in. Kerbs line the corners of circuits, except under snow. In winter the tarmac and cobbled sections are icy ones. Best times start again whenever the surfaces of a stage change.
 
 ### Seasons
 
@@ -292,10 +292,10 @@ Done when: it launches on your phone and PC, and your controller is detected on 
 **1. Vertical slice.** One car, one generated rally stage in summer with the first generated trees (one conifer, one broadleaf) and grass, touch, gamepad and keyboard, pace notes, timer, basic damage.
 Done when: you finish a stage on both platforms and the driving is fun enough to repeat. No content work starts before this.
 
-**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, every plant in the table in section 6, every road surface except kerbs, aquaplaning, the twelve effects, quality tiers, a basic main menu, woods and shadows out to the horizon, start lamps, and a second car (rear-wheel-drive muscle coupe) to compare handling. Still to come: a frame-rate reading from the phone.
+**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, every plant in the table in section 6, every road surface, aquaplaning, the twelve effects, quality tiers, a basic main menu, woods and shadows out to the horizon, start lamps, and a second car (rear-wheel-drive muscle coupe) to compare handling. Still to come: a frame-rate reading from the phone.
 Done when: the medium tier holds its frame-rate target on your phone.
 
-**3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing.
+**3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing. Done so far: a ghost of your best drive on rally stages, a five-letter code for every race, circuits with laps and kerbs, off-road loops with jumps, and five rivals who overtake and bump. Still to come: street racing with the night scene, and drag racing.
 
 **4. Garage and career.** Upgrades, credits, saving, the 20 events.
 

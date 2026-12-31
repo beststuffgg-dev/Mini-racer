@@ -61,8 +61,8 @@ fn direction(heading: f32) -> Vec2 {
     Vec2::new(libm::sinf(heading), -libm::cosf(heading))
 }
 
-/// `None` when the corners do not fit; try again with the next numbers.
-pub fn lay_out(rng: &mut Rng) -> Option<Circuit> {
+/// A `rough` one has jumps. `None` when the corners do not fit; try again with the next numbers.
+pub fn lay_out(rough: bool, rng: &mut Rng) -> Option<Circuit> {
     let count = 8 + rng.below(4);
     let way = if rng.chance(0.5) { 1.0 } else { -1.0 };
     let corners: Vec<Vec2> = (0..count)
@@ -135,7 +135,7 @@ pub fn lay_out(rng: &mut Rng) -> Option<Circuit> {
             circuit.path.push((place * stretch, heading + turned));
             circuit.curvature.push(curvature / stretch);
         }
-        circuit.describe(leg, begin * stretch, stretch, rng);
+        circuit.describe(leg, begin * stretch, stretch, rough, rng);
         heading += leg.turn;
         begin = end;
     }
@@ -144,15 +144,24 @@ pub fn lay_out(rng: &mut Rng) -> Option<Circuit> {
 
 impl Circuit {
     /// Adds a leg's pace note, and perhaps a crest on its straight.
-    fn describe(&mut self, leg: &Leg, begin: f32, stretch: f32, rng: &mut Rng) {
+    fn describe(&mut self, leg: &Leg, begin: f32, stretch: f32, rough: bool, rng: &mut Rng) {
         let straight = leg.straight * stretch;
         // Not under the grid.
-        if begin > 0.0 && straight > 75.0 && rng.chance(0.5) {
-            let (height, half) = (rng.range(0.5, 1.1), rng.range(17.0, 22.0));
+        let (room, chance) = if rough { (52.0, 0.9) } else { (75.0, 0.5) };
+        if begin > 0.0 && straight > room && rng.chance(chance) {
+            let (height, half) = if rough {
+                (rng.range(1.1, 1.6), rng.range(14.0, 18.0))
+            } else {
+                (rng.range(0.5, 1.1), rng.range(17.0, 22.0))
+            };
             let centre = begin + straight * 0.5;
             self.bumps.push((centre, height, half));
             self.notes.push(PaceNote {
-                kind: NoteKind::Crest,
+                kind: if rough {
+                    NoteKind::Jump
+                } else {
+                    NoteKind::Crest
+                },
                 start: centre - half,
                 end: centre,
             });

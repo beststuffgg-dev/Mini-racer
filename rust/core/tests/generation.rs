@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use racer_core::ground::Paving;
 use racer_core::scenery::{Scenery, Shrub, Species};
-use racer_core::track::{GENERATOR_VERSION, LAPS, ROAD_REACH, STEP, Season, Track};
+use racer_core::track::{Course, GENERATOR_VERSION, LAPS, ROAD_REACH, STEP, Season, Track};
 
 /// Reduces a track to one number, so any change to it is noticed.
 fn fingerprint(track: &Track) -> u64 {
@@ -195,7 +195,8 @@ fn stages_are_varied() {
 #[test]
 fn circuits_close_and_stay_apart() {
     for seed in 1..400 {
-        let track = Track::circuit(seed, Season::Summer);
+        let course = [Course::Circuit, Course::Offroad][seed as usize % 2];
+        let track = Track::circuit(course, seed, Season::Summer);
         let lap = track.lap().unwrap();
         assert!((800.0..1500.0).contains(&lap), "seed {seed}: {lap} m");
         assert_eq!(track.finish - track.start, lap * LAPS as f32);
@@ -204,7 +205,7 @@ fn circuits_close_and_stay_apart() {
             let (a, b) = (track.at(s), track.at(s + STEP));
             let step = (b.pos - a.pos).with_y(0.0).length();
             assert!((step - STEP).abs() < 0.12, "seed {seed} at {s}: {step}");
-            assert!((b.pos.y - a.pos.y).abs() < 0.6, "seed {seed} at {s}");
+            assert!((b.pos.y - a.pos.y).abs() < 0.8, "seed {seed} at {s}");
             // A lap ends whole turns away from where it began.
             let turned = libm::remainderf(b.heading - a.heading, std::f32::consts::TAU).abs();
             assert!(turned < STEP / 13.0, "seed {seed} at {s}: {turned}");

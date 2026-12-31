@@ -1,12 +1,12 @@
 use racer_core::field::{Field, grid_place};
 use racer_core::garage::Model;
 use racer_core::scenery::Scenery;
-use racer_core::track::{Season, Track};
+use racer_core::track::{Course, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT};
 
 /// A whole race with the player parked at the back.
-fn race(seed: u32, season: Season) -> (Vec<Option<f32>>, usize, f32) {
-    let track = Track::circuit(seed, season);
+fn race(course: Course, seed: u32, season: Season) -> (Vec<Option<f32>>, usize, f32) {
+    let track = Track::circuit(course, seed, season);
     let scenery = Scenery::generate(&track);
     let mut field = Field::line_up(&track);
     let (s, _) = grid_place(&track, field.rivals.len());
@@ -48,24 +48,28 @@ fn race(seed: u32, season: Season) -> (Vec<Option<f32>>, usize, f32) {
 
 #[test]
 fn rivals_finish_races_in_every_season() {
-    let races: Vec<_> = (1..=4)
-        .flat_map(|seed| Season::ALL.map(|season| (seed, season)))
-        .map(|(seed, season)| std::thread::spawn(move || (seed, season, race(seed, season))))
+    let races: Vec<_> = [Course::Circuit, Course::Offroad]
+        .into_iter()
+        .flat_map(|course| (1..=4).map(move |seed| (course, seed)))
+        .flat_map(|(course, seed)| Season::ALL.map(|season| (course, seed, season)))
+        .map(|(course, seed, season)| {
+            std::thread::spawn(move || (course, seed, season, race(course, seed, season)))
+        })
         .collect();
     for thread in races {
-        let (seed, season, (times, swaps, furthest)) = thread.join().unwrap();
+        let (course, seed, season, (times, swaps, furthest)) = thread.join().unwrap();
         let shown: Vec<_> = times
             .iter()
             .map(|t| t.map_or(-1.0, |t| t.round()))
             .collect();
-        println!("circuit {seed} {season:?}: {shown:?} s, {swaps} passes, {furthest:.0} m off");
+        println!("{course:?} {seed} {season:?}: {shown:?} s, {swaps} passes, {furthest:.0} m off");
         assert!(times.iter().all(Option::is_some));
     }
 }
 
 #[test]
 fn cars_push_each_other_apart() {
-    let track = Track::circuit(1, Season::Summer);
+    let track = Track::circuit(Course::Circuit, 1, Season::Summer);
     let mut front = Car::on_road(Model::RallyHatch.spec(), &track, 60.0);
     let mut back = Car::on_road(Model::RallyHatch.spec(), &track, 56.0);
     front.vel = front.forward() * 10.0;

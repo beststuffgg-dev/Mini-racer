@@ -177,13 +177,19 @@ theme_override_constants/separation = 8
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
-text = "Rally stage"
+text = "Rally"
 
 [node name="Circuit" type="Button" parent="UI/Menu/Panel/Items/Courses"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
-text = "Circuit race"
+text = "Circuit"
+
+[node name="Offroad" type="Button" parent="UI/Menu/Panel/Items/Courses"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Off-road"
 
 [node name="Cars" type="HBoxContainer" parent="UI/Menu/Panel/Items"]
 unique_name_in_owner = true

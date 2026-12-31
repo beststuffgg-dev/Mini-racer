@@ -219,7 +219,7 @@ impl Hud {
             let cars = format!("of {}", standing.rivals.len() + 1);
             self.text(&cars, Vector2::new(left + 48.0, base), 24, FAINT, LEFT);
             let lap = format!("Lap {}/{LAPS}", standing.lap);
-            self.text(&lap, Vector2::new(left + 112.0, base), 28, INK, LEFT);
+            self.text(&lap, Vector2::new(left + 110.0, base), 25, INK, LEFT);
             top += 68.0;
         }
         if let Some(split) = state.split {

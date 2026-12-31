@@ -95,12 +95,20 @@ pub enum Course {
     /// From one place to another, alone.
     #[default]
     Stage,
-    /// Laps against others.
+    /// Laps against others, on tarmac.
     Circuit,
+    /// The same on loose ground, with jumps.
+    Offroad,
 }
 
 impl Course {
-    pub const ALL: [Course; 2] = [Course::Stage, Course::Circuit];
+    pub const ALL: [Course; 3] = [Course::Stage, Course::Circuit, Course::Offroad];
+
+    /// Whether it comes back to where it began, to be driven in laps against
+    /// others.
+    pub fn goes_round(self) -> bool {
+        self != Course::Stage
+    }
 }
 
 /// Everything that decides what a race is like, apart from the car.
@@ -181,16 +189,18 @@ impl Track {
     pub fn of(event: Event) -> Track {
         match event.course {
             Course::Stage => Track::generate(event.seed, event.season),
-            Course::Circuit => Track::circuit(event.seed, event.season),
+            Course::Circuit | Course::Offroad => {
+                Track::circuit(event.course, event.seed, event.season)
+            }
         }
     }
 
-    /// Generates a closed circuit.
-    pub fn circuit(seed: u32, season: Season) -> Track {
-        let mut rng = Rng::stream(seed, CIRCUIT_LAYOUT);
+    /// Generates a closed loop, for a kind of race that goes round.
+    pub fn circuit(course: Course, seed: u32, season: Season) -> Track {
+        let mut rng = Rng::stream(seed, CIRCUIT_LAYOUT + course as u32);
         let hills = Noise::new(rng.next_u64() as u32);
         loop {
-            let Some(circuit) = circuit::lay_out(&mut rng) else {
+            let Some(circuit) = circuit::lay_out(course == Course::Offroad, &mut rng) else {
                 continue;
             };
             if comes_too_close(&circuit.path, true) {
@@ -201,15 +211,7 @@ impl Track {
                 notes: circuit.notes,
                 bumps: circuit.bumps,
             };
-            return Track::build(
-                Course::Circuit,
-                seed,
-                season,
-                hills,
-                layout,
-                circuit.path,
-                &mut rng,
-            );
+            return Track::build(course, seed, season, hills, layout, circuit.path, &mut rng);
         }
     }
 
@@ -222,7 +224,7 @@ impl Track {
         path: Vec<(Vec2, f32)>,
         rng: &mut Rng,
     ) -> Track {
-        let closed = course == Course::Circuit;
+        let closed = course.goes_round();
         let blur = if closed { blur_round } else { blur };
         let count = path.len();
         let natural: Vec<f32> = path
@@ -239,7 +241,9 @@ impl Track {
             }
         }
 
-        let paving = if closed {
+        let paving = if course == Course::Offroad {
+            paint_loose(&path, seed)
+        } else if closed {
             // Under snow, what is sealed is icy; a whole lap of that is no fun.
             let tarmac = if season == Season::Winter { 0.25 } else { 1.0 };
             vec![
@@ -255,7 +259,7 @@ impl Track {
         let bends: Vec<f32> = layout
             .curvature
             .iter()
-            .map(|k| f32::from(u8::from(closed && k.abs() > 0.009)))
+            .map(|k| f32::from(u8::from(course == Course::Circuit && k.abs() > 0.009)))
             .collect();
         let kerbs = blur(&bends, 2);
         let width_noise = Noise::new(rng.next_u64() as u32);
@@ -376,7 +380,9 @@ impl Track {
 
     /// Length of one lap, or `None` for a road that does not come back.
     pub fn lap(&self) -> Option<f32> {
-        (self.course == Course::Circuit).then(|| self.points.len() as f32 * STEP)
+        self.course
+            .goes_round()
+            .then_some(self.points.len() as f32 * STEP)
     }
 
     /// The distance that [`locate`](Self::locate) gave, counted on from
@@ -463,7 +469,7 @@ impl Track {
     fn project(&self, nearest: usize, x: f32, z: f32) -> Option<(f32, f32)> {
         let here = Vec2::new(x, z);
         let count = self.points.len();
-        let pieces = if self.course == Course::Circuit {
+        let pieces = if self.course.goes_round() {
             [Some((nearest + count - 1) % count), Some(nearest)]
         } else {
             [
@@ -766,6 +772,21 @@ fn comes_too_close(path: &[(Vec2, f32)], closed: bool) -> bool {
 }
 
 /// Splits the stage into sections of different surfaces with soft joins.
+/// Gravel, dirt and sand by turns, for a road that may go round.
+fn paint_loose(path: &[(Vec2, f32)], seed: u32) -> Vec<Paving> {
+    let patches = Noise::new(seed ^ 0x5A2D);
+    path.iter()
+        .map(|(place, _)| {
+            let kind = patches.at(place.x / 85.0, place.y / 85.0);
+            Paving {
+                dirt: smoothstep(0.02, 0.16, kind),
+                sand: smoothstep(-0.12, -0.26, kind),
+                ..Paving::default()
+            }
+        })
+        .collect()
+}
+
 fn paint_surfaces(count: usize, seed: u32, rng: &mut Rng) -> Vec<Paving> {
     // Picks between similar surfaces apart from the rest, so that the road's
     // course does not depend on it.

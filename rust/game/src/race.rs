@@ -264,30 +264,9 @@ impl Race {
                 let now = godot::classes::Time::singleton().get_ticks_usec();
                 self.load(1 + Rng::new(now).below(code::LAST_SEED as usize) as u32);
             }
-            Choice::Course(course) => {
-                let changed = self.settings.course != course;
-                self.settings.course = course;
-                self.settings_changed();
-                if changed {
-                    self.load(self.seed);
-                }
-            }
-            Choice::Car(car) => {
-                let changed = self.settings.car != car;
-                self.settings.car = car;
-                self.settings_changed();
-                if changed {
-                    self.load(self.seed);
-                }
-            }
-            Choice::Season(season) => {
-                let changed = self.settings.season != season;
-                self.settings.season = season;
-                self.settings_changed();
-                if changed {
-                    self.load(self.seed);
-                }
-            }
+            Choice::Course(course) => self.change(|settings| settings.course = course),
+            Choice::Car(car) => self.change(|settings| settings.car = car),
+            Choice::Season(season) => self.change(|settings| settings.season = season),
             Choice::Quality => {
                 self.settings.quality = self.settings.quality.next();
                 self.pace = Pace::new();
@@ -303,6 +282,16 @@ impl Race {
                 self.load(self.seed);
             }
             Choice::Quit => self.base().get_tree().quit(),
+        }
+    }
+
+    /// Builds the road again if the change made any difference.
+    fn change(&mut self, change: impl FnOnce(&mut Settings)) {
+        let before = self.settings;
+        change(&mut self.settings);
+        self.settings_changed();
+        if self.settings != before {
+            self.load(self.seed);
         }
     }
 
@@ -362,7 +351,7 @@ impl Race {
         let track = Track::of(event);
         let scenery = Scenery::generate(&track);
         let world = World::build(&track, &scenery, quality);
-        let field = (event.course == Course::Circuit).then(|| Field::line_up(&track));
+        let field = event.course.goes_round().then(|| Field::line_up(&track));
         let (grid, side) = field.as_ref().map_or((track.start, 0.0), |field| {
             grid_place(&track, field.rivals.len())
         });
@@ -400,9 +389,11 @@ impl Race {
             view,
             trails,
             ghost,
+            place: field
+                .as_ref()
+                .map_or(1, |(field, _)| field.rivals.len() + 1),
             field,
             start: (start, side),
-            place: 1,
             recording: Ghost::default(),
             time: 0.0,
             dead_for: 0.0,
@@ -520,6 +511,7 @@ impl Race {
         let kind = match self.settings.course {
             Course::Stage => "Stage",
             Course::Circuit => "Circuit",
+            Course::Offroad => "Off-road",
         };
         format!("{kind} {}", self.seed)
     }
