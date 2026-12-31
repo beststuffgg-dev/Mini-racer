@@ -8,6 +8,7 @@ use racer_core::vehicle::Damage;
 use super::{Phase, Race, lamps_lit};
 use crate::hud::{ByHand, HudState, Lamps, Standing};
 use crate::radio::Radio;
+use crate::settings::Steering;
 
 impl Race {
     pub(super) fn show_hud(&mut self) {
@@ -67,7 +68,9 @@ impl Race {
             message,
             radio: (self.radio.as_ref().and_then(Radio::news)).filter(|_| lamps.is_none()),
             buttons,
-            sliders: touch.then_some([self.input.steer, self.input.pedal]),
+            sliders: (touch && self.input.steering == Steering::Sliders)
+                .then_some([self.input.steer, self.input.pedal]),
+            wheel: (touch && self.input.steering == Steering::Wheel).then_some(self.input.wheel),
             inset,
         };
         self.hud.bind_mut().show(state);

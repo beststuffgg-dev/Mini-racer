@@ -87,14 +87,16 @@ pub struct Surfaces {
     pub paint: Gd<ShaderMaterial>,
 }
 
-/// Builds everything but the ground.
+/// Builds everything but the ground. By day the lamps are out.
 pub fn build(
     root: &mut Gd<Node3D>,
     track: &Track,
     CityPlans { fronts, light }: &CityPlans,
     scenery: &Scenery,
+    night: bool,
     quality: Quality,
 ) -> (LampLights, Surfaces) {
+    let lamplight = if night { BRIGHTEST } else { 0.0 };
     let bytes = PackedByteArray::from(light.light.as_slice());
     let map = convert::colour_texture(&bytes, light.width).to_variant();
     let area = Vector4::new(
@@ -107,17 +109,24 @@ pub fn build(
         let mut material = convert::shader_material(path);
         material.set_shader_parameter("lamp_map", &map);
         material.set_shader_parameter("lamp_area", &area.to_variant());
-        material.set_shader_parameter("lamp_scale", &BRIGHTEST.to_variant());
+        material.set_shader_parameter("lamp_scale", &lamplight.to_variant());
         material.set_shader_parameter(
             "noise_map",
             &convert::texture(stock::noise_map()).to_variant(),
         );
         material
     };
-    add_walls(root, track, fronts, lit("res://shaders/facade.gdshader"));
+    add_walls(
+        root,
+        track,
+        fronts,
+        lit("res://shaders/facade.gdshader"),
+        night,
+    );
     add_frames(root, fronts, lit("res://shaders/frame.gdshader"), quality);
-    add_lamps(root, &scenery.lamps, quality);
-    let lights = LampLights::new(root, &scenery.lamps);
+    add_lamps(root, &scenery.lamps, night, quality);
+    let burning = if night { &scenery.lamps[..] } else { &[] };
+    let lights = LampLights::new(root, burning);
 
     let mut street = lit("res://shaders/street.gdshader");
     let (tarmac, paving) = (stock::tarmac(), stock::paving());
@@ -167,7 +176,10 @@ fn add_walls(
     track: &Track,
     fronts: &[Vec<Front>],
     mut wall: Gd<ShaderMaterial>,
+    night: bool,
 ) {
+    let (indoors, tubes) = if night { (1.0f32, 1.0f32) } else { (0.12, 0.4) };
+    wall.set_shader_parameter("indoors", &indoors.to_variant());
     let bricks = stock::bricks();
     for (name, image) in [
         ("brick_colour", &bricks.colour),
@@ -176,6 +188,7 @@ fn add_walls(
         wall.set_shader_parameter(name, &convert::texture(image).to_variant());
     }
     let mut neon = convert::shader_material("res://shaders/neon.gdshader");
+    neon.set_shader_parameter("strength", &tubes.to_variant());
     neon.set_shader_parameter(
         "lettering",
         &convert::texture(stock::lettering()).to_variant(),
@@ -183,7 +196,10 @@ fn add_walls(
     let (wall, neon) = (wall.upcast(), neon.upcast());
     let mut rng = Rng::stream(track.seed, 0x4E04);
     for block in fronts {
-        add_mesh(root, &city_model::walls(block), &wall);
+        let mut walls = add_mesh(root, &city_model::walls(block), &wall);
+        if !night {
+            walls.set_cast_shadows_setting(ShadowCastingSetting::DOUBLE_SIDED);
+        }
         let signs = city_model::signs(block, &mut rng);
         if !signs.is_empty() {
             add_mesh(root, &signs, &neon);
@@ -255,11 +271,12 @@ fn add_frames(
     }
 }
 
-fn add_lamps(root: &mut Gd<Node3D>, lamps: &[Lamp], quality: Quality) {
+fn add_lamps(root: &mut Gd<Node3D>, lamps: &[Lamp], night: bool, quality: Quality) {
+    let glare = if night { 9.0 } else { 0.7 };
     let iron: Gd<Material> = convert::material(None, 0.6, 0.3).upcast();
     for (warm, tone) in [(true, WARM), (false, COOL)] {
         let mut glass = convert::shader_material("res://shaders/glow.gdshader");
-        glass.set_shader_parameter("colour", &vector(tone * 9.0).to_variant());
+        glass.set_shader_parameter("colour", &vector(tone * glare).to_variant());
         let glass = glass.upcast();
         let (full, reach) = LAMPS;
         let poles = [
@@ -290,7 +307,7 @@ fn add_lamps(root: &mut Gd<Node3D>, lamps: &[Lamp], quality: Quality) {
             for (pole, range) in &poles {
                 scatter(root, pole, some, *range, 1);
             }
-            if quality != Quality::Low {
+            if night && quality != Quality::Low {
                 scatter(root, &cone, some, (0.0, BEAMS), UNREFLECTED);
             }
         }

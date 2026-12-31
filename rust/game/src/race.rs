@@ -1,5 +1,6 @@
 //! Runs a rally stage from countdown to finish.
 
+mod choices;
 mod readout;
 
 use godot::classes::notify::Node3DNotification;
@@ -13,10 +14,8 @@ use racer_core::career::{Career, Entry};
 use racer_core::code;
 use racer_core::drag::Habits;
 use racer_core::driver::Driver;
-use racer_core::garage::Model;
 use racer_core::interior::Cockpit;
 use racer_core::lerp;
-use racer_core::rng::Rng;
 use racer_core::sound;
 use racer_core::track::Event;
 use racer_core::vehicle::{Controls, DT};
@@ -27,6 +26,7 @@ use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
 use crate::crash::Lookout;
 use crate::effects::MotionBlur;
+use crate::haptics::Haptics;
 use crate::hud::Hud;
 use crate::loading::Loading;
 use crate::menu::{Choice, Menu};
@@ -36,7 +36,7 @@ use crate::radio::{self, Radio};
 use crate::records::{self, format_time};
 use crate::results::Results;
 use crate::settings::{
-    Quality, Settings, conditions, course_name, next_station, rules, season_name,
+    Quality, Resolution, Settings, conditions, course_name, rules, season_name, setting,
 };
 use crate::stage::{Stage, Turn};
 use crate::switches::Switches;
@@ -100,6 +100,7 @@ pub struct Race {
     blur: Option<MotionBlur>,
     pace: Pace,
     lookout: Lookout,
+    haptics: Haptics,
     rig: Rig,
     unspent: f32,
     watch: Watch,
@@ -133,6 +134,7 @@ impl INode3D for Race {
             blur: None,
             pace: Pace::new(),
             lookout: Lookout::new(),
+            haptics: Haptics::default(),
             rig: Rig::default(),
             unspent: 0.0,
             watch: Watch::default(),
@@ -152,6 +154,10 @@ impl INode3D for Race {
         self.settings.quality = self.switches.quality.unwrap_or(self.settings.quality);
         self.settings.course = self.switches.course.unwrap_or(self.settings.course);
         self.settings.car = self.switches.car.unwrap_or(self.settings.car);
+        if self.switches.course.is_some() {
+            let usual = self.settings.course.is_nocturnal();
+            self.settings.night = usual != self.switches.unusual;
+        }
         self.beeps = Some(
             [(620.0, 0.22), (1240.0, 0.75)]
                 .map(|(pitch, seconds)| convert::sound(&sound::beep(pitch, seconds), false)),
@@ -263,6 +269,7 @@ impl INode3D for Race {
         if self.paused {
             return;
         }
+        self.input.relax(delta);
         let controls = self.choose_controls();
         self.count_down(delta);
 
@@ -281,146 +288,6 @@ impl Race {
         self.menu.as_mut().expect("made when the game starts")
     }
 
-    /// Carries out what was picked in the menu.
-    pub fn choose(&mut self, choice: Choice) {
-        match choice {
-            Choice::Go => self.set_paused(false),
-            Choice::StartQuick | Choice::StartEntry => self.start(),
-            Choice::Restart => self.load(),
-            Choice::NewStage => {
-                let now = godot::classes::Time::singleton().get_ticks_usec();
-                self.seed = 1 + Rng::new(now).below(code::LAST_SEED as usize) as u32;
-                self.race_changed();
-            }
-            Choice::Course(course) => {
-                self.settings.course = course;
-                self.race_changed();
-            }
-            Choice::Season(season) => {
-                self.settings.season = season;
-                self.race_changed();
-            }
-            Choice::PickRace => {
-                self.entry = None;
-                self.refresh();
-                self.menu().open_race();
-            }
-            Choice::PickCar => {
-                self.entry = None;
-                self.refresh();
-                self.menu().open_car();
-            }
-            Choice::OpenCareer => {
-                self.entry = Some(self.menu().career.entry);
-                self.refresh();
-                self.menu().open_career();
-            }
-            Choice::EntryKind(course) => {
-                self.menu().career.pick_kind(course);
-                self.entry = Some(self.menu().career.entry);
-                self.refresh();
-            }
-            Choice::EntryStep(step) => {
-                self.menu().career.pick_step(step);
-                self.entry = Some(self.menu().career.entry);
-                self.refresh();
-            }
-            Choice::ToCareer => {
-                self.at_title = true;
-                self.load();
-                self.menu().come_back_to_career();
-            }
-            Choice::Class(class) => self.look_at(self.career.first_of(class)),
-            Choice::StepCar(by) => self.look_at(self.settings.car.step(by)),
-            Choice::CarAction if self.career.owned(self.settings.car).is_some() => {
-                self.menu().open_parts();
-            }
-            Choice::CarAction => {
-                self.career.buy_car(self.settings.car);
-                self.career_changed();
-            }
-            Choice::Paint(paint) => {
-                self.career.paint(self.settings.car, paint);
-                self.career_changed();
-            }
-            Choice::Slot(slot) => {
-                let car = self.settings.car;
-                let career = self.career.clone();
-                self.menu().career.pick_slot(slot, &career, car);
-                self.refresh();
-                self.menu().open_slot();
-            }
-            Choice::Part(part) => {
-                self.menu().career.option = part;
-                self.refresh();
-            }
-            Choice::Fit => {
-                let pages = &self.menu().career;
-                let (slot, part) = (pages.slot, pages.option);
-                self.career.fit(self.settings.car, slot, part);
-                self.career_changed();
-            }
-            Choice::Settings => {
-                let note = if self.at_title {
-                    String::new()
-                } else {
-                    format!(
-                        "{:.0} fps at {:.0}% resolution. Changing graphics starts the race again.",
-                        self.pace.fps,
-                        self.render_scale() * 100.0
-                    )
-                };
-                self.menu().open_settings(&note);
-            }
-            Choice::Quality(quality) => {
-                self.pace = Pace::new();
-                if self.settings.quality != quality {
-                    self.settings.quality = quality;
-                    self.settings.save();
-                    self.load();
-                }
-            }
-            Choice::MotionBlur(on) => {
-                self.settings.motion_blur = on;
-                self.settings.save();
-                self.refresh();
-            }
-            Choice::StepStation(by) => {
-                self.settings.station = next_station(self.settings.station, by);
-                self.sound_changed();
-            }
-            Choice::Music(loudness) => {
-                self.settings.music = loudness;
-                self.sound_changed();
-            }
-            Choice::Effects(loudness) => {
-                self.settings.effects = loudness;
-                self.sound_changed();
-            }
-            Choice::Back => {
-                self.menu().back();
-            }
-            Choice::CopyReport => self.menu().copy_report(),
-            Choice::HideReport => self.menu().hide_report(),
-            Choice::MainMenu => {
-                self.at_title = true;
-                self.load();
-            }
-            Choice::Quit => {
-                self.lookout.all_well();
-                self.base().get_tree().quit();
-            }
-        }
-    }
-
-    fn sound_changed(&mut self) {
-        self.settings.save();
-        if let Some(radio) = &mut self.radio {
-            radio.obey(&self.settings);
-        }
-        self.refresh();
-    }
-
     fn play_radio(&mut self, delta: f32) {
         if let Some(radio) = &mut self.radio {
             radio.play(delta);
@@ -435,6 +302,7 @@ impl Race {
                 course: self.settings.course,
                 seed: self.seed,
                 season: self.settings.season,
+                night: self.settings.night,
             },
             Entry::event,
         )
@@ -459,8 +327,10 @@ impl Race {
         let name = self.name();
         let career = self.career.clone();
         let best = records::best(setup.event, setup.model).total();
+        self.input.steering = settings.steering;
+        self.input.swapped = settings.swapped;
         let menu = self.menu();
-        menu.show_settings(&settings);
+        menu.show_settings(&settings, setup.event);
         menu.show_code(&code::encode(setup.event));
         menu.show_race(&name, setup.model, best.map(format_time));
         menu.career.show(&career, settings.car);
@@ -468,39 +338,6 @@ impl Race {
             && let Some(stage) = &mut self.stage
         {
             stage.show_car(&setup);
-        }
-    }
-
-    /// Another road was picked, in the menu or after a race.
-    fn race_changed(&mut self) {
-        self.settings.save();
-        self.refresh();
-        if !self.at_title {
-            self.load();
-        }
-    }
-
-    /// Brings another car into the garage.
-    fn look_at(&mut self, car: Model) {
-        self.settings.car = car;
-        self.settings.save();
-        self.refresh();
-    }
-
-    fn career_changed(&mut self) {
-        profile::save(&self.career);
-        self.refresh();
-    }
-
-    /// Goes to the race whose code was typed in.
-    pub fn enter_code(&mut self, text: &str) {
-        if let Some(event) = code::decode(text) {
-            self.settings.course = event.course;
-            self.settings.season = event.season;
-            self.seed = event.seed;
-            self.race_changed();
-        } else {
-            self.menu().refuse_code();
         }
     }
 
@@ -529,12 +366,12 @@ impl Race {
 
     fn start_loading(&mut self) {
         let setup = self.setup();
-        let Event { course, season, .. } = setup.event;
+        let event = setup.event;
         self.loading.set_visible(true);
         self.road().bind_mut().begin(setup.shape());
         self.write("%LoadingName", &self.name());
-        let about = conditions(course, season);
-        self.write("%LoadingAbout", &format!("{} {about}", rules(course)));
+        let about = format!("{} {}", rules(event.course), conditions(event));
+        self.write("%LoadingAbout", &about);
         self.write("%LoadingStep", "Getting ready");
         self.phase = Phase::Loading(3);
     }
@@ -651,8 +488,12 @@ impl Race {
         let event = self.event();
         let kind = course_name(event.course);
         match self.entry {
-            Some(_) => format!("{kind} in {}", season_name(event.season)),
-            None => format!("{kind} {}, {}", event.seed, season_name(event.season)),
+            Some(_) => format!("{kind}, {}", setting(event)),
+            // Only a time that is not the usual one is worth a word.
+            None if event.at_usual_time() => {
+                format!("{kind} {}, {}", event.seed, season_name(event.season))
+            }
+            None => format!("{kind} {}, {}", event.seed, setting(event)),
         }
     }
 
@@ -748,6 +589,15 @@ impl Race {
         if self.phase != Phase::Racing {
             return;
         }
+        if !self.switches.demo {
+            self.haptics.follow(
+                &stage.car,
+                hit,
+                DT,
+                self.input.hands(),
+                self.settings.vibration,
+            );
+        }
         match stage.judge() {
             None => {}
             Some(Turn::Lost) => self.put_back_on_road(),
@@ -811,7 +661,8 @@ impl Race {
     }
 
     fn render_scale(&self) -> f32 {
-        self.settings.quality.render_scale() - self.pace.drop
+        let fixed = self.settings.resolution.scale();
+        fixed.unwrap_or(self.settings.quality.render_scale() - self.pace.drop)
     }
 
     fn apply_quality(&mut self) {
@@ -853,6 +704,9 @@ impl Race {
         if self.phase != Phase::Title {
             self.show_hud();
         }
+        if self.switches.portrait {
+            self.hud.set_visible(false);
+        }
     }
 
     /// Everything that follows the camera, once it is in place.
@@ -872,7 +726,7 @@ impl Race {
         if !matches!(self.phase, Phase::Rehearsing(_)) {
             self.pace.measure(delta);
             // A quality set by a switch is for testing, and stays as it is.
-            if self.switches.quality.is_none() {
+            if self.switches.quality.is_none() && self.settings.resolution == Resolution::Auto {
                 self.pace.ease(delta);
             }
         }

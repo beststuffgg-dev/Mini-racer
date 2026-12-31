@@ -7,11 +7,7 @@ use racer_core::vehicle::{Car, Controls, DT};
 
 /// A whole race with the player parked at the back.
 fn race(course: Course, seed: u32, season: Season) -> (Vec<Option<f32>>, usize, f32) {
-    let track = Track::of(Event {
-        course,
-        seed,
-        season,
-    });
+    let track = Track::of(Event::new(course, seed, season));
     let scenery = Scenery::generate(&track);
     let mut field = Field::line_up(&track, Model::RALLY_HATCH, Model::spec, 1.0);
     let (s, _) = grid_place(&track, field.rivals.len());

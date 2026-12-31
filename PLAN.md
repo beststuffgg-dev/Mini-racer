@@ -37,7 +37,7 @@ Design pillars, used to settle later arguments:
 
 ### Main section
 
-A grid of 20 events: five disciplines, each in four seasons. Each event uses a hand-picked seed, so everyone gets the same track and times can be compared.
+40 events: five disciplines, each in four seasons, by day and at night. Pick a discipline by its picture, then a season and a time. Each event uses a hand-picked seed, so everyone gets the same track and times can be compared.
 
 | Discipline | Format | Rivals |
 | --- | --- | --- |
@@ -309,7 +309,7 @@ Done when: the medium tier holds its frame-rate target on your phone.
 
 **5. Full roster.** 80 cars. Done: ten cars in each of eight classes, each with its own body, weight, power, gears, grip and driven wheels, and rivals from the class of the player's car. Tests drive every car round a circuit and an off-road loop, try every part on every car, and hold them to a triangle budget. Garage prices follow the rating. Every car also has an interior made to its measurements, with doors, seats, a wheel and dials that move. A test looks every way from each driver's seat for gaps.
 
-**6. Release.** Sound and music, balancing, settings polish, release builds. Done so far: a radio with six stations whose songs are composed while driving, volume settings for music and car, a handbrake that stops the car as well as sliding it, views that no longer cut into the car, simpler shapes in the distance that let everything be drawn further out, and builds with the release version of the engine. Still to come: balancing, and a signing key of your own.
+**6. Release.** Sound and music, balancing, settings polish, release builds. Done so far: a radio with six stations whose songs are composed while driving, volume settings for music and car, a handbrake that stops the car as well as sliding it, views that no longer cut into the car, simpler shapes in the distance that let everything be drawn further out, and builds with the release version of the engine. Also a career of picture cards with day and night events, a garage apart from the shop, vibration for lost grip and rough ground, settings for resolution, vibration and three kinds of touch steering, and a Mac version. An iPhone version was tried and dropped. Still to come: cars shaped after real ones, balancing, and a signing key of your own.
 
 ## 13. Open questions
 

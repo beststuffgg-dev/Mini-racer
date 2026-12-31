@@ -13,6 +13,8 @@ uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D lamp_map : filter_linear, repeat_disable;
 uniform vec4 lamp_area;
 uniform float lamp_scale = 1.6;
+// How much of the light indoors shows: by day hardly any.
+uniform float indoors = 1.0;
 
 varying vec3 place;
 varying vec3 out_way;
@@ -144,7 +146,7 @@ void fragment() {
 	light *= smoothstep(17.0, 4.0, place.y) * (0.75 + 0.25 * smoothstep(0.0, 3.0, place.y)) * bump;
 
 	ALBEDO = wall;
-	EMISSION = glow * 1.7 + wall * light * 1.5;
+	EMISSION = glow * 1.7 * indoors + wall * light * 1.5;
 	ROUGHNESS = roughness;
 	SPECULAR = specular;
 	vec3 normal = normalize(out_way + along * slope.x + vec3(0.0, slope.y, 0.0));

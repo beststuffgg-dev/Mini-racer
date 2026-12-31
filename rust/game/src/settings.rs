@@ -5,7 +5,7 @@ use godot::prelude::*;
 use racer_core::field::RIVALS;
 use racer_core::garage::Model;
 use racer_core::music::Station;
-use racer_core::track::{Course, LAPS, Season};
+use racer_core::track::{Course, Event, LAPS, Season};
 
 const FILE: &str = "user://settings.cfg";
 
@@ -95,6 +95,73 @@ impl Loudness {
     }
 }
 
+/// How sharp the scene is drawn; the menus and dials always are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolution {
+    /// Whatever suits the graphics level, and less if the device is too slow.
+    Auto,
+    Half,
+    Most,
+    Full,
+}
+
+impl Resolution {
+    pub const ALL: [Resolution; 4] = [
+        Resolution::Auto,
+        Resolution::Half,
+        Resolution::Most,
+        Resolution::Full,
+    ];
+
+    fn name(self) -> &'static str {
+        ["auto", "half", "most", "full"][self as usize]
+    }
+
+    /// Share of the screen's own resolution, if it is a fixed one.
+    pub fn scale(self) -> Option<f32> {
+        [None, Some(0.5), Some(0.75), Some(1.0)][self as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vibration {
+    Off,
+    Light,
+    Strong,
+}
+
+impl Vibration {
+    pub const ALL: [Vibration; 3] = [Vibration::Off, Vibration::Light, Vibration::Strong];
+
+    fn name(self) -> &'static str {
+        ["off", "light", "strong"][self as usize]
+    }
+
+    pub fn strength(self) -> f32 {
+        [0.0, 0.5, 1.0][self as usize]
+    }
+}
+
+/// What to steer with on a touch screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Steering {
+    /// Pucks to slide, for steering and for the pedals.
+    #[default]
+    Sliders,
+    /// Two arrows and two pedals to press.
+    Arrows,
+    /// A wheel to turn and two pedals to press.
+    Wheel,
+}
+
+impl Steering {
+    pub const ALL: [Steering; 3] = [Steering::Sliders, Steering::Arrows, Steering::Wheel];
+
+    fn name(self) -> &'static str {
+        ["sliders", "arrows", "wheel"][self as usize]
+    }
+}
+
 /// The station after this one, or before it; between the last and the first
 /// the radio is off.
 pub fn next_station(station: Option<Station>, by: isize) -> Option<Station> {
@@ -130,29 +197,45 @@ pub fn thousands(number: u32) -> String {
     text
 }
 
-/// What to expect of the road.
-pub fn conditions(course: Course, season: Season) -> &'static str {
-    match (course, season) {
-        (Course::Stage, Season::Spring) => "Damp gravel, mud and deep puddles.",
-        (Course::Stage, Season::Summer) => "Dry gravel and dirt, with stretches of tarmac.",
-        (Course::Stage, Season::Autumn) => "Gravel and mud under wet leaves.",
-        (Course::Stage, Season::Winter) => "Packed snow and ice, at dusk.",
-        (Course::Circuit, Season::Spring) => "Wet tarmac with standing water.",
-        (Course::Circuit, Season::Summer) => "Dry tarmac with kerbs to ride.",
-        (Course::Circuit, Season::Autumn) => "Dry tarmac with slippery leaves.",
-        (Course::Circuit, Season::Winter) => "Ice, polished smooth.",
-        (Course::Offroad, Season::Spring) => "Deep mud, puddles and jumps.",
-        (Course::Offroad, Season::Summer) => "Sand, dirt and jumps.",
-        (Course::Offroad, Season::Autumn) => "Mud, leaves and jumps.",
-        (Course::Offroad, Season::Winter) => "Deep snow and jumps.",
-        (Course::Street, Season::Winter) => "City streets at night, salted but slippery.",
-        (Course::Street, Season::Autumn) => "Wet city streets at night, with fallen leaves.",
-        (Course::Street, _) => "Wet city streets at night.",
-        (Course::Drag, Season::Summer) => "Dry tarmac.",
-        (Course::Drag, Season::Autumn) => "Dry tarmac with fallen leaves.",
-        (Course::Drag, Season::Spring) => "Wet tarmac.",
-        (Course::Drag, Season::Winter) => "Ice. Easy on the throttle.",
+/// The time of day, as the player reads it.
+pub fn time_name(event: Event) -> &'static str {
+    match event.night {
+        true => "at night",
+        // Country races in winter start late in the day.
+        false if event.dark() => "at dusk",
+        false => "by day",
     }
+}
+
+/// Season and time of day.
+pub fn setting(event: Event) -> String {
+    format!("{} {}", season_name(event.season), time_name(event))
+}
+
+/// What to expect of the road.
+pub fn conditions(event: Event) -> String {
+    let ground = match (event.course, event.season) {
+        (Course::Stage, Season::Spring) => "Damp gravel, mud and deep puddles",
+        (Course::Stage, Season::Summer) => "Dry gravel and dirt, with stretches of tarmac",
+        (Course::Stage, Season::Autumn) => "Gravel and mud under wet leaves",
+        (Course::Stage, Season::Winter) => "Packed snow and ice",
+        (Course::Circuit, Season::Spring) => "Wet tarmac with standing water",
+        (Course::Circuit, Season::Summer) => "Dry tarmac with kerbs to ride",
+        (Course::Circuit, Season::Autumn) => "Dry tarmac with slippery leaves",
+        (Course::Circuit, Season::Winter) => "Ice, polished smooth",
+        (Course::Offroad, Season::Spring) => "Deep mud, puddles and jumps",
+        (Course::Offroad, Season::Summer) => "Sand, dirt and jumps",
+        (Course::Offroad, Season::Autumn) => "Mud, leaves and jumps",
+        (Course::Offroad, Season::Winter) => "Deep snow and jumps",
+        (Course::Street, Season::Winter) => "City streets, salted but slippery",
+        (Course::Street, Season::Autumn) => "Wet city streets with fallen leaves",
+        (Course::Street, _) => "Wet city streets",
+        (Course::Drag, Season::Summer) => "Dry tarmac",
+        (Course::Drag, Season::Autumn) => "Dry tarmac with fallen leaves",
+        (Course::Drag, Season::Spring) => "Wet tarmac",
+        (Course::Drag, Season::Winter) => "Ice, so go easy on the throttle",
+    };
+    format!("{ground}, {}.", time_name(event))
 }
 
 /// What the race is about.
@@ -193,13 +276,20 @@ pub struct Settings {
     pub course: Course,
     pub car: Model,
     pub season: Season,
+    /// Whether to race at night.
+    pub night: bool,
     pub quality: Quality,
+    pub resolution: Resolution,
     pub motion_blur: bool,
     /// What the radio is tuned to, if it is on.
     pub station: Option<Station>,
     pub music: Loudness,
     /// The engine, tyres and everything else.
     pub effects: Loudness,
+    pub vibration: Vibration,
+    pub steering: Steering,
+    /// Steering on the right and pedals on the left.
+    pub swapped: bool,
 }
 
 impl Settings {
@@ -214,6 +304,8 @@ impl Settings {
                 .to_string()
         };
         let quality = text("quality");
+        let (resolution, vibration) = (text("resolution"), text("vibration"));
+        let steering = text("steering");
         let season = text("season");
         let car = text("car");
         let course = text("course");
@@ -232,6 +324,15 @@ impl Settings {
                 .into_iter()
                 .find(|q| q.name() == quality)
                 .unwrap_or_else(Quality::suited_to_device),
+            night: match text("night").as_str() {
+                // Not chosen yet.
+                "" => course == course_id(Course::Street),
+                night => night == "on",
+            },
+            resolution: Resolution::ALL
+                .into_iter()
+                .find(|r| r.name() == resolution)
+                .unwrap_or(Resolution::Auto),
             motion_blur: text("motion_blur") != "off",
             station: if station == SILENCE {
                 None
@@ -241,21 +342,35 @@ impl Settings {
             },
             music: Loudness::from_name(&text("music")).unwrap_or(Loudness::Medium),
             effects: Loudness::from_name(&text("effects")).unwrap_or(Loudness::Medium),
+            vibration: Vibration::ALL
+                .into_iter()
+                .find(|v| v.name() == vibration)
+                .unwrap_or(Vibration::Strong),
+            steering: Steering::ALL
+                .into_iter()
+                .find(|s| s.name() == steering)
+                .unwrap_or_default(),
+            swapped: text("swapped") == "on",
         }
     }
 
     pub fn save(&self) {
         let mut file = ConfigFile::new_gd();
-        let blur = if self.motion_blur { "on" } else { "off" };
+        let switch = |on| if on { "on" } else { "off" };
         for (key, value) in [
             ("course", course_id(self.course)),
             ("car", self.car.id()),
             ("season", season_name(self.season)),
             ("quality", self.quality.name()),
-            ("motion_blur", blur),
+            ("night", switch(self.night)),
+            ("resolution", self.resolution.name()),
+            ("motion_blur", switch(self.motion_blur)),
             ("station", self.station.map_or(SILENCE, Station::name)),
             ("music", self.music.name()),
             ("effects", self.effects.name()),
+            ("vibration", self.vibration.name()),
+            ("steering", self.steering.name()),
+            ("swapped", switch(self.swapped)),
         ] {
             file.set_value("settings", key, &value.to_variant());
         }

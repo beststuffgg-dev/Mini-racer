@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use racer_core::car_shape::Cabin;
-use racer_core::career::{Entry, PARS, opponent};
+use racer_core::career::{Entry, opponent};
 use racer_core::driver::Driver;
 use racer_core::field::{Field, grid_place};
 use racer_core::figures::matched;
@@ -86,11 +86,7 @@ fn drive(event: Event, spec: CarSpec, skill: f32) -> f32 {
 }
 
 fn on(course: Course, seed: u32, season: Season) -> Event {
-    Event {
-        course,
-        seed,
-        season,
-    }
+    Event::new(course, seed, season)
 }
 
 /// A straight and nearly level road to try a car on.
@@ -226,7 +222,8 @@ fn every_part_does_what_it_says() {
 #[test]
 fn rally_times_fit_their_stages() {
     let mut off = false;
-    for (entry, par) in Entry::all().take(4).zip(PARS) {
+    for entry in Entry::all().filter(|entry| entry.event().course == Course::Stage) {
+        let par = entry.par();
         let spec = matched(&Model::RALLY_HATCH.spec(), entry.rating());
         let time = drive(entry.event(), spec, SKILL);
         println!("{:?}: {time:.1} s, par {par}", entry.event());
@@ -304,8 +301,7 @@ fn a_good_driver_can_work_up_through_the_career() {
     // The last three are the tries of a good driver: cars touch, so that no
     // race goes like the one before.
     let tests: Vec<(Entry, f32)> = Entry::all()
-        .skip(4)
-        .take(12)
+        .filter(|entry| entry.event().course.rivals() > 1)
         .flat_map(|entry| [0.6, 0.66, 0.71, 0.73, 0.75].map(|skill| (entry, skill)))
         .collect();
     let places = side_by_side(&tests, |(entry, skill)| {
@@ -315,7 +311,10 @@ fn a_good_driver_can_work_up_through_the_career() {
     for (tests, places) in tests.chunks(5).zip(places.chunks(5)) {
         let entry = tests[0].0;
         let Event { course, season, .. } = entry.event();
-        println!("{course:?} {season:?}: places {places:?}");
+        println!(
+            "{course:?} {season:?} {}: places {places:?}",
+            entry.is_second()
+        );
         if places[2..]
             .iter()
             .all(|place| *place > entry.place_needed())

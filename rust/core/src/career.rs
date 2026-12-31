@@ -1,4 +1,4 @@
-//! The main game: twenty events, the credits they pay and the cars they buy.
+//! The main game: forty events, the credits they pay and the cars they buy.
 
 use crate::figures::{Figures, matched};
 use crate::garage::Model;
@@ -7,14 +7,17 @@ use crate::roster::Class;
 use crate::track::{Course, Event, Season};
 use crate::vehicle::{CarSpec, Damage};
 
-/// Events of each kind, in the order that they open.
+/// Events of each kind, in the order that they open. Each has a second one at
+/// the other time of day.
 pub const SEASONS: [Season; 4] = [
     Season::Summer,
     Season::Spring,
     Season::Autumn,
     Season::Winter,
 ];
-pub const EVENTS: usize = Course::ALL.len() * SEASONS.len();
+/// How many events are the first of their season.
+const FIRSTS: usize = Course::ALL.len() * SEASONS.len();
+pub const EVENTS: usize = 2 * FIRSTS;
 const START_CREDITS: u32 = 500;
 /// For first, second and third place, and for any other.
 const PRIZES: [u32; 4] = [1000, 600, 450, 300];
@@ -22,6 +25,10 @@ const PRIZES: [u32; 4] = [1000, 600, 450, 300];
 const RAISES: [f32; 4] = [1.0, 1.3, 1.6, 2.0];
 /// Rating of the opponents in the first to fourth event of a kind.
 const RATINGS: [f32; 4] = [285.0, 305.0, 325.0, 350.0];
+/// How much better they are in the second event of a season, and how much more
+/// it pays.
+const SECOND_RATING: f32 = 10.0;
+const SECOND_RAISE: f32 = 1.2;
 /// How close to the limit they dare to go, compared to a quick race.
 const NERVES: [f32; 4] = [0.86, 0.88, 0.885, 0.88];
 /// How far ahead of opponents the player's car can get.
@@ -36,14 +43,24 @@ const SEEDS: [[u32; 4]; Course::ALL.len()] = [
     [4, 9, 3, 7],
     [4, 11, 7, 5],
 ];
-/// What a good drive through each rally stage takes, in seconds.
-pub const PARS: [f32; 4] = [118.0, 123.5, 119.0, 125.5];
+/// The same for the second events.
+const SECOND_SEEDS: [[u32; 4]; Course::ALL.len()] = [
+    [17, 8, 5, 13],
+    [6, 12, 14, 8],
+    [5, 9, 3, 12],
+    [5, 2, 8, 13],
+    [6, 3, 9, 8],
+];
+/// What a good drive through each rally stage takes, in seconds, and through
+/// the second ones.
+pub const PARS: [[f32; 4]; 2] = [[118.0, 123.5, 119.0, 125.5], [113.0, 133.0, 119.0, 131.0]];
 /// Times of the others on a rally stage, compared to that.
 const PACES: [f32; 5] = [1.0, 1.03, 1.06, 1.1, 1.15];
 /// How much slower they all are in the first to fourth event.
 const EASE: [f32; 4] = [1.12, 1.08, 1.04, 1.0];
 
-/// One of the events, by its place in the list.
+/// One of the events, by its place in the list. The second ones come after all
+/// the first ones, which were there before them. Saved careers rely on that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry(pub usize);
 
@@ -52,13 +69,21 @@ impl Entry {
         (0..EVENTS).map(Entry)
     }
 
-    pub fn of(course: Course, step: usize) -> Entry {
-        Entry(course as usize * SEASONS.len() + step)
+    pub fn of(course: Course, step: usize, second: bool) -> Entry {
+        let first = course as usize * SEASONS.len() + step;
+        Entry(first + if second { FIRSTS } else { 0 })
     }
 
-    /// The one that this one opens, unless it is the last of its kind.
-    pub fn next(self) -> Option<Entry> {
-        Some(Entry(self.0 + 1)).filter(|next| next.before() == Some(self))
+    /// Those that this one opens.
+    pub fn opens(self) -> impl Iterator<Item = Entry> {
+        [Entry(self.0 + FIRSTS), Entry(self.0 + 1)]
+            .into_iter()
+            .filter(move |next| next.0 < EVENTS && next.before() == Some(self))
+    }
+
+    /// Whether it is the second of its season.
+    pub fn is_second(self) -> bool {
+        self.0 >= FIRSTS
     }
 
     /// How many of its kind come before it.
@@ -68,17 +93,27 @@ impl Entry {
 
     /// Kinds of race stand in the order of [`Course::ALL`].
     pub fn event(self) -> Event {
-        let course = self.0 / SEASONS.len();
+        let course = self.0 % FIRSTS / SEASONS.len();
+        let seeds = if self.is_second() {
+            SECOND_SEEDS
+        } else {
+            SEEDS
+        };
+        let seed = seeds[course][self.step()];
+        let event = Event::new(Course::ALL[course], seed, SEASONS[self.step()]);
         Event {
-            course: Course::ALL[course],
-            seed: SEEDS[course][self.step()],
-            season: SEASONS[self.step()],
+            night: event.night != self.is_second(),
+            ..event
         }
     }
 
     /// The one that has to be done well before this one opens.
     pub fn before(self) -> Option<Entry> {
-        (self.step() > 0).then(|| Entry(self.0 - 1))
+        if self.is_second() {
+            Some(Entry(self.0 - FIRSTS))
+        } else {
+            (self.step() > 0).then(|| Entry(self.0 - 1))
+        }
     }
 
     /// The place it takes to open the next one.
@@ -91,7 +126,8 @@ impl Entry {
     }
 
     pub fn rating(self) -> f32 {
-        RATINGS[self.step()]
+        let more = if self.is_second() { SECOND_RATING } else { 0.0 };
+        RATINGS[self.step()] + more
     }
 
     pub fn nerve(self) -> f32 {
@@ -100,13 +136,19 @@ impl Entry {
 
     pub fn prize(self, place: usize) -> u32 {
         let prize = PRIZES[place.clamp(1, PRIZES.len()) - 1];
-        (prize as f32 * RAISES[self.step()] / 10.0).round() as u32 * 10
+        let more = if self.is_second() { SECOND_RAISE } else { 1.0 };
+        (prize as f32 * RAISES[self.step()] * more / 10.0).round() as u32 * 10
+    }
+
+    /// What a good drive takes, if it is a rally stage.
+    pub fn par(self) -> f32 {
+        PARS[usize::from(self.is_second())][self.step()]
     }
 
     /// The times to beat on a rally stage, quickest first.
     pub fn times(self) -> Option<[f32; 5]> {
         (self.event().course == Course::Stage)
-            .then(|| PACES.map(|pace| pace * PARS[self.step()] * EASE[self.step()]))
+            .then(|| PACES.map(|pace| pace * self.par() * EASE[self.step()]))
     }
 }
 
@@ -132,12 +174,12 @@ impl Owned {
 }
 
 /// What an event brought in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Payout {
     pub prize: u32,
     pub repairs: u32,
-    /// The event that opened with this result.
-    pub opened: Option<Entry>,
+    /// The events that opened with this result.
+    pub opened: Vec<Entry>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -176,15 +218,45 @@ impl Career {
         self.places.iter().filter(|p| **p == Some(1)).count()
     }
 
+    /// Wins in events of one kind, and how many such events there are.
+    pub fn wins_in(&self, course: Course) -> (usize, usize) {
+        let events = Entry::all().filter(|entry| entry.event().course == course);
+        let won = events.filter(|entry| self.place(*entry) == Some(1)).count();
+        (won, EVENTS / Course::ALL.len())
+    }
+
+    /// The event of a kind to go for: the first open one that is not won yet.
+    pub fn next_up(&self, course: Course) -> Entry {
+        let events = (0..SEASONS.len())
+            .flat_map(|step| [false, true].map(|second| Entry::of(course, step, second)));
+        events
+            .into_iter()
+            .find(|entry| self.is_open(*entry) && self.place(*entry) != Some(1))
+            .unwrap_or(Entry::of(course, 0, false))
+    }
+
+    pub fn garage(&self) -> Vec<Model> {
+        let cars = Model::all().filter(|car| self.owned(*car).is_some());
+        cars.collect()
+    }
+
+    /// The car some places further on in the garage, which goes round.
+    pub fn step(&self, from: Model, by: isize) -> Model {
+        let cars = self.garage();
+        let place = cars.iter().position(|car| *car == from).unwrap_or(0) as isize;
+        cars[(place + by).rem_euclid(cars.len() as isize) as usize]
+    }
+
     pub fn owned(&self, car: Model) -> Option<&Owned> {
         self.cars[car.index()].as_ref()
     }
 
-    /// The car to show first in a class: one that is owned, if there is any.
+    /// The car to show first in the shop: one that is still to be had, if there
+    /// is any.
     pub fn first_of(&self, class: Class) -> Model {
         let mut cars = Model::of_class(class);
         let first = cars.clone().next().unwrap_or_default();
-        cars.find(|car| self.owned(*car).is_some()).unwrap_or(first)
+        cars.find(|car| self.owned(*car).is_none()).unwrap_or(first)
     }
 
     /// The wanted car if the player has it, or else another of theirs.
@@ -245,7 +317,7 @@ impl Career {
 
     /// Settles an event. A win that is not the first pays half.
     pub fn finish(&mut self, entry: Entry, place: usize, damage: &Damage) -> Payout {
-        let closed = entry.next().filter(|next| !self.is_open(*next));
+        let closed: Vec<Entry> = entry.opens().filter(|next| !self.is_open(*next)).collect();
         let again = self.place(entry) == Some(1);
         let prize = entry.prize(place) / if again { 2 } else { 1 };
         let harm = damage.engine + damage.wheels.iter().sum::<f32>() / 4.0;
@@ -256,7 +328,10 @@ impl Career {
         Payout {
             prize,
             repairs,
-            opened: closed.filter(|next| self.is_open(*next)),
+            opened: closed
+                .into_iter()
+                .filter(|next| self.is_open(*next))
+                .collect(),
         }
     }
 
@@ -341,16 +416,53 @@ mod tests {
         let open = |career: &Career| Entry::all().filter(|e| career.is_open(*e)).count();
         assert_eq!(open(&career), 5);
         let fine = Damage::default();
-        assert_eq!(career.finish(Entry(0), 4, &fine).opened, None);
-        assert_eq!(career.finish(Entry(0), 3, &fine).opened, Some(Entry(1)));
-        assert_eq!(career.finish(Entry(0), 1, &fine).opened, None);
+        let mut opened = |entry, place| {
+            let opened = career.finish(Entry(entry), place, &fine).opened;
+            opened.iter().map(|entry| entry.0).collect::<Vec<_>>()
+        };
+        assert_eq!(opened(0, 4), []);
+        assert_eq!(opened(0, 3), [20, 1]);
+        assert_eq!(opened(0, 1), []);
         // A drag race has to be won.
-        assert_eq!(career.finish(Entry(16), 2, &fine).opened, None);
-        assert_eq!(career.finish(Entry(16), 1, &fine).opened, Some(Entry(17)));
-        // The last of a kind opens nothing.
-        assert_eq!(career.finish(Entry(3), 1, &fine).opened, None);
-        assert_eq!(open(&career), 7);
-        assert_eq!(career.wins(), 3);
+        assert_eq!(opened(16, 2), []);
+        assert_eq!(opened(16, 1), [36, 17]);
+        // The last season opens only its second event, and that one nothing.
+        assert_eq!(opened(3, 1), [23]);
+        assert_eq!(opened(23, 1), []);
+        assert_eq!(open(&career), 10);
+        assert_eq!(career.wins(), 4);
+        assert_eq!(career.wins_in(Course::Stage), (3, 8));
+        assert_eq!(career.next_up(Course::Stage), Entry(20));
+        assert_eq!(career.next_up(Course::Street), Entry(12));
+    }
+
+    #[test]
+    fn every_season_has_a_race_by_day_and_one_at_night() {
+        for course in Course::ALL {
+            for step in 0..SEASONS.len() {
+                let [first, second] = [false, true].map(|second| Entry::of(course, step, second));
+                assert_eq!((first.step(), second.step()), (step, step));
+                assert_eq!(second.before(), Some(first));
+                let (first, second) = (first.event(), second.event());
+                assert_eq!((first.course, second.course), (course, course));
+                assert_eq!(first.season, second.season);
+                assert!(first.at_usual_time() && !second.at_usual_time());
+                assert_ne!(first.seed, second.seed);
+            }
+        }
+    }
+
+    #[test]
+    fn the_garage_goes_round() {
+        let mut career = Career::default();
+        let first = Model::default();
+        assert_eq!(career.step(first, 1), first);
+        career.credits = 9000;
+        career.buy_car(muscle());
+        assert_eq!(career.garage(), [first, muscle()]);
+        assert_eq!(career.step(first, 1), muscle());
+        assert_eq!(career.step(muscle(), 1), first);
+        assert_eq!(career.step(first, -1), muscle());
     }
 
     #[test]

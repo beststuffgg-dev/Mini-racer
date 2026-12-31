@@ -30,6 +30,7 @@ default_font_size = 30
 Button/colors/font_color = Color(0.98, 0.95, 0.88, 1)
 Button/styles/focus = SubResource("button_focus")
 Choices/base_type = &"PanelContainer"
+Card/base_type = &"Button"
 Choice/base_type = &"Button"
 Choice/font_sizes/font_size = 26
 Choice/colors/font_hover_pressed_color = Color(1, 0.75, 0.3, 1)
@@ -166,7 +167,7 @@ text = "Quick race"
 [node name="PickCar" type="Button" parent="UI/Menu/Home/Setup/Items/Play"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-text = "Garage"
+text = "Cars"
 
 [node name="More" type="HBoxContainer" parent="UI/Menu/Home/Setup/Items"]
 theme_override_constants/separation = 12
@@ -214,7 +215,7 @@ text = "Copy crash report"
 
 [node name="Race" type="PanelContainer" parent="UI/Menu"]
 visible = false
-custom_minimum_size = Vector2(660, 0)
+custom_minimum_size = Vector2(840, 0)
 size_flags_horizontal = 0
 size_flags_vertical = 8
 
@@ -332,6 +333,27 @@ theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Winter"
 
+[node name="TimesGroove" type="PanelContainer" parent="UI/Menu/Race/Items/SeasonsRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+size_flags_stretch_ratio = 0.5
+
+[node name="Times" type="HBoxContainer" parent="UI/Menu/Race/Items/SeasonsRow/TimesGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Day" type="Button" parent="UI/Menu/Race/Items/SeasonsRow/TimesGroove/Times"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Day"
+
+[node name="Night" type="Button" parent="UI/Menu/Race/Items/SeasonsRow/TimesGroove/Times"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Night"
+
 [node name="RoadRow" type="HBoxContainer" parent="UI/Menu/Race/Items"]
 theme_override_constants/separation = 12
 
@@ -376,15 +398,12 @@ text = "Drive"
 
 [node name="Career" type="PanelContainer" parent="UI/Menu"]
 visible = false
-custom_minimum_size = Vector2(720, 0)
-size_flags_horizontal = 0
-size_flags_vertical = 8
 
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Career"]
-theme_override_constants/separation = 12
+theme_override_constants/separation = 18
 
 [node name="Head" type="HBoxContainer" parent="UI/Menu/Career/Items"]
-theme_override_constants/separation = 12
+theme_override_constants/separation = 28
 
 [node name="CareerTitle" type="Label" parent="UI/Menu/Career/Items/Head"]
 unique_name_in_owner = true
@@ -398,99 +417,171 @@ size_flags_vertical = 4
 theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
 theme_override_font_sizes/font_size = 30
 
-[node name="CareerKindsGroove" type="PanelContainer" parent="UI/Menu/Career/Items"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choices"
-
-[node name="CareerKinds" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerKindsGroove"]
+[node name="CareerDone" type="Button" parent="UI/Menu/Career/Items/Head"]
 unique_name_in_owner = true
-theme_override_constants/separation = 4
+custom_minimum_size = Vector2(170, 0)
+text = "Back"
 
-[node name="Stage" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Rally"
-
-[node name="Circuit" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Circuit"
-
-[node name="Offroad" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Off-road"
-
-[node name="Street" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Street"
-
-[node name="Drag" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Drag"
-
-[node name="CareerSeasonsGroove" type="PanelContainer" parent="UI/Menu/Career/Items"]
-size_flags_horizontal = 3
-theme_type_variation = &"Choices"
-
-[node name="CareerSeasons" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerSeasonsGroove"]
+[node name="CareerKinds" type="HBoxContainer" parent="UI/Menu/Career/Items"]
 unique_name_in_owner = true
-theme_override_constants/separation = 4
+size_flags_vertical = 3
+theme_override_constants/separation = 16
 
-[node name="First" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+[node name="Stage" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
 size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Summer"
+theme_type_variation = &"Card"
 
-[node name="Second" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+[node name="Circuit" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
 size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Spring"
+theme_type_variation = &"Card"
 
-[node name="Third" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+[node name="Offroad" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
 size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Autumn"
+theme_type_variation = &"Card"
 
-[node name="Fourth" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+[node name="Street" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
 size_flags_horizontal = 3
-theme_type_variation = &"Choice"
-toggle_mode = true
-text = "Winter"
+theme_type_variation = &"Card"
 
-[node name="CareerRules" type="Label" parent="UI/Menu/Career/Items"]
+[node name="Drag" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
+
+[node name="Events" type="PanelContainer" parent="UI/Menu"]
+visible = false
+
+[node name="Items" type="VBoxContainer" parent="UI/Menu/Events"]
+theme_override_constants/separation = 18
+
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Events/Items"]
+theme_override_constants/separation = 28
+
+[node name="EventsTitle" type="Label" parent="UI/Menu/Events/Items/Head"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 48
+
+[node name="EventsPurse" type="Label" parent="UI/Menu/Events/Items/Head"]
+unique_name_in_owner = true
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
+
+[node name="EventsDone" type="Button" parent="UI/Menu/Events/Items/Head"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(170, 0)
+text = "Back"
+
+[node name="CareerSeasons" type="HBoxContainer" parent="UI/Menu/Events/Items"]
+unique_name_in_owner = true
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="First" type="Button" parent="UI/Menu/Events/Items/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
+
+[node name="Second" type="Button" parent="UI/Menu/Events/Items/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
+
+[node name="Third" type="Button" parent="UI/Menu/Events/Items/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
+
+[node name="Fourth" type="Button" parent="UI/Menu/Events/Items/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
+
+[node name="Foot" type="HBoxContainer" parent="UI/Menu/Events/Items"]
+theme_override_constants/separation = 28
+
+[node name="Text" type="VBoxContainer" parent="UI/Menu/Events/Items/Foot"]
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = 6
+
+[node name="CareerRules" type="Label" parent="UI/Menu/Events/Items/Foot/Text"]
 unique_name_in_owner = true
 theme_override_font_sizes/font_size = 26
+autowrap_mode = 3
 
-[node name="CareerPrize" type="Label" parent="UI/Menu/Career/Items"]
+[node name="CareerPrize" type="Label" parent="UI/Menu/Events/Items/Foot/Text"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
+autowrap_mode = 3
 
-[node name="Buttons" type="HBoxContainer" parent="UI/Menu/Career/Items"]
+[node name="Pick" type="VBoxContainer" parent="UI/Menu/Events/Items/Foot"]
+custom_minimum_size = Vector2(360, 0)
+size_flags_vertical = 8
 theme_override_constants/separation = 12
 
-[node name="CareerDone" type="Button" parent="UI/Menu/Career/Items/Buttons"]
-unique_name_in_owner = true
+[node name="CareerTimesGroove" type="PanelContainer" parent="UI/Menu/Events/Items/Foot/Pick"]
 size_flags_horizontal = 3
-text = "Back"
+theme_type_variation = &"Choices"
 
-[node name="CareerGo" type="Button" parent="UI/Menu/Career/Items/Buttons"]
+[node name="CareerTimes" type="HBoxContainer" parent="UI/Menu/Events/Items/Foot/Pick/CareerTimesGroove"]
 unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Day" type="Button" parent="UI/Menu/Events/Items/Foot/Pick/CareerTimesGroove/CareerTimes"]
 size_flags_horizontal = 3
-size_flags_stretch_ratio = 2.0
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Day"
+
+[node name="Night" type="Button" parent="UI/Menu/Events/Items/Foot/Pick/CareerTimesGroove/CareerTimes"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Night"
+
+[node name="CareerGo" type="Button" parent="UI/Menu/Events/Items/Foot/Pick"]
+unique_name_in_owner = true
 theme_type_variation = &"Main"
 text = "Race"
+
+[node name="Cars" type="PanelContainer" parent="UI/Menu"]
+visible = false
+
+[node name="Items" type="VBoxContainer" parent="UI/Menu/Cars"]
+theme_override_constants/separation = 18
+
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Cars/Items"]
+theme_override_constants/separation = 28
+
+[node name="CarsTitle" type="Label" parent="UI/Menu/Cars/Items/Head"]
+text = "Cars"
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 48
+
+[node name="CarsPurse" type="Label" parent="UI/Menu/Cars/Items/Head"]
+unique_name_in_owner = true
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
+
+[node name="CarsDone" type="Button" parent="UI/Menu/Cars/Items/Head"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(170, 0)
+text = "Back"
+
+[node name="CarsPlaces" type="HBoxContainer" parent="UI/Menu/Cars/Items"]
+unique_name_in_owner = true
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="Garage" type="Button" parent="UI/Menu/Cars/Items/CarsPlaces"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
+
+[node name="Shop" type="Button" parent="UI/Menu/Cars/Items/CarsPlaces"]
+size_flags_horizontal = 3
+theme_type_variation = &"Card"
 
 [node name="Car" type="VBoxContainer" parent="UI/Menu"]
 visible = false
@@ -498,6 +589,7 @@ mouse_filter = 2
 theme_override_constants/separation = 12
 
 [node name="ClassesGroove" type="PanelContainer" parent="UI/Menu/Car"]
+unique_name_in_owner = true
 size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
@@ -861,7 +953,7 @@ text = "Buy"
 
 [node name="Settings" type="PanelContainer" parent="UI/Menu"]
 visible = false
-custom_minimum_size = Vector2(680, 0)
+custom_minimum_size = Vector2(740, 0)
 
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Settings"]
 theme_override_constants/separation = 12
@@ -879,199 +971,382 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(170, 0)
 text = "Done"
 
-[node name="QualitiesRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+[node name="SettingsTabsGroove" type="PanelContainer" parent="UI/Menu/Settings/Items"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="SettingsTabs" type="HBoxContainer" parent="UI/Menu/Settings/Items/SettingsTabsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Picture" type="Button" parent="UI/Menu/Settings/Items/SettingsTabsGroove/SettingsTabs"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Picture"
+
+[node name="Sound" type="Button" parent="UI/Menu/Settings/Items/SettingsTabsGroove/SettingsTabs"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Sound"
+
+[node name="Controls" type="Button" parent="UI/Menu/Settings/Items/SettingsTabsGroove/SettingsTabs"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Controls"
+
+[node name="PictureRows" type="VBoxContainer" parent="UI/Menu/Settings/Items"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 276)
 theme_override_constants/separation = 12
 
-[node name="Label" type="Label" parent="UI/Menu/Settings/Items/QualitiesRow"]
+[node name="QualitiesRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/PictureRows/QualitiesRow"]
 custom_minimum_size = Vector2(150, 0)
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 text = "Graphics"
 
-[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/QualitiesRow"]
+[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/PictureRows/QualitiesRow"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
-[node name="Qualities" type="HBoxContainer" parent="UI/Menu/Settings/Items/QualitiesRow/Groove"]
+[node name="Qualities" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows/QualitiesRow/Groove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
 
-[node name="Low" type="Button" parent="UI/Menu/Settings/Items/QualitiesRow/Groove/Qualities"]
+[node name="Low" type="Button" parent="UI/Menu/Settings/Items/PictureRows/QualitiesRow/Groove/Qualities"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Low"
 
-[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/QualitiesRow/Groove/Qualities"]
+[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/PictureRows/QualitiesRow/Groove/Qualities"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Medium"
 
-[node name="High" type="Button" parent="UI/Menu/Settings/Items/QualitiesRow/Groove/Qualities"]
+[node name="High" type="Button" parent="UI/Menu/Settings/Items/PictureRows/QualitiesRow/Groove/Qualities"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "High"
 
-[node name="BlurRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+[node name="ResolutionRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows"]
 theme_override_constants/separation = 12
 
-[node name="Label" type="Label" parent="UI/Menu/Settings/Items/BlurRow"]
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Resolution"
+
+[node name="ResolutionsGroove" type="PanelContainer" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Resolutions" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow/ResolutionsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Auto" type="Button" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow/ResolutionsGroove/Resolutions"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Auto"
+
+[node name="Half" type="Button" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow/ResolutionsGroove/Resolutions"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "50%"
+
+[node name="Most" type="Button" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow/ResolutionsGroove/Resolutions"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "75%"
+
+[node name="Full" type="Button" parent="UI/Menu/Settings/Items/PictureRows/ResolutionRow/ResolutionsGroove/Resolutions"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "100%"
+
+[node name="BlurRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/PictureRows/BlurRow"]
 custom_minimum_size = Vector2(150, 0)
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 text = "Motion blur"
 
-[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/BlurRow"]
+[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/PictureRows/BlurRow"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
-[node name="Blur" type="HBoxContainer" parent="UI/Menu/Settings/Items/BlurRow/Groove"]
+[node name="Blur" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows/BlurRow/Groove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
 
-[node name="Off" type="Button" parent="UI/Menu/Settings/Items/BlurRow/Groove/Blur"]
+[node name="Off" type="Button" parent="UI/Menu/Settings/Items/PictureRows/BlurRow/Groove/Blur"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Off"
 
-[node name="On" type="Button" parent="UI/Menu/Settings/Items/BlurRow/Groove/Blur"]
+[node name="On" type="Button" parent="UI/Menu/Settings/Items/PictureRows/BlurRow/Groove/Blur"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "On"
 
-[node name="RadioRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+[node name="SoundRows" type="VBoxContainer" parent="UI/Menu/Settings/Items"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 276)
 theme_override_constants/separation = 12
 
-[node name="Label" type="Label" parent="UI/Menu/Settings/Items/RadioRow"]
+[node name="RadioRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/SoundRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/SoundRows/RadioRow"]
 custom_minimum_size = Vector2(150, 0)
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 text = "Radio"
 
-[node name="LastStation" type="Button" parent="UI/Menu/Settings/Items/RadioRow"]
+[node name="LastStation" type="Button" parent="UI/Menu/Settings/Items/SoundRows/RadioRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(64, 0)
 text = "<"
 
-[node name="Now" type="VBoxContainer" parent="UI/Menu/Settings/Items/RadioRow"]
+[node name="Now" type="VBoxContainer" parent="UI/Menu/Settings/Items/SoundRows/RadioRow"]
 size_flags_horizontal = 3
 size_flags_vertical = 4
 theme_override_constants/separation = -4
 
-[node name="Station" type="Label" parent="UI/Menu/Settings/Items/RadioRow/Now"]
+[node name="Station" type="Label" parent="UI/Menu/Settings/Items/SoundRows/RadioRow/Now"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
 theme_override_font_sizes/font_size = 26
 horizontal_alignment = 1
 
-[node name="Song" type="Label" parent="UI/Menu/Settings/Items/RadioRow/Now"]
+[node name="Song" type="Label" parent="UI/Menu/Settings/Items/SoundRows/RadioRow/Now"]
 unique_name_in_owner = true
 theme_override_font_sizes/font_size = 22
 horizontal_alignment = 1
 
-[node name="NextStation" type="Button" parent="UI/Menu/Settings/Items/RadioRow"]
+[node name="NextStation" type="Button" parent="UI/Menu/Settings/Items/SoundRows/RadioRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(64, 0)
 text = ">"
 
-[node name="MusicRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+[node name="MusicRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/SoundRows"]
 theme_override_constants/separation = 12
 
-[node name="Label" type="Label" parent="UI/Menu/Settings/Items/MusicRow"]
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/SoundRows/MusicRow"]
 custom_minimum_size = Vector2(150, 0)
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 text = "Music"
 
-[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/MusicRow"]
+[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/SoundRows/MusicRow"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
-[node name="Music" type="HBoxContainer" parent="UI/Menu/Settings/Items/MusicRow/Groove"]
+[node name="Music" type="HBoxContainer" parent="UI/Menu/Settings/Items/SoundRows/MusicRow/Groove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
 
-[node name="Off" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+[node name="Off" type="Button" parent="UI/Menu/Settings/Items/SoundRows/MusicRow/Groove/Music"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Off"
 
-[node name="Quiet" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+[node name="Quiet" type="Button" parent="UI/Menu/Settings/Items/SoundRows/MusicRow/Groove/Music"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Quiet"
 
-[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/SoundRows/MusicRow/Groove/Music"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Medium"
 
-[node name="Loud" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+[node name="Loud" type="Button" parent="UI/Menu/Settings/Items/SoundRows/MusicRow/Groove/Music"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Loud"
 
-[node name="EffectsRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+[node name="EffectsRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/SoundRows"]
 theme_override_constants/separation = 12
 
-[node name="Label" type="Label" parent="UI/Menu/Settings/Items/EffectsRow"]
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow"]
 custom_minimum_size = Vector2(150, 0)
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 text = "Car"
 
-[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/EffectsRow"]
+[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
-[node name="Effects" type="HBoxContainer" parent="UI/Menu/Settings/Items/EffectsRow/Groove"]
+[node name="Effects" type="HBoxContainer" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow/Groove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
 
-[node name="Off" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+[node name="Off" type="Button" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow/Groove/Effects"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Off"
 
-[node name="Quiet" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+[node name="Quiet" type="Button" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow/Groove/Effects"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Quiet"
 
-[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow/Groove/Effects"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Medium"
 
-[node name="Loud" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+[node name="Loud" type="Button" parent="UI/Menu/Settings/Items/SoundRows/EffectsRow/Groove/Effects"]
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 6
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Loud"
+
+[node name="ControlsRows" type="VBoxContainer" parent="UI/Menu/Settings/Items"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 276)
+theme_override_constants/separation = 12
+
+[node name="SteeringRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/ControlsRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/ControlsRows/SteeringRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Steering"
+
+[node name="SteeringsGroove" type="PanelContainer" parent="UI/Menu/Settings/Items/ControlsRows/SteeringRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Steerings" type="HBoxContainer" parent="UI/Menu/Settings/Items/ControlsRows/SteeringRow/SteeringsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Sliders" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/SteeringRow/SteeringsGroove/Steerings"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Sliders"
+
+[node name="Arrows" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/SteeringRow/SteeringsGroove/Steerings"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Arrows"
+
+[node name="Wheel" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/SteeringRow/SteeringsGroove/Steerings"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Wheel"
+
+[node name="SidesRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/ControlsRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/ControlsRows/SidesRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Steer with"
+
+[node name="SidesGroove" type="PanelContainer" parent="UI/Menu/Settings/Items/ControlsRows/SidesRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Sides" type="HBoxContainer" parent="UI/Menu/Settings/Items/ControlsRows/SidesRow/SidesGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Left" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/SidesRow/SidesGroove/Sides"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Left hand"
+
+[node name="Right" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/SidesRow/SidesGroove/Sides"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Right hand"
+
+[node name="VibrationRow" type="HBoxContainer" parent="UI/Menu/Settings/Items/ControlsRows"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/ControlsRows/VibrationRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Vibration"
+
+[node name="VibrationsGroove" type="PanelContainer" parent="UI/Menu/Settings/Items/ControlsRows/VibrationRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Vibrations" type="HBoxContainer" parent="UI/Menu/Settings/Items/ControlsRows/VibrationRow/VibrationsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Off" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/VibrationRow/VibrationsGroove/Vibrations"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Off"
+
+[node name="Light" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/VibrationRow/VibrationsGroove/Vibrations"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Light"
+
+[node name="Strong" type="Button" parent="UI/Menu/Settings/Items/ControlsRows/VibrationRow/VibrationsGroove/Vibrations"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Strong"
 
 [node name="SettingsNote" type="Label" parent="UI/Menu/Settings/Items"]
 unique_name_in_owner = true

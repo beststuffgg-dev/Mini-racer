@@ -43,11 +43,7 @@ fn lap(model: Model, track: &Track, scenery: &Scenery) -> (f32, usize) {
 #[test]
 fn every_car_gets_round() {
     let places = [(Course::Circuit, 4), (Course::Offroad, 2)].map(|(course, seed)| {
-        let track = Track::of(Event {
-            course,
-            seed,
-            season: Season::Summer,
-        });
+        let track = Track::of(Event::new(course, seed, Season::Summer));
         let scenery = Scenery::generate(&track);
         (track, scenery)
     });

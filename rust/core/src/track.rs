@@ -102,7 +102,7 @@ pub enum Course {
     Circuit,
     /// The same on loose ground, with jumps.
     Offroad,
-    /// Round the blocks of a city, on a wet night.
+    /// Round the blocks of a city, on wet streets.
     Street,
     /// A quarter of a mile straight on, against one other.
     Drag,
@@ -120,6 +120,11 @@ impl Course {
     /// Whether it comes back to where it began, to be driven in laps.
     pub fn goes_round(self) -> bool {
         !matches!(self, Course::Stage | Course::Drag)
+    }
+
+    /// Whether it is at night unless something else is asked for.
+    pub fn is_nocturnal(self) -> bool {
+        self == Course::Street
     }
 
     /// How high the hills are, as a share of the usual.
@@ -143,12 +148,27 @@ pub struct Event {
     pub course: Course,
     pub seed: u32,
     pub season: Season,
+    pub night: bool,
 }
 
 impl Event {
-    /// Whether cars need their lamps.
+    /// At the time of day that is usual for this kind of race.
+    pub fn new(course: Course, seed: u32, season: Season) -> Event {
+        Event {
+            course,
+            seed,
+            season,
+            night: course.is_nocturnal(),
+        }
+    }
+
+    pub fn at_usual_time(self) -> bool {
+        self.night == self.course.is_nocturnal()
+    }
+
+    /// Whether cars need their lamps. Winter days are over early.
     pub fn dark(self) -> bool {
-        self.season == Season::Winter || self.course == Course::Street
+        self.night || (self.season == Season::Winter && self.course != Course::Street)
     }
 
     /// The season whose dust, water or snow the tyres throw up. City streets

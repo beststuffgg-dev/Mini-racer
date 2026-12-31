@@ -39,6 +39,8 @@ struct Light {
     haze: f32,
     /// How far clouds have closed the sky; 0 is a fair day.
     clouds: f32,
+    /// How bright the stars are.
+    stars: f32,
 }
 
 impl Light {
@@ -88,13 +90,56 @@ impl Light {
             fog_density: 0.0045,
             haze: 0.018,
             clouds: 0.12,
+            stars: 0.0,
+        }
+    }
+
+    /// The same city by day. The sun is high enough to reach into the streets.
+    fn between_houses(season: Season) -> Light {
+        let day = Light::of(season);
+        let (above, around) = day.sun_at;
+        Light {
+            sun_at: (above.max(34.0), around),
+            dusk: day.dusk * 0.3,
+            haze: 0.0,
+            ..day
+        }
+    }
+
+    /// Open country under a full moon. The moon gives more light than a real
+    /// one, so that the road can be read beyond the headlights.
+    fn moonlit(season: Season) -> Light {
+        let rgb = Color::from_rgb;
+        let day = Light::of(season);
+        let snowy = season == Season::Winter;
+        Light {
+            zenith: rgb(0.11, 0.15, 0.27),
+            horizon: rgb(0.3, 0.36, 0.48),
+            ground: rgb(0.13, 0.15, 0.2),
+            sun_glow: rgb(0.2, 0.26, 0.38),
+            dusk: 0.0,
+            cloud_light: rgb(0.32, 0.37, 0.48),
+            cloud_dark: rgb(0.13, 0.16, 0.26),
+            sun: rgb(0.62, 0.76, 1.0),
+            sun_energy: if snowy { 0.3 } else { 0.7 },
+            sun_at: (33.0, 160.0),
+            bounce: rgb(0.34, 0.4, 0.54),
+            ambient: if snowy { 0.9 } else { 1.7 },
+            exposure: 1.2,
+            fog: rgb(0.17, 0.21, 0.31),
+            fog_density: day.fog_density,
+            haze: 0.01,
+            clouds: day.clouds * 0.5,
+            stars: 1.0,
         }
     }
 
     fn over(event: Event) -> Light {
-        match event.course {
-            Course::Street => Light::night(event.season),
-            _ => Light::of(event.season),
+        match (event.course, event.night) {
+            (Course::Street, true) => Light::night(event.season),
+            (Course::Street, false) => Light::between_houses(event.season),
+            (_, true) => Light::moonlit(event.season),
+            (_, false) => Light::of(event.season),
         }
     }
 
@@ -120,6 +165,7 @@ impl Light {
                 fog_density: 0.0034,
                 haze: 0.0,
                 clouds: 0.1,
+                stars: 0.0,
             },
             Season::Summer => Light {
                 zenith: rgb(0.16, 0.36, 0.72),
@@ -139,6 +185,7 @@ impl Light {
                 fog_density: 0.0026,
                 haze: 0.0,
                 clouds: 0.0,
+                stars: 0.0,
             },
             // Mist with the low sun behind it.
             Season::Autumn => Light {
@@ -159,6 +206,7 @@ impl Light {
                 fog_density: 0.0056,
                 haze: 0.013,
                 clouds: 0.04,
+                stars: 0.0,
             },
             // A clear winter evening with the sun about to set.
             Season::Winter => Light {
@@ -179,14 +227,15 @@ impl Light {
                 fog_density: 0.0042,
                 haze: 0.011,
                 clouds: 0.0,
+                stars: 0.0,
             },
         }
     }
 }
 
-/// Which way the sun is, and how dark its shadows are on the ground.
-pub fn sunlight(season: Season) -> (Vec3, Color) {
-    let light = Light::of(season);
+/// Which way the sun or the moon is, and how dark shadows are on the ground.
+pub fn sunlight(event: Event) -> (Vec3, Color) {
+    let light = Light::over(event);
     (light.to_sun(), light.shade_tone())
 }
 
@@ -200,7 +249,9 @@ pub fn mirrored(event: Event) -> [(&'static str, Variant); 5] {
         Vector3::new(linear.r, linear.g, linear.b).to_variant()
     };
     let skyline = match event.season {
-        _ if street => Color::from_rgb(0.16, 0.14, 0.15),
+        _ if street && event.night => Color::from_rgb(0.16, 0.14, 0.15),
+        _ if street => Color::from_rgb(0.36, 0.33, 0.31),
+        _ if event.night => Color::from_rgb(0.08, 0.1, 0.14),
         Season::Spring | Season::Summer => Color::from_rgb(0.2, 0.27, 0.15),
         Season::Autumn => Color::from_rgb(0.36, 0.25, 0.14),
         Season::Winter => Color::from_rgb(0.3, 0.33, 0.4),
@@ -210,7 +261,10 @@ pub fn mirrored(event: Event) -> [(&'static str, Variant); 5] {
         ("sky_low", linear(light.horizon)),
         ("below", linear(light.ground)),
         ("skyline", linear(skyline)),
-        ("windows", f32::from(u8::from(street)).to_variant()),
+        (
+            "windows",
+            f32::from(u8::from(street && event.night)).to_variant(),
+        ),
     ]
 }
 
@@ -259,6 +313,7 @@ pub fn add_light(root: &mut Gd<Node3D>, event: Event, quality: Quality) -> Gd<En
         ("cloud_light", light.cloud_light.to_variant()),
         ("cloud_dark", light.cloud_dark.to_variant()),
         ("clouds", light.clouds.to_variant()),
+        ("stars", light.stars.to_variant()),
     ] {
         sky_material.set_shader_parameter(name, &value);
     }

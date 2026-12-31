@@ -41,6 +41,7 @@ pub struct World {
     pub shrubs: Undergrowth,
     /// In a city.
     pub lamps: Option<LampLights>,
+    event: Event,
     /// What lines on the road are painted with.
     paint: Gd<Material>,
 }
@@ -60,6 +61,7 @@ impl World {
             signs: Vec::new(),
             shrubs: Undergrowth::default(),
             lamps: None,
+            event,
             paint: convert::material(None, 0.6, 0.0).upcast(),
         }
     }
@@ -79,8 +81,14 @@ impl World {
     pub fn lay_ground(&mut self, plans: &Plans, quality: Quality) {
         let track = &plans.track;
         let ground = if let Some(city) = &plans.city {
-            let (lamps, surfaces) =
-                city_view::build(&mut self.root, track, city, &plans.scenery, quality);
+            let (lamps, surfaces) = city_view::build(
+                &mut self.root,
+                track,
+                city,
+                &plans.scenery,
+                self.event.night,
+                quality,
+            );
             self.lamps = Some(lamps);
             self.paint = surfaces.paint.upcast();
             self.mirror = Mirror::new(&surfaces.street, &self.environment, 0.0, None, quality);
@@ -88,7 +96,7 @@ impl World {
         } else {
             let mut ground = ground_material(track.season);
             if let Some(shade) = &plans.shade {
-                shade_ground(&mut ground, shade, track.season, quality);
+                shade_ground(&mut ground, shade, self.event, quality);
             }
             ground
         };
@@ -204,8 +212,8 @@ fn add_lake(
 }
 
 /// Hands the ground a map of the trees' shadows, for where real ones end.
-fn shade_ground(ground: &mut Gd<ShaderMaterial>, map: &ShadeMap, season: Season, quality: Quality) {
-    let (_, tone) = light::sunlight(season);
+fn shade_ground(ground: &mut Gd<ShaderMaterial>, map: &ShadeMap, event: Event, quality: Quality) {
+    let (_, tone) = light::sunlight(event);
     let area = Vector4::new(
         map.corner.x,
         map.corner.y,

@@ -14,6 +14,7 @@ pub mod city_model;
 pub mod code;
 pub mod drag;
 pub mod driver;
+pub mod feel;
 pub mod field;
 pub mod figures;
 pub mod garage;

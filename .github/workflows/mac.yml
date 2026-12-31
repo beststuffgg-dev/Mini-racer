@@ -1,0 +1,59 @@
+# Builds the Mac version and tries it out.
+name: Mac
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/mac.yml
+      - scripts/build-mac.sh
+      - godot/export_presets.cfg
+
+# To put the result in a draft, which only the owner sees until it is published.
+permissions:
+  contents: write
+
+env:
+  GODOT: https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "${GODOT}_macos.universal.zip"
+          curl -sSfLo templates.zip "${GODOT}_export_templates.tpz"
+          unzip -q Godot_*_macos.universal.zip
+          to="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          mkdir -p "$to" bin
+          unzip -qj templates.zip templates/macos.zip templates/version.txt -d "$to"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$PWD/Godot.app/Contents/MacOS/Godot" > bin/godot
+          chmod +x bin/godot
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+      - run: scripts/build-mac.sh
+      - name: Try it
+        run: |
+          mkdir -p try shots && unzip -q build/macos/RoadwayRacer.zip -d try
+          app="$(ls -d try/*.app)"
+          codesign --verify --deep --strict "$app"
+          for part in "$app"/Contents/MacOS/* "$app"/Contents/Frameworks/*.dylib; do lipo -archs "$part"; done
+          game="$(ls "$app"/Contents/MacOS/* | head -1)"
+          "$game" --headless --fixed-fps 30 --quit-after 5400 -- --demo --low --stage --seed=4 2>&1 | tee shots/drive.log
+          grep -q "finished in" shots/drive.log
+          # This machine's graphics chip is a pretend one that cannot take the
+          # larger shaders of the desktop renderer, so the phone's is tried too.
+          for way in forward_plus mobile; do
+            "$game" --rendering-method $way --resolution 1280x720 --write-movie "$PWD/shots/$way.png" --fixed-fps 30 --quit-after 90 -- --demo --medium --stage --seed=4 --at=450 > shots/$way.log 2>&1 || true
+            find shots -name "$way*.png" | sort | sed '$d' | xargs rm -f
+          done
+      - name: Keep it in a draft release
+        if: ${{ !cancelled() }}
+        run: |
+          zip -qr tried.zip shots || true
+          gh release create "mac-$GITHUB_RUN_NUMBER" --draft --target "$GITHUB_SHA" \
+            --title "Roadway Racer for Mac" --notes "" $(ls build/macos/*.zip tried.zip)

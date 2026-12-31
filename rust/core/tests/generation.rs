@@ -88,11 +88,7 @@ fn road_is_clear_of_trees() {
 fn rocks_lie_beside_every_road() {
     for course in Course::ALL {
         for season in [Season::Summer, Season::Winter] {
-            let track = Track::of(Event {
-                course,
-                season,
-                seed: 3,
-            });
+            let track = Track::of(Event::new(course, 3, season));
             let scenery = Scenery::generate(&track);
             if track.city.is_some() {
                 assert!(scenery.rocks.is_empty());

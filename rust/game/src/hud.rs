@@ -9,7 +9,7 @@ use racer_core::drag::{self, Gearbox, Timing};
 use racer_core::glass::Glass;
 use racer_core::track::{LAPS, NoteKind, PaceNote};
 
-use crate::controls::{ButtonSpot, Slider, TouchButton};
+use crate::controls::{ButtonSpot, Slider, TouchButton, Wheel};
 use crate::look::{self, ACCENT, DANGER, DARK, FAINT, GOLD, GOOD, INK, Pane, SMOKE};
 use crate::radio::Playing;
 use crate::records::format_time;
@@ -86,6 +86,7 @@ pub struct HudState {
     pub buttons: Vec<(ButtonSpot, bool)>,
     /// Steering and pedal, when touch is in use.
     pub sliders: Option<[Slider; 2]>,
+    pub wheel: Option<Wheel>,
     /// Space to keep clear of camera cut-outs at the left and right.
     pub inset: f32,
 }
@@ -105,6 +106,10 @@ struct GlassParts {
     knob: Pane,
     /// The same, under a thumb.
     knob_held: Pane,
+    /// The accelerator and the brake, each also under a thumb.
+    pedals: [[Pane; 2]; 2],
+    /// The rim of the steering wheel.
+    rim: Pane,
     dial: Pane,
     panel: Gd<StyleBoxTexture>,
     /// A thin upright bar.
@@ -124,6 +129,19 @@ impl GlassParts {
             pedal_bar: bar(Slider::PEDAL_TRAVEL),
             knob: knob(SMOKE, 0.5),
             knob_held: knob(GOLD, 0.94),
+            pedals: [ButtonSpot::ACCELERATOR, ButtonSpot::BRAKE].map(|half| {
+                const ROUND: f32 = 22.0;
+                let pedal = |tint, body| {
+                    look::pane(&look::glass(
+                        half - Vector2::splat(ROUND),
+                        ROUND,
+                        tint,
+                        body,
+                    ))
+                };
+                [pedal(SMOKE, 0.5), pedal(GOLD, 0.94)]
+            }),
+            rim: look::pane(&look::glass(Vector2::ZERO, Wheel::RADIUS, SMOKE, 0.34)),
             dial: look::pane(&look::glass(Vector2::ZERO, DIAL, SMOKE, 0.62)),
             panel: look::style(&light(look::stretchy(24.0, SMOKE, 0.62)), Vector2::ZERO),
             rail: look::style(&light(look::stretchy(8.0, SMOKE, 0.5)), Vector2::ZERO),
@@ -177,6 +195,9 @@ impl IControl for Hud {
                 (self.glass.steer_bar.clone(), self.glass.pedal_bar.clone());
             self.draw_slider(steer, &steer_bar);
             self.draw_slider(pedal, &pedal_bar);
+        }
+        if let Some(wheel) = &state.wheel {
+            self.draw_wheel(wheel);
         }
         if let Some(playing) = &state.radio {
             self.draw_radio(playing, &state, size);
@@ -668,8 +689,60 @@ impl Hud {
         }
     }
 
+    /// A pedal with treads across it.
+    fn draw_pedal(&mut self, spot: &ButtonSpot, kind: usize, held: bool) {
+        let pane = self.glass.pedals[kind][usize::from(held)].clone();
+        self.draw_pane(&pane, spot.centre, 1.0);
+        let ink = if held { DARK } else { ACCENT };
+        let treads = if kind == 0 { 5 } else { 3 };
+        for i in 0..treads {
+            let down = (i as f32 - (treads - 1) as f32 / 2.0) * 30.0;
+            let at = spot.centre + Vector2::new(0.0, down);
+            let long = Vector2::new(spot.half.x * 0.48, 0.0);
+            self.draw_bar(at, long, 3.0, Color { a: 0.85, ..ink });
+        }
+    }
+
+    fn draw_wheel(&mut self, wheel: &Wheel) {
+        let rim = self.glass.rim.clone();
+        self.draw_pane(&rim, wheel.centre, 1.0);
+        let turned = |angle: f32| Vector2::from_angle(angle + wheel.turned);
+        let ring = Wheel::RADIUS - 17.0;
+        self.base_mut()
+            .draw_arc_ex(
+                wheel.centre,
+                ring,
+                0.0,
+                2.0 * PI,
+                64,
+                Color { a: 0.8, ..INK },
+            )
+            .width(15.0)
+            .antialiased(true)
+            .done();
+        // Two spokes across and one down.
+        for angle in [0.12, FRAC_PI_2, PI - 0.12] {
+            let half = turned(angle) * (ring - 34.0) / 2.0;
+            let middle = wheel.centre + turned(angle) * (ring + 26.0) / 2.0;
+            self.draw_bar(middle, half, 7.0, Color { a: 0.8, ..INK });
+        }
+        self.draw_knob(wheel.centre, 34.0, false);
+        // Marks the top, to see how far it is turned.
+        let top = turned(-FRAC_PI_2);
+        self.draw_bar(wheel.centre + top * ring, top * 1.0, 8.0, ACCENT);
+    }
+
     fn draw_button(&mut self, spot: &ButtonSpot, held: bool) {
-        let (centre, r) = (spot.centre, spot.radius);
+        let (centre, r) = (spot.centre, spot.half.x);
+        let pedal = match spot.button {
+            TouchButton::Accelerate => Some(0),
+            TouchButton::Brake => Some(1),
+            _ => None,
+        };
+        if let Some(pedal) = pedal {
+            self.draw_pedal(spot, pedal, held);
+            return;
+        }
         self.draw_knob(centre, r, held);
         let ink = if held { DARK } else { INK };
         let word = match spot.button {
@@ -686,6 +759,17 @@ impl Hud {
                 }
                 return;
             }
+            TouchButton::Left | TouchButton::Right => {
+                let side = if spot.button == TouchButton::Left {
+                    Vector2::LEFT
+                } else {
+                    Vector2::RIGHT
+                };
+                self.draw_chevron(centre + side * 17.0, side, 27.0, ink);
+                return;
+            }
+            // Drawn above.
+            TouchButton::Accelerate | TouchButton::Brake => return,
             TouchButton::Shift => "Shift",
             TouchButton::Reset => "Reset",
             TouchButton::Camera => "View",

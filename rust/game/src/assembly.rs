@@ -79,7 +79,7 @@ impl Assembly {
             entry: setup.entry,
             model: setup.model,
             spec: setup.spec(),
-            to_sun: light::sunlight(setup.event.season).0,
+            to_sun: light::sunlight(setup.event).0,
         });
         while wait && !planning.is_over() {
             std::thread::sleep(std::time::Duration::from_millis(5));

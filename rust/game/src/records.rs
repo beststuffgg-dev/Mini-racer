@@ -40,6 +40,9 @@ fn section(event: Event, car: Model) -> String {
     if event.course != Course::Stage {
         stage = format!("{}-{stage}", course_id(event.course));
     }
+    if !event.at_usual_time() {
+        stage += if event.night { "-night" } else { "-day" };
+    }
     if car == Model::RALLY_HATCH {
         return stage;
     }

@@ -5,7 +5,7 @@ use racer_core::field::{NAMES, RIVALS};
 use racer_core::track::Course;
 
 use crate::records::{Times, format_time};
-use crate::settings::{course_name, season_name, thousands};
+use crate::settings::{setting, thousands};
 use crate::stage::Stage;
 
 /// One line of a table.
@@ -44,10 +44,10 @@ impl Results {
             earned += &format!(", repairs {}", thousands(payout.repairs));
         }
         earned += &format!(". You have {} credits.", thousands(credits));
-        if let Some(next) = payout.opened {
-            let event = next.event();
-            let (kind, season) = (course_name(event.course), season_name(event.season));
-            earned += &format!(" {kind} in {season} is open.");
+        if !payout.opened.is_empty() {
+            let named = |next: &Entry| setting(next.event());
+            let opened: Vec<String> = payout.opened.iter().map(named).collect();
+            earned += &format!("\nNow open: {}.", opened.join(" and "));
         }
         self.earned = earned;
     }

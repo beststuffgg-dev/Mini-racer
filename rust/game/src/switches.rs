@@ -27,6 +27,9 @@ pub struct Switches {
     pub inside: bool,
     /// Start with the view over the bonnet.
     pub bonnet: bool,
+    /// For the pictures on the cards in the menus: the car from the front, with
+    /// nothing drawn over it.
+    pub portrait: bool,
     /// Raises the eye while looking that way.
     pub above: f32,
     pub course: Option<Course>,
@@ -37,6 +40,8 @@ pub struct Switches {
     pub start_at: Option<f32>,
     /// An event of the career, by number.
     pub entry: Option<Entry>,
+    /// At another time of day than usual.
+    pub unusual: bool,
 }
 
 impl Switches {
@@ -54,8 +59,10 @@ impl Switches {
                 "--above" => switches.above = value.parse().unwrap_or(0.0),
                 "--inside" => switches.inside = true,
                 "--bonnet" => switches.bonnet = true,
+                "--portrait" => switches.portrait = true,
                 "--stats" => switches.stats = true,
                 "--orbit" => switches.orbit = true,
+                "--unusual" => switches.unusual = true,
                 "--touch" => switches.touch = true,
                 "--low" => switches.quality = Some(Quality::Low),
                 "--medium" => switches.quality = Some(Quality::Medium),
@@ -92,6 +99,15 @@ impl Switches {
     /// Takes the camera for a look around, if one was asked for.
     pub fn point_camera(&self, camera: &mut Gd<Camera3D>, shot: &Shot) -> bool {
         let (pos, rot) = shot.place();
+        if self.portrait {
+            let ahead = rot * Vec3::NEG_Z;
+            let flat = Vec3::new(ahead.x, 0.0, ahead.z).normalize_or_zero();
+            let aside = flat.cross(Vec3::Y);
+            let eye = pos + flat * 6.6 - aside * 3.1 + Vec3::Y * 0.8;
+            camera.set_fov(52.0);
+            camera.look_at_from_position(vector(eye), vector(pos + Vec3::Y * 0.5));
+            return true;
+        }
         if self.orbit {
             // Looking one way as well holds the camera still, close to the car.
             let (angle, away, up) = if self.look == 0.0 {

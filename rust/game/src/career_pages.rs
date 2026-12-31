@@ -5,7 +5,7 @@ use godot::builtin::Side;
 use godot::classes::control::{LayoutPreset, MouseFilter};
 use godot::classes::{Button, ColorRect, Control, Label};
 use godot::prelude::*;
-use racer_core::career::{Career, Entry, SEASONS, rival_rating};
+use racer_core::career::{Career, EVENTS, Entry, SEASONS, rival_rating};
 use racer_core::figures::Figures;
 use racer_core::garage::{Model, PAINTS};
 use racer_core::parts::{Fitted, Slot};
@@ -13,24 +13,41 @@ use racer_core::roster::Class;
 use racer_core::track::Course;
 
 use crate::bars::{self, Bars};
+use crate::cards::{Card, cards, on_show, picture_of, typical};
 use crate::menu::{Choice, Row, mark, row};
 use crate::records::format_time;
 use crate::results::ordinal;
-use crate::settings::{conditions, rules, season_name, thousands};
+use crate::settings::{conditions, course_name, rules, season_name, setting, thousands};
 
 /// The most parts there are for one slot.
 const OPTIONS: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
 
+/// Where to look at cars.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Lot {
+    /// Those the player has.
+    Garage,
+    /// All there are.
+    Shop,
+}
+
+impl Lot {
+    const ALL: [Lot; 2] = [Lot::Garage, Lot::Shop];
+}
+
 pub struct CareerPages {
     root: Gd<Control>,
-    kinds: Row<Course>,
-    steps: Row<usize>,
+    kinds: Vec<(Course, Card)>,
+    steps: Vec<(usize, Card)>,
+    lots: Vec<(Lot, Card)>,
+    times: Row<bool>,
     classes: Row<Class>,
     paints: Row<usize>,
     slots: Row<Slot>,
     options: Row<usize>,
     /// The event looked at.
     pub entry: Entry,
+    pub lot: Lot,
     /// The part looked at.
     pub slot: Slot,
     pub option: usize,
@@ -40,20 +57,35 @@ impl CareerPages {
     pub fn new(root: &Gd<Control>, connect: impl Fn(&Gd<Button>, Choice) + Copy) -> CareerPages {
         let paint_numbers: [usize; PAINTS.len()] = std::array::from_fn(|i| i);
         let pages = CareerPages {
-            kinds: row(
+            kinds: cards(&row(
                 root,
                 "%CareerKinds",
                 &Course::ALL,
                 Choice::EntryKind,
                 connect,
-            ),
-            steps: row(
+            )),
+            steps: cards(&row(
                 root,
                 "%CareerSeasons",
                 &[0, 1, 2, 3],
                 Choice::EntryStep,
                 connect,
+            )),
+            lots: cards(&row(
+                root,
+                "%CarsPlaces",
+                &Lot::ALL,
+                Choice::OpenLot,
+                connect,
+            )),
+            times: row(
+                root,
+                "%CareerTimes",
+                &[false, true],
+                Choice::EntryNight,
+                connect,
             ),
+            lot: Lot::Garage,
             classes: row(root, "%Classes", &Class::ALL, Choice::Class, connect),
             paints: row(root, "%Paints", &paint_numbers, Choice::Paint, connect),
             slots: row(root, "%Slots", &Slot::ALL, Choice::Slot, connect),
@@ -98,13 +130,22 @@ impl CareerPages {
         button.set_disabled(!works);
     }
 
-    pub fn pick_kind(&mut self, course: Course) {
-        let step = self.entry.step();
-        self.entry = Entry::of(course, step);
+    /// Goes to the seasons of a kind, with the next event to win picked.
+    pub fn pick_kind(&mut self, course: Course, career: &Career) {
+        self.entry = career.next_up(course);
     }
 
     pub fn pick_step(&mut self, step: usize) {
-        self.entry = Entry::of(self.entry.event().course, step);
+        self.entry = Entry::of(self.entry.event().course, step, self.entry.is_second());
+    }
+
+    pub fn pick_time(&mut self, night: bool) {
+        let event = self.entry.event();
+        self.entry = Entry::of(
+            event.course,
+            self.entry.step(),
+            night != event.course.is_nocturnal(),
+        );
     }
 
     /// Looks at one slot, starting with the part that is fitted.
@@ -119,53 +160,103 @@ impl CareerPages {
         for label in [
             "%Purse",
             "%CareerPurse",
+            "%EventsPurse",
+            "%CarsPurse",
             "%CarPurse",
             "%PartsPurse",
             "%SlotPurse",
         ] {
             self.write(label, &purse);
         }
+        self.show_kinds(career);
         self.show_events(career, career.ready_car(car));
+        self.show_lots(career);
         self.show_garage(career, car);
         self.show_parts(career, car);
+    }
+
+    /// Puts pictures on the cards of the page that is open.
+    pub fn hang_pictures(&mut self) {
+        if on_show(&self.root, "Career") {
+            for (course, card) in &mut self.kinds {
+                card.put_on(typical(*course));
+            }
+        }
+        if on_show(&self.root, "Events") {
+            let picked = self.entry.event();
+            for (step, card) in &mut self.steps {
+                let entry = Entry::of(picked.course, *step, self.entry.is_second());
+                card.put_on(&picture_of(entry.event()));
+            }
+        }
+        if on_show(&self.root, "Cars") {
+            for (lot, card) in &mut self.lots {
+                card.put_on(match lot {
+                    Lot::Garage => "garage",
+                    Lot::Shop => "shop",
+                });
+            }
+        }
+    }
+
+    fn show_kinds(&mut self, career: &Career) {
+        let title = format!("Career, {} of {EVENTS} won", career.wins());
+        self.write("%CareerTitle", &title);
+        for (course, card) in &mut self.kinds {
+            let (won, all) = career.wins_in(*course);
+            card.write(course_name(*course), &format!("{won} of {all} won"));
+        }
+    }
+
+    fn show_lots(&mut self, career: &Career) {
+        let mine = career.garage().len();
+        for (lot, card) in &mut self.lots {
+            match lot {
+                Lot::Garage => {
+                    let cars = if mine == 1 { "car" } else { "cars" };
+                    card.write("Garage", &format!("Your {mine} {cars}, upgrades and paint"));
+                }
+                Lot::Shop => {
+                    let left = Model::COUNT - mine;
+                    card.write("Shop", &format!("{left} more cars to buy"));
+                }
+            }
+        }
     }
 
     fn show_events(&mut self, career: &Career, car: Model) {
         let entry = self.entry;
         let event = entry.event();
         let open = career.is_open(entry);
-        self.write(
-            "%CareerTitle",
-            &format!("Career, {} of 20 won", career.wins()),
-        );
-        mark(&mut self.kinds, &event.course);
-        mark(&mut self.steps, &entry.step());
-        for (step, button) in &mut self.steps {
-            let other = Entry::of(event.course, *step);
-            let state = match career.place(other) {
-                Some(place) => ordinal(place),
-                None if career.is_open(other) => "New".into(),
-                None => "Locked".into(),
-            };
-            button.set_text(&format!(
-                "{}\n{state}",
-                capital(season_name(SEASONS[*step]))
-            ));
+        self.write("%EventsTitle", course_name(event.course));
+        let state = |entry: Entry| match career.place(entry) {
+            Some(place) => ordinal(place),
+            None if career.is_open(entry) => "New".into(),
+            None => "Locked".into(),
+        };
+        for (step, card) in &mut self.steps {
+            let other = Entry::of(event.course, *step, entry.is_second());
+            card.write(&capital(season_name(SEASONS[*step])), &state(other));
+            card.mark(*step == entry.step(), !career.is_open(other));
         }
+        mark(&mut self.times, &event.night);
+        self.hang_pictures();
 
-        let about = conditions(event.course, event.season);
-        self.write("%CareerRules", &format!("{}\n{about}", rules(event.course)));
+        let about = conditions(event);
+        self.write("%CareerRules", &format!("{} {about}", rules(event.course)));
         let needed = ordinal(entry.place_needed());
         let prize = if open {
-            let next = entry.next().filter(|next| !career.is_open(*next));
-            let opens = next.map_or(String::new(), |next| {
-                let season = season_name(next.event().season);
-                format!(" {needed} or better opens {season}.")
-            });
+            let closed = entry.opens().filter(|next| !career.is_open(*next));
+            let closed: Vec<String> = closed.map(|next| setting(next.event())).collect();
+            let opens = if closed.is_empty() {
+                String::new()
+            } else {
+                format!(" {needed} or better opens {}.", closed.join(" and "))
+            };
             let half = if career.place(entry) == Some(1) { 2 } else { 1 };
             format!("1st pays {}.{opens}", thousands(entry.prize(1) / half))
         } else {
-            let before = entry.before().map_or("", |e| season_name(e.event().season));
+            let before = entry.before().map_or(String::new(), |e| setting(e.event()));
             format!("Finish {before} {needed} or better to open this.")
         };
         let mine = Figures::of(&career.spec(car)).rating();
@@ -180,7 +271,7 @@ impl CareerPages {
                 format!("Rivals rated {theirs:.0}. {name}, rated {mine:.0}.")
             }
         };
-        self.write("%CareerPrize", &format!("{prize}\n{against}"));
+        self.write("%CareerPrize", &format!("{against} {prize}"));
         self.set_button("%CareerGo", if open { "Race" } else { "Locked" }, open);
     }
 
@@ -189,8 +280,19 @@ impl CareerPages {
         let figures = Figures::of(&spec);
         self.write("%CarName", car.name());
         mark(&mut self.classes, &car.class());
-        let count = Model::of_class(car.class()).count();
-        self.write("%CarPlace", &format!("Car {} of {count}", car.place() + 1));
+        let shopping = self.lot == Lot::Shop;
+        let (place, count) = if shopping {
+            (car.place(), Model::of_class(car.class()).count())
+        } else {
+            let mine = career.garage();
+            let place = mine.iter().position(|other| *other == car);
+            (place.unwrap_or(0), mine.len())
+        };
+        let of = if shopping { "Shop" } else { "Your garage" };
+        self.write("%CarPlace", &format!("{of}, car {} of {count}", place + 1));
+        self.root
+            .get_node_as::<Control>("%ClassesGroove")
+            .set_visible(shopping);
         let drive = match spec.front_drive {
             0.0 => "Rear-wheel drive",
             front if front >= 1.0 => "Front-wheel drive",
@@ -218,8 +320,9 @@ impl CareerPages {
         }
         self.root
             .get_node_as::<Control>("%PaintsGroove")
-            .set_visible(owned.is_some());
+            .set_visible(!shopping);
         match owned {
+            Some(_) if shopping => self.set_button("%OpenParts", "See it in your garage", true),
             Some(_) => self.set_button("%OpenParts", "Upgrades", true),
             None => self.offer("%OpenParts", career.credits, car.price()),
         }

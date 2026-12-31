@@ -204,11 +204,12 @@ impl CarView {
             .collect();
 
         let headlights = if evening {
-            // Wet tarmac gives back less light than snow.
-            let energy = if event.course == Course::Street {
-                18.0
-            } else {
-                9.0
+            // Dark ground gives back less light than snow.
+            let energy = match (event.course, season) {
+                (Course::Street, _) => 18.0,
+                (_, Season::Winter) if event.night => 12.0,
+                (_, Season::Winter) => 9.0,
+                _ => 60.0,
             };
             add_headlights(&mut root, shape.lamps(), energy, quality)
         } else {
@@ -570,7 +571,8 @@ fn beam() -> Gd<MeshInstance3D> {
                 .extend([a, a + 1, a + row + 1, a, a + row + 1, a + row]);
         }
     }
-    let material = convert::shader_material("res://shaders/beam.gdshader");
+    let mut material = convert::shader_material("res://shaders/beam.gdshader");
+    material.set_shader_parameter("forwards", &1.0f32.to_variant());
     let mut shape = ArrayMesh::new_gd();
     add_surface(&mut shape, &cone, &material.upcast());
     let mut node = MeshInstance3D::new_alloc();

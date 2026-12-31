@@ -2,21 +2,23 @@
 //! covers a paused or finished race.
 
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit, Os};
+use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use racer_core::garage::Model;
 use racer_core::parts::Slot;
 use racer_core::roster::Class;
-use racer_core::track::{Course, Season};
+use racer_core::track::{Course, Event, Season};
 
-use crate::career_pages::CareerPages;
+use crate::career_pages::{CareerPages, Lot};
 use crate::crash::Report;
 use crate::look;
 use crate::race::Race;
 use crate::radio::Playing;
 use crate::results::{Line, Results};
-use crate::settings::{Loudness, Quality, Settings, conditions, rules};
+use crate::settings::{
+    Loudness, Quality, Resolution, Settings, Steering, Vibration, conditions, rules,
+};
 
 /// Something picked from the menu.
 #[derive(Clone, Copy)]
@@ -29,32 +31,42 @@ pub enum Choice {
     Restart,
     NewStage,
     Course(Course),
-    /// Look at the first car of a class that is owned, or else its first.
+    /// Look at the first car of a class that is for sale, or else its first.
     Class(Class),
-    /// Look at another car of the class, so many places on.
+    /// Look at another car, so many places on.
     StepCar(isize),
     Season(Season),
+    Night(bool),
     /// Open the pages of the race, the car and the settings.
     PickRace,
-    PickCar,
+    OpenCars,
+    OpenLot(Lot),
     OpenCareer,
     /// To the career's page from the end of a race.
     ToCareer,
     EntryKind(Course),
     EntryStep(usize),
-    /// The upgrades of a car that is owned, or else buys it.
+    EntryNight(bool),
+    /// The upgrades of a car in the garage. In the shop it buys the car, or
+    /// goes to see it in the garage.
     CarAction,
     Paint(usize),
     Slot(Slot),
     Part(usize),
     Fit,
     Settings,
+    SettingsTab(Tab),
     Quality(Quality),
+    Resolution(Resolution),
     MotionBlur(bool),
     /// Tune the radio to another station, so many places on.
     StepStation(isize),
     Music(Loudness),
     Effects(Loudness),
+    Vibration(Vibration),
+    Steering(Steering),
+    /// Whether to steer with the right hand.
+    Swapped(bool),
     /// Leave one of those pages.
     Back,
     CopyReport,
@@ -63,12 +75,35 @@ pub enum Choice {
     Quit,
 }
 
+/// Parts of the settings.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Picture,
+    Sound,
+    Controls,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Picture, Tab::Sound, Tab::Controls];
+
+    /// What holds its rows.
+    fn node(self) -> &'static str {
+        ["%PictureRows", "%SoundRows", "%ControlsRows"][self as usize]
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Home,
+    /// The kinds of race.
     Career,
+    /// The seasons of one kind.
+    Events,
     Race,
-    Car,
+    /// The way to the garage and the shop.
+    Cars,
+    Garage,
+    Shop,
     Parts,
     Slot,
     Settings,
@@ -77,11 +112,14 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 9] = [
+    const ALL: [Page; 12] = [
         Page::Home,
         Page::Career,
+        Page::Events,
         Page::Race,
-        Page::Car,
+        Page::Cars,
+        Page::Garage,
+        Page::Shop,
         Page::Parts,
         Page::Slot,
         Page::Settings,
@@ -93,9 +131,11 @@ impl Page {
     fn nodes(self) -> (&'static str, &'static str) {
         match self {
             Page::Home => ("Home", "%OpenCareer"),
-            Page::Career => ("Career", "%CareerGo"),
+            Page::Career => ("Career", "%CareerKinds/Stage"),
+            Page::Events => ("Events", "%CareerGo"),
             Page::Race => ("Race", "%QuickGo"),
-            Page::Car => ("Car", "%CarDone"),
+            Page::Cars => ("Cars", "%CarsPlaces/Garage"),
+            Page::Garage | Page::Shop => ("Car", "%NextCar"),
             Page::Parts => ("Parts", "%PartsDone"),
             Page::Slot => ("Slot", "%SlotDone"),
             Page::Settings => ("Settings", "%SettingsDone"),
@@ -122,6 +162,12 @@ pub struct Menu {
     code: Gd<LineEdit>,
     courses: Row<Course>,
     seasons: Row<Season>,
+    times: Row<bool>,
+    tabs: Row<Tab>,
+    resolutions: Row<Resolution>,
+    vibrations: Row<Vibration>,
+    steerings: Row<Steering>,
+    sides: Row<bool>,
     qualities: Row<Quality>,
     blur: Row<bool>,
     music: Row<Loudness>,
@@ -146,6 +192,8 @@ impl Menu {
             ("%QuickGo", Choice::StartQuick),
             ("%CareerGo", Choice::StartEntry),
             ("%CareerDone", Choice::Back),
+            ("%EventsDone", Choice::Back),
+            ("%CarsDone", Choice::Back),
             ("%OpenParts", Choice::CarAction),
             ("%PartsDone", Choice::Back),
             ("%Fit", Choice::Fit),
@@ -153,7 +201,7 @@ impl Menu {
             ("%ToCareer", Choice::ToCareer),
             ("%NewStage", Choice::NewStage),
             ("%PickRace", Choice::PickRace),
-            ("%PickCar", Choice::PickCar),
+            ("%PickCar", Choice::OpenCars),
             ("%RaceDone", Choice::Back),
             ("%CarDone", Choice::Back),
             ("%LastCar", Choice::StepCar(-1)),
@@ -181,9 +229,6 @@ impl Menu {
             .connect_other(race, |race: &mut Race, text| {
                 race.enter_code(&text.to_string());
             });
-        // iPhone apps cannot close themselves.
-        root.get_node_as::<Control>("%Quit")
-            .set_visible(!Os::singleton().has_feature("ios"));
         if let Some(mut theme) = root.get_theme() {
             look::dress(&mut theme);
         }
@@ -193,6 +238,36 @@ impl Menu {
             code,
             courses: row(root, "%Courses", &Course::ALL, Choice::Course, connect),
             seasons: row(root, "%Seasons", &Season::ALL, Choice::Season, connect),
+            times: row(root, "%Times", &[false, true], Choice::Night, connect),
+            tabs: row(
+                root,
+                "%SettingsTabs",
+                &Tab::ALL,
+                Choice::SettingsTab,
+                connect,
+            ),
+            resolutions: row(
+                root,
+                "%Resolutions",
+                &Resolution::ALL,
+                Choice::Resolution,
+                connect,
+            ),
+            vibrations: row(
+                root,
+                "%Vibrations",
+                &Vibration::ALL,
+                Choice::Vibration,
+                connect,
+            ),
+            steerings: row(
+                root,
+                "%Steerings",
+                &Steering::ALL,
+                Choice::Steering,
+                connect,
+            ),
+            sides: row(root, "%Sides", &[false, true], Choice::Swapped, connect),
             qualities: row(root, "%Qualities", &Quality::ALL, Choice::Quality, connect),
             blur: row(root, "%Blur", &[false, true], Choice::MotionBlur, connect),
             music: row(root, "%Music", &Loudness::ALL, Choice::Music, connect),
@@ -227,11 +302,13 @@ impl Menu {
 
     fn open(&mut self, page: Page) {
         self.page = page;
-        for other in Page::ALL {
+        let shown = page.nodes().0;
+        for node in Page::ALL.map(|other| other.nodes().0) {
             self.root
-                .get_node_as::<Control>(other.nodes().0)
-                .set_visible(other == page);
+                .get_node_as::<Control>(node)
+                .set_visible(node == shown);
         }
+        self.career.hang_pictures();
         self.root.set_visible(true);
         self.root
             .get_node_as::<Control>(page.nodes().1)
@@ -241,8 +318,10 @@ impl Menu {
     /// The page to go back to from this one, if it was opened from another.
     fn below(&self) -> Option<Page> {
         match self.page {
-            Page::Career | Page::Race | Page::Car => Some(Page::Home),
-            Page::Parts => Some(Page::Car),
+            Page::Career | Page::Race | Page::Cars => Some(Page::Home),
+            Page::Events => Some(Page::Career),
+            Page::Garage | Page::Shop => Some(Page::Cars),
+            Page::Parts => Some(Page::Garage),
             Page::Slot => Some(Page::Parts),
             Page::Settings => Some(self.under),
             Page::Home | Page::Paused | Page::Results => None,
@@ -256,7 +335,7 @@ impl Menu {
             .set_visible(false);
         let changing = match self.page {
             Page::Settings => self.under == Page::Home,
-            page => page == Page::Career,
+            page => page == Page::Events,
         };
         let left_at = self.left_at.take();
         self.open(if changing { self.page } else { Page::Home });
@@ -267,7 +346,7 @@ impl Menu {
 
     /// Makes the career the page to open once the main menu is back.
     pub fn come_back_to_career(&mut self) {
-        self.page = Page::Career;
+        self.page = Page::Events;
     }
 
     pub fn open_paused(&mut self, name: &str) {
@@ -326,6 +405,7 @@ impl Menu {
         } else {
             (SizeFlags::SHRINK_CENTER, SizeFlags::SHRINK_CENTER)
         };
+        self.show_tab(Tab::Picture);
         let mut page = self.root.get_node_as::<Control>("Settings");
         page.set_h_size_flags(across);
         page.set_v_size_flags(down);
@@ -336,12 +416,32 @@ impl Menu {
         self.open(Page::Race);
     }
 
-    pub fn open_car(&mut self) {
-        self.open(Page::Car);
+    pub fn open_cars(&mut self) {
+        self.open(Page::Cars);
+    }
+
+    pub fn open_lot(&mut self) {
+        self.open(match self.career.lot {
+            Lot::Garage => Page::Garage,
+            Lot::Shop => Page::Shop,
+        });
     }
 
     pub fn open_career(&mut self) {
         self.open(Page::Career);
+    }
+
+    pub fn open_events(&mut self) {
+        self.open(Page::Events);
+    }
+
+    pub fn show_tab(&mut self, tab: Tab) {
+        mark(&mut self.tabs, &tab);
+        for other in Tab::ALL {
+            self.root
+                .get_node_as::<Control>(other.node())
+                .set_visible(other == tab);
+        }
     }
 
     pub fn open_parts(&mut self) {
@@ -391,16 +491,22 @@ impl Menu {
         self.code.select_all();
     }
 
-    pub fn show_settings(&mut self, settings: &Settings) {
+    /// `event` is the race that a quick start leads to.
+    pub fn show_settings(&mut self, settings: &Settings, event: Event) {
         mark(&mut self.courses, &settings.course);
         mark(&mut self.seasons, &settings.season);
+        mark(&mut self.times, &settings.night);
+        mark(&mut self.resolutions, &settings.resolution);
+        mark(&mut self.vibrations, &settings.vibration);
+        mark(&mut self.steerings, &settings.steering);
+        mark(&mut self.sides, &settings.swapped);
         mark(&mut self.qualities, &settings.quality);
         mark(&mut self.blur, &settings.motion_blur);
         mark(&mut self.music, &settings.music);
         mark(&mut self.effects, &settings.effects);
 
-        let about = conditions(settings.course, settings.season);
-        self.write("%Rules", &format!("{}\n{about}", rules(settings.course)));
+        let about = conditions(event);
+        self.write("%Rules", &format!("{}\n{about}", rules(event.course)));
     }
 
     /// Shows what the radio plays.

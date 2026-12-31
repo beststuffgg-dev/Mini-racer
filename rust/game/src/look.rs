@@ -105,6 +105,10 @@ pub fn dress(theme: &mut Gd<Theme>) {
     for state in ["normal", "hover"] {
         theme.set_stylebox(state, "Choice", &empty);
     }
+    // Cards draw themselves.
+    for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"] {
+        theme.set_stylebox(state, "Card", &StyleBoxEmpty::new_gd());
+    }
     let ringed = Glass {
         rim: 0.9,
         ..pill([0.34, 0.22, 0.08], 0.7)
