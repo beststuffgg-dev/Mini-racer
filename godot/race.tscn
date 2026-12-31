@@ -139,6 +139,11 @@ unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 25
 
+[node name="Report" type="Button" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
+visible = false
+text = "Copy crash report"
+
 [node name="Go" type="Button" parent="UI/Menu/Panel/Items"]
 unique_name_in_owner = true
 theme_type_variation = &"Main"

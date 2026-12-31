@@ -1,16 +1,26 @@
 //! Notices that the game crashed while starting, so that it can go easier on
 //! the device the next time and say what happened.
 
-use godot::classes::{ConfigFile, Engine, Os, ProjectSettings};
+use godot::classes::{ConfigFile, Engine, Os, ProjectSettings, RenderingServer};
 use godot::obj::Singleton;
 use godot::prelude::*;
+use racer_core::tombstone;
 
 const FILE: &str = "user://starting.cfg";
+/// Reports get long.
+const MOST_CRASHES: usize = 3;
 const READING: &str = "reading the crash report";
 /// Seconds of running well after which a start counts as a success.
 const SAFE_AFTER: f32 = 20.0;
 /// How often one version may crash before preparing the graphics is skipped.
 const LAST_STRAW: i64 = 2;
+
+/// What to tell the player about a crash.
+pub struct Report {
+    pub message: String,
+    /// Android's own record, for whoever is going to fix it.
+    pub android: Option<String>,
+}
 
 pub struct Lookout {
     /// Crashes of this version so far.
@@ -55,7 +65,7 @@ impl Lookout {
     }
 
     /// Tells the player about a crash, once, if there was one.
-    pub fn report(&mut self) -> Option<String> {
+    pub fn report(&mut self) -> Option<Report> {
         let step = self.crashed_while.take();
         if step.is_none() && !std::mem::take(&mut self.first_run) {
             return None;
@@ -68,14 +78,13 @@ impl Lookout {
         } else {
             android_report()
         };
-        let Some(step) = step else {
+        let message = match step {
+            Some(step) => format!("It crashed last time while {step}. Graphics are set to low."),
             // Android remembers what happened to the version before this one.
-            return android.map(|report| format!("Before this update it crashed: {report}."));
+            None if android.is_some() => "It crashed before this update.".into(),
+            None => return None,
         };
-        let android = android.map_or(String::new(), |report| format!(" ({report})"));
-        Some(format!(
-            "It crashed last time while {step}{android}. Graphics are now set to low."
-        ))
+        Some(Report { message, android })
     }
 
     /// Writes down what is about to be done, in case it is the last thing.
@@ -120,7 +129,7 @@ fn version() -> String {
         .to_string()
 }
 
-/// What Android noted down about how the game last ended.
+/// What Android noted down about the latest crashes.
 fn android_report() -> Option<String> {
     if !Os::singleton().has_feature("android") {
         return None;
@@ -140,24 +149,49 @@ fn android_report() -> Option<String> {
     )?;
     // Newest first. Most are nothing to worry about, such as being closed.
     let count = ends.try_call("size", &[]).ok()?.try_to::<i64>().ok()?;
-    let (mut end, reason) = (0..count).find_map(|i| {
-        let mut end = ask(&mut ends, "get", &[i.to_variant()])?;
-        let reason = match number(&mut end, "getReason")? {
-            3 => "out of memory",
-            4 => "Java crash",
-            5 => "native crash",
-            6 => "not responding",
-            _ => return None,
-        };
-        Some((end, reason))
-    })?;
-    let status = number(&mut end, "getStatus")?;
-    let memory = number(&mut end, "getPss")? / 1024;
-    let place = ask(&mut end, "getTraceInputStream", &[])
+    let crashes: Vec<String> = (0..count)
+        .filter_map(|i| describe_end(&mut ask(&mut ends, "get", &[i.to_variant()])?))
+        .take(MOST_CRASHES)
+        .collect();
+    if crashes.is_empty() {
+        return None;
+    }
+    let graphics = RenderingServer::singleton();
+    Some(format!(
+        "Mini Racer {}, {} {}\n\n{}",
+        version(),
+        graphics.get_video_adapter_name(),
+        graphics.get_video_adapter_api_version(),
+        crashes.join("\n")
+    ))
+}
+
+/// `None` if the game did not crash that time.
+fn describe_end(end: &mut Gd<Object>) -> Option<String> {
+    const NATIVE: i64 = 5;
+    let reason = number(end, "getReason")?;
+    let name = match reason {
+        3 => "Out of memory",
+        4 => "Java crash",
+        NATIVE => "Native crash",
+        6 => "Not responding",
+        _ => return None,
+    };
+    let status = number(end, "getStatus").unwrap_or(0);
+    let when = number(end, "getTimestamp").unwrap_or(0) / 1000;
+    let record = ask(end, "getTraceInputStream", &[])
         .and_then(|mut trace| trace.try_call("readAllBytes", &[]).ok())
         .and_then(|bytes| bytes.try_to::<PackedByteArray>().ok())
-        .map_or(String::new(), |bytes| libraries(bytes.as_slice()));
-    Some(format!("{reason} {status}, {memory} MB{place}"))
+        .unwrap_or_default();
+    let details = if reason == NATIVE {
+        tombstone::describe(record.as_slice())
+    } else {
+        String::from_utf8_lossy(record.as_slice())
+            .chars()
+            .take(4000)
+            .collect()
+    };
+    Some(format!("{name} {status} at {when}\n{details}"))
 }
 
 fn ask(object: &mut Gd<Object>, method: &str, args: &[Variant]) -> Option<Gd<Object>> {
@@ -166,43 +200,4 @@ fn ask(object: &mut Gd<Object>, method: &str, args: &[Variant]) -> Option<Gd<Obj
 
 fn number(object: &mut Gd<Object>, method: &str) -> Option<i64> {
     object.try_call(method, &[]).ok()?.try_to().ok()
-}
-
-/// The first few libraries named in a crash record, which start with where it
-/// happened. The record is binary, with readable names in it.
-fn libraries(record: &[u8]) -> String {
-    let mut found: Vec<String> = Vec::new();
-    for word in record.split(|b| !b.is_ascii_graphic()) {
-        let word = String::from_utf8_lossy(word);
-        let Some(end) = word.find(".so") else {
-            continue;
-        };
-        let name = word[..end]
-            .rsplit('/')
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        if !name.is_empty() && !found.contains(&name) {
-            found.push(name);
-        }
-        if found.len() == 4 {
-            break;
-        }
-    }
-    if found.is_empty() {
-        return String::new();
-    }
-    format!(", in {}", found.join(", "))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_library_names_in_a_binary_record() {
-        let record = b"\x0a\x12/vendor/lib64/hw/vulkan.powervr.so\x00\x01\x02/system/lib64/libc.so\x08\xff/vendor/lib64/hw/vulkan.powervr.so\x00";
-        assert_eq!(libraries(record), ", in vulkan.powervr, libc");
-        assert_eq!(libraries(b"\x00\xffnothing"), "");
-    }
 }

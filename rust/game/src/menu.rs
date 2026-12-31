@@ -2,11 +2,14 @@
 //! panel and show different rows of it.
 
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, Control, HBoxContainer, Label, LineEdit, PanelContainer};
+use godot::classes::{
+    Button, Control, DisplayServer, HBoxContainer, Label, LineEdit, PanelContainer,
+};
 use godot::prelude::*;
 use racer_core::garage::Model;
 use racer_core::track::{Course, Season};
 
+use crate::crash::Report;
 use crate::look;
 use crate::race::Race;
 use crate::settings::Settings;
@@ -23,6 +26,7 @@ pub enum Choice {
     Season(Season),
     Quality,
     MotionBlur,
+    CopyReport,
     MainMenu,
     Quit,
 }
@@ -48,6 +52,9 @@ pub struct Menu {
     seasons: Vec<(Season, Gd<Button>)>,
     quality: Gd<Button>,
     blur: Gd<Button>,
+    /// Copies what is known about a crash.
+    report_button: Gd<Button>,
+    report: String,
     main: Gd<Button>,
     quit: Gd<Button>,
     /// The button to go back to once a stage has been rebuilt.
@@ -99,6 +106,8 @@ impl Menu {
             seasons: Season::ALL.into_iter().zip(seasons).collect(),
             quality: button("%Quality", Choice::Quality),
             blur: button("%Blur", Choice::MotionBlur),
+            report_button: button("%Report", Choice::CopyReport),
+            report: String::new(),
             main: button("%MainMenu", Choice::MainMenu),
             quit: button("%Quit", Choice::Quit),
             left_at: None,
@@ -124,6 +133,7 @@ impl Menu {
         self.details.set_text(details);
         self.go.set_text(if at_title { "Drive" } else { "Resume" });
         self.logo.set_visible(at_title);
+        self.report_button.set_visible(false);
         self.title.set_visible(!at_title);
         self.go.set_visible(occasion != Occasion::Over);
         self.restart.set_visible(!at_title);
@@ -150,10 +160,17 @@ impl Menu {
             .grab_focus();
     }
 
-    pub fn tell_of_crash(&mut self, report: &str) {
-        self.details.set_text(report);
-        // There is no room for both.
+    pub fn tell_of_crash(&mut self, crash: Report) {
+        self.details.set_text(&crash.message);
+        self.report_button.set_visible(crash.android.is_some());
+        self.report = crash.android.unwrap_or_default();
+        // There is no room for everything.
         self.logo.set_visible(false);
+    }
+
+    pub fn copy_report(&mut self) {
+        DisplayServer::singleton().clipboard_set(&self.report);
+        self.report_button.set_text("Copied, ready to paste");
     }
 
     pub fn show_code(&mut self, code: &str) {

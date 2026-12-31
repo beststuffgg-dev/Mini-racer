@@ -291,6 +291,7 @@ impl Race {
                 self.settings.motion_blur = !self.settings.motion_blur;
                 self.settings_changed();
             }
+            Choice::CopyReport => self.menu().copy_report(),
             Choice::MainMenu => {
                 self.at_title = true;
                 self.load(self.seed);
@@ -526,7 +527,7 @@ impl Race {
             self.lookout.step("showing the menu");
             self.menu().open(Occasion::Title, "", &details);
             if let Some(crash) = crash {
-                self.menu().tell_of_crash(&crash);
+                self.menu().tell_of_crash(crash);
             }
         } else {
             self.line_up();

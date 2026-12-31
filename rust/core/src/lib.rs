@@ -21,6 +21,7 @@ pub mod scenery;
 pub mod shade;
 pub mod sound;
 pub mod texture;
+pub mod tombstone;
 pub mod track;
 pub mod tree;
 pub mod vehicle;
