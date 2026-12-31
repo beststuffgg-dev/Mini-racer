@@ -25,7 +25,7 @@ void fragment() {
 	vec3 colour = texture(picture, (UV - 0.5) * part + 0.5).rgb;
 	colour = mix(colour, vec3(dot(colour, vec3(0.3, 0.55, 0.15))) * 0.4, locked);
 	float below = size.y - at.y;
-	colour = mix(colour, vec3(0.05, 0.04, 0.032), 0.88 * smoothstep(150.0, 40.0, below));
+	colour = mix(colour, vec3(0.05, 0.04, 0.032), 0.88 * smoothstep(130.0, 35.0, below));
 	vec2 past = abs(at - size * 0.5) - size * 0.5 + ROUND;
 	float edge = length(max(past, 0.0)) + min(max(past.x, past.y), 0.0) - ROUND;
 	float rim = smoothstep(-5.0, -4.0, edge);

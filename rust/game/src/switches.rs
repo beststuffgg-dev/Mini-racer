@@ -103,9 +103,13 @@ impl Switches {
             let ahead = rot * Vec3::NEG_Z;
             let flat = Vec3::new(ahead.x, 0.0, ahead.z).normalize_or_zero();
             let aside = flat.cross(Vec3::Y);
-            let eye = pos + flat * 6.6 - aside * 3.1 + Vec3::Y * 0.8;
-            camera.set_fov(52.0);
-            camera.look_at_from_position(vector(eye), vector(pos + Vec3::Y * 0.5));
+            // Larger cars are seen from further away, so that all of them fit
+            // on a card. The car is above the middle, clear of the words.
+            let half = shot.car.spec.half_size;
+            let away = (half.x + half.z) * 0.42;
+            let eye = pos + (flat * 6.6 - aside * 3.1) * away + Vec3::Y * 0.9;
+            camera.set_fov(29.0);
+            camera.look_at_from_position(vector(eye), vector(pos + flat * 0.4));
             return true;
         }
         if self.orbit {

@@ -422,28 +422,36 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(170, 0)
 text = "Back"
 
-[node name="CareerKinds" type="HBoxContainer" parent="UI/Menu/Career/Items"]
+[node name="CareerKinds" type="VBoxContainer" parent="UI/Menu/Career/Items"]
 unique_name_in_owner = true
 size_flags_vertical = 3
 theme_override_constants/separation = 16
 
-[node name="Stage" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
+[node name="Upper" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerKinds"]
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="Stage" type="Button" parent="UI/Menu/Career/Items/CareerKinds/Upper"]
 size_flags_horizontal = 3
 theme_type_variation = &"Card"
 
-[node name="Circuit" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
+[node name="Circuit" type="Button" parent="UI/Menu/Career/Items/CareerKinds/Upper"]
 size_flags_horizontal = 3
 theme_type_variation = &"Card"
 
-[node name="Offroad" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
+[node name="Offroad" type="Button" parent="UI/Menu/Career/Items/CareerKinds/Upper"]
 size_flags_horizontal = 3
 theme_type_variation = &"Card"
 
-[node name="Street" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
+[node name="Lower" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerKinds"]
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="Street" type="Button" parent="UI/Menu/Career/Items/CareerKinds/Lower"]
 size_flags_horizontal = 3
 theme_type_variation = &"Card"
 
-[node name="Drag" type="Button" parent="UI/Menu/Career/Items/CareerKinds"]
+[node name="Drag" type="Button" parent="UI/Menu/Career/Items/CareerKinds/Lower"]
 size_flags_horizontal = 3
 theme_type_variation = &"Card"
 

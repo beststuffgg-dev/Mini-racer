@@ -131,7 +131,7 @@ impl Page {
     fn nodes(self) -> (&'static str, &'static str) {
         match self {
             Page::Home => ("Home", "%OpenCareer"),
-            Page::Career => ("Career", "%CareerKinds/Stage"),
+            Page::Career => ("Career", "%CareerKinds/Upper/Stage"),
             Page::Events => ("Events", "%CareerGo"),
             Page::Race => ("Race", "%QuickGo"),
             Page::Cars => ("Cars", "%CarsPlaces/Garage"),
@@ -534,7 +534,12 @@ pub fn row<T: Copy>(
     choice: impl Fn(T) -> Choice,
     connect: impl Fn(&Gd<Button>, Choice),
 ) -> Row<T> {
-    let nodes = root.get_node_as::<Control>(name).get_children();
+    // They may be in several lines, one below the other.
+    let nodes = root
+        .get_node_as::<Control>(name)
+        .find_children_ex("*")
+        .type_("Button")
+        .done();
     assert_eq!(nodes.len(), values.len(), "buttons in {name}");
     values
         .iter()

@@ -10,16 +10,17 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$root/godot/pictures"
 
-# take NAME SWITCH…: one square picture.
+# take NAME SWITCH…: one picture. Godot records in the shape of the project's
+# window, 16:9. The menu cuts off what does not fit on a card.
 take() {
   local name="$1"
   shift
   mkdir "$work/$name"
   xvfb-run -a -s "-screen 0 1280x720x24" godot --path "$root/godot" --rendering-method mobile \
-    --resolution 720x720 --write-movie "$work/$name/f.png" --fixed-fps 30 --quit-after "${FRAMES:-70}" \
+    --resolution 1280x720 --write-movie "$work/$name/f.png" --fixed-fps 30 --quit-after "${FRAMES:-70}" \
     -- --demo --high --portrait "$@" > "$work/$name.log" 2>&1
   ffmpeg -v error -y -i "$(find "$work/$name" -name '*.png' | sort | tail -1)" \
-    -vf scale=512:512 -quality 82 "$root/godot/pictures/$name.webp"
+    -vf scale=-2:512 -quality 82 "$root/godot/pictures/$name.webp"
   rm -r "${work:?}/$name"
   echo "$name"
 }
