@@ -113,6 +113,7 @@ pub fn dress(theme: &mut Gd<Theme>) {
         ("Button", "normal", button),
         ("Button", "hover", pill([0.44, 0.35, 0.25], 0.65)),
         ("Button", "pressed", pill([0.03, 0.025, 0.02], 0.75)),
+        ("Button", "disabled", pill([0.03, 0.025, 0.02], 0.45)),
         ("Choice", "pressed", ringed),
         ("Choice", "hover_pressed", ringed),
         ("Main", "normal", pill(GOLD, 0.95)),

@@ -8,10 +8,10 @@ use godot::classes::{ArrayMesh, Material, MultiMesh, MultiMeshInstance3D, Shader
 use godot::prelude::*;
 use racer_core::glam::{Vec2, Vec3};
 use racer_core::scenery::{Plant, Scenery, Shrub, Species, TREE_VARIANTS, Tree};
-use racer_core::shade::Outline;
+use racer_core::stock::{self, Woods};
 use racer_core::texture;
 use racer_core::track::Season;
-use racer_core::tree::{self, Detail, TreeMesh, grass_clump, picture_cards};
+use racer_core::tree::{self, grass_clump, picture_cards};
 
 use crate::convert::{self, add_surface, vector};
 use crate::effects::UNREFLECTED;
@@ -116,48 +116,40 @@ fn leaf_glow(species: Species, season: Season) -> Color {
     }
 }
 
-/// Plants the woods. Returns every kind of tree's outline, for its shadow.
+/// Plants the woods.
 pub fn add_trees(
     root: &mut Gd<Node3D>,
     scenery: &Scenery,
+    woods: &Woods,
     season: Season,
     quality: Quality,
-) -> Vec<Outline> {
+) {
     let winter = season == Season::Winter;
     let snow: f32 = if winter { 0.85 } else { 0.0 };
 
     let mut near = Vec::new();
     let mut middle = Vec::new();
-    let mut pictures = Vec::new();
-    let mut extents = Vec::new();
-    for species in Species::ALL {
-        let bark_image = tree::bark(species);
-        let bark: Gd<Material> = convert::material(Some(&bark_image), 0.95, 0.0).upcast();
-        let sprig = tree::sprig(species, season);
-        let wind = if species.evergreen() { 0.18 } else { 0.26 };
-        let mut leaves = foliage_material(&sprig, leaf_glow(species, season), wind);
-        if species.evergreen() {
+    for (kind, shapes) in woods.kinds.iter().zip(woods.shapes.chunks(TREE_VARIANTS)) {
+        let bark: Gd<Material> = convert::material(Some(&kind.bark), 0.95, 0.0).upcast();
+        let evergreen = kind.species.evergreen();
+        let wind = if evergreen { 0.18 } else { 0.26 };
+        let mut leaves = foliage_material(&kind.sprig, leaf_glow(kind.species, season), wind);
+        if evergreen {
             leaves.set_shader_parameter("snow", &snow.to_variant());
         }
         let leaves: Gd<Material> = leaves.upcast();
-        for variant in 0..TREE_VARIANTS {
-            for (detail, list) in [(Detail::Near, &mut near), (Detail::Middle, &mut middle)] {
-                let tree = TreeMesh::grow(species, variant, detail, season);
+        for shape in shapes {
+            for (tree, list) in [(&shape.near, &mut near), (&shape.middle, &mut middle)] {
                 let mut mesh = ArrayMesh::new_gd();
                 add_surface(&mut mesh, &tree.wood, &bark);
                 add_surface(&mut mesh, &tree.leaves, &leaves);
                 list.push(mesh);
-                if detail == Detail::Near {
-                    let parts = [(&tree.wood, &bark_image), (&tree.leaves, &sprig)];
-                    pictures.push(texture::picture(&parts, tree.extent(), 96, 192));
-                    extents.push(tree.extent());
-                }
             }
         }
     }
 
     let mut far_material = foliage_material(
-        &texture::Image::row(&pictures),
+        &woods.pictures,
         match season {
             Season::Spring => Color::from_rgb(0.12, 0.15, 0.05),
             Season::Summer => Color::from_rgb(0.08, 0.12, 0.03),
@@ -166,7 +158,7 @@ pub fn add_trees(
         },
         0.2,
     );
-    far_material.set_shader_parameter("pictures", &(pictures.len() as f32).to_variant());
+    far_material.set_shader_parameter("pictures", &(woods.shapes.len() as f32).to_variant());
     let far_material: Gd<Material> = far_material.upcast();
     // One unit card, stretched per tree to its picture's proportions, so that
     // every kind of tree in a chunk is drawn together.
@@ -177,7 +169,7 @@ pub fn add_trees(
         let (places, picture): (Vec<_>, Vec<_>) = trees
             .iter()
             .map(|(kind, plant)| {
-                let Vec2 { x: wide, y: tall } = extents[*kind];
+                let Vec2 { x: wide, y: tall } = woods.shapes[*kind].extent;
                 let place = stretched(plant, Vector3::new(wide, tall, wide));
                 (place, *kind as f32)
             })
@@ -229,10 +221,6 @@ pub fn add_trees(
         }
         add_pictures(root, trees, middle_to, bounds);
     }
-    let kinds = pictures.iter().zip(&extents);
-    kinds
-        .map(|(picture, extent)| Outline::new(picture, *extent))
-        .collect()
 }
 
 /// Trees by square of the map, each with its number in the picture strip.
@@ -251,13 +239,13 @@ pub fn add_grass(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quali
     for (plants, image) in [
         (
             &scenery.grass,
-            texture::grass_tuft as fn() -> texture::Image,
+            stock::grass_tuft as fn() -> &'static texture::Image,
         ),
-        (&scenery.flowers, texture::flower_tuft),
+        (&scenery.flowers, stock::flower_tuft),
     ] {
         if !plants.is_empty() {
             let reach = GRASS_VISIBLE * quality.detail_reach();
-            add_tufts(root, plants, &image(), season, reach);
+            add_tufts(root, plants, image(), season, reach);
         }
     }
 }
@@ -354,6 +342,7 @@ fn scatter(
 }
 
 /// The bushes on show, which a car can flatten.
+#[derive(Default)]
 pub struct Undergrowth {
     /// By number among the scenery's shrubs.
     bushes: HashMap<usize, Copy>,

@@ -288,9 +288,9 @@ fn damage_builds_up_until_the_engine_stops() {
     let scenery = Scenery::generate(&track);
     let mut car = Car::on_road(CarSpec::rally_hatch(), &track, track.start);
     let nose = racer_core::glam::Vec3::new(0.5, 0.0, -2.0);
-    car.damage.add(nose, 20.0 / 3.6, car.spec.half_size);
+    car.damage.add(nose, 20.0 / 3.6, &car.spec);
     assert!(car.damage.engine < 0.02, "{}", car.damage.engine);
-    car.damage.add(nose, 60.0 / 3.6, car.spec.half_size);
+    car.damage.add(nose, 60.0 / 3.6, &car.spec);
     assert!(
         (0.05..0.2).contains(&car.damage.engine),
         "{}",
@@ -299,7 +299,7 @@ fn damage_builds_up_until_the_engine_stops() {
     assert!(car.damage.wheels[1] > car.damage.wheels[0]);
     assert!(car.damage.wheels[3] < 0.02);
     for _ in 0..3 {
-        car.damage.add(nose, 120.0 / 3.6, car.spec.half_size);
+        car.damage.add(nose, 120.0 / 3.6, &car.spec);
     }
     assert!(car.damage.engine_dead());
     let flat_out = Controls {

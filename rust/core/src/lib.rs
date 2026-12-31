@@ -5,6 +5,7 @@
 //! seconds, kilograms and radians.
 
 pub mod car_model;
+pub mod career;
 pub mod circuit;
 pub mod city;
 pub mod city_model;
@@ -12,6 +13,7 @@ pub mod code;
 pub mod drag;
 pub mod driver;
 pub mod field;
+pub mod figures;
 pub mod garage;
 pub mod ghost;
 pub mod glass;
@@ -21,10 +23,12 @@ pub mod markings;
 pub mod mesh;
 pub mod neon;
 pub mod noise;
+pub mod parts;
 pub mod rng;
 pub mod scenery;
 pub mod shade;
 pub mod sound;
+pub mod stock;
 pub mod texture;
 pub mod tombstone;
 pub mod track;
@@ -40,4 +44,20 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
 pub fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// Works through `items` on every processor core, keeping their order.
+pub fn side_by_side<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let share = items.len().div_ceil(cores).max(1);
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = items
+            .chunks(share)
+            .map(|some| scope.spawn(|| some.iter().map(&work).collect::<Vec<_>>()))
+            .collect();
+        threads
+            .into_iter()
+            .flat_map(|thread| thread.join().expect("the work can always be done"))
+            .collect()
+    })
 }

@@ -1,6 +1,7 @@
 //! One drive along one road: what is on the road, and the rules of the race.
 
 use godot::prelude::*;
+use racer_core::career::Entry;
 use racer_core::drag::Gearbox;
 use racer_core::field::{Field, grid_place};
 use racer_core::garage::Model;
@@ -10,12 +11,13 @@ use racer_core::scenery::{Board, ObstacleKind, Scenery};
 use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT, Impact};
 
+use crate::assembly::Setup;
 use crate::car_view::CarView;
 use crate::finish::Finish;
 use crate::ghost_view::GhostView;
+use crate::plans::Plans;
 use crate::records::{self, Times};
 use crate::rivals::RivalViews;
-use crate::settings::Settings;
 use crate::trail::Trails;
 use crate::world::World;
 
@@ -37,6 +39,11 @@ pub enum Turn {
 pub struct Stage {
     /// Holds everything there is to see.
     pub root: Gd<Node3D>,
+    /// What it was built for.
+    setup: Setup,
+    /// Whose car is on show.
+    shown: Setup,
+    finish: Finish,
     pub event: Event,
     pub model: Model,
     pub track: Track,
@@ -69,23 +76,24 @@ pub struct Stage {
 
 impl Stage {
     /// `start_at` puts the car somewhere along the road, for testing.
-    pub fn build(event: Event, settings: &Settings, start_at: Option<f32>) -> Stage {
-        let model = settings.car;
-        let quality = settings.quality;
-        let track = Track::of(event);
-        let scenery = Scenery::generate(&track);
-        let world = World::build(event, &track, &scenery, quality);
-        let field = (event.course.rivals() > 0).then(|| Field::line_up(&track, model));
+    pub fn build(setup: Setup, plans: Plans, world: World, start_at: Option<f32>) -> Stage {
+        let Setup { event, model, .. } = setup;
+        let Plans {
+            track,
+            scenery,
+            field,
+            ..
+        } = plans;
         let (grid, side) = field.as_ref().map_or((track.start, 0.0), |field| {
             grid_place(&track, field.rivals.len())
         });
         let start = start_at.unwrap_or(grid);
-        let mut car = Car::on_road(model.spec(), &track, start);
+        let mut car = Car::on_road(setup.spec(), &track, start);
         car.move_aside(&track, side);
         car.gearbox = (event.course == Course::Drag).then(Gearbox::default);
         let finish = Finish::of(event);
-        let view = CarView::build(model, event, &finish, quality);
-        let trails = Trails::new(event.season, quality);
+        let view = CarView::build(&setup, &finish);
+        let trails = Trails::new(event.season, setup.quality);
         let ghost = records::ghost(event, model)
             .filter(|_| field.is_none())
             .map(|ghost| GhostView::build(ghost, &model.shape(), &car));
@@ -108,6 +116,9 @@ impl Stage {
 
         Stage {
             root,
+            setup,
+            shown: setup,
+            finish,
             event,
             model,
             best: records::best(event, model),
@@ -132,6 +143,42 @@ impl Stage {
             split_shown: None,
             stuck_for: 0.0,
         }
+    }
+
+    /// Whether it is what `wanted` asks for, down to the paint of the car.
+    pub fn suits(&self, wanted: &Setup) -> bool {
+        self.setup == *wanted && self.shown == *wanted
+    }
+
+    /// Puts another car, or the same one in other colours, in place of the
+    /// player's. Only to look at: the race has to be built for it.
+    pub fn show_car(&mut self, wanted: &Setup) {
+        let looks = |setup: &Setup| (setup.model, setup.owned.paint);
+        if looks(&self.shown) != looks(wanted) {
+            self.view.debris().clone().queue_free();
+            self.view.root.queue_free();
+            self.view = CarView::build(wanted, &self.finish);
+            self.root.add_child(self.view.debris());
+            self.root.add_child(&self.view.root);
+            let mut car = Car::on_road(wanted.spec(), &self.track, self.start.0);
+            car.move_aside(&self.track, self.start.1);
+            car.gearbox = self.car.gearbox.take();
+            self.last_car = car.clone();
+            self.car = car;
+        }
+        self.shown = *wanted;
+    }
+
+    /// The place in a career event. On a rally stage the times decide.
+    pub fn final_place(&self) -> usize {
+        match self.setup.entry.and_then(Entry::times) {
+            Some(times) => 1 + times.iter().filter(|time| **time < self.time).count(),
+            None => self.place,
+        }
+    }
+
+    pub fn entry(&self) -> Option<Entry> {
+        self.setup.entry
     }
 
     /// From where to where to look, to see each kind of thing there is.

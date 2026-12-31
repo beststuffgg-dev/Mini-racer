@@ -125,6 +125,36 @@ impl BodyShape {
         }
     }
 
+    /// The body and its windows as seen from the right, for drawings: metres
+    /// ahead of the middle, and above the ground.
+    pub fn side_view(&self) -> [Vec<Vec2>; 2] {
+        let steps = |from: f32, to: f32| (0..=6).map(move |i| lerp(from, to, i as f32 / 6.0));
+        let top = |z: f32| Vec2::new(-z, self.shoulder(z));
+        let mut body: Vec<Vec2> = vec![
+            Vec2::new(-self.front, self.sill),
+            Vec2::new(-self.front - 0.04, self.nose_height - 0.1),
+        ];
+        body.extend(steps(self.front + 0.12, self.screen_base).map(top));
+        body.extend([
+            Vec2::new(-self.roof_front, self.roof_height - 0.02),
+            Vec2::new(
+                -lerp(self.roof_front, self.roof_rear, 0.4),
+                self.roof_height,
+            ),
+            Vec2::new(-self.roof_rear, self.roof_height - 0.04),
+        ]);
+        body.extend(steps(self.window_rear, self.rear - 0.04).map(top));
+        body.push(Vec2::new(-self.rear, self.sill + 0.12));
+        let glass = self.roof_height - 0.1;
+        let windows = vec![
+            top(self.screen_base + 0.14) + Vec2::Y * 0.02,
+            Vec2::new(-self.roof_front - 0.03, glass),
+            Vec2::new(-self.roof_rear + 0.04, glass - 0.02),
+            top(self.window_rear - 0.2) + Vec2::Y * 0.02,
+        ];
+        [body, windows]
+    }
+
     /// Lower edge of the side, cut away around the wheels.
     fn skirt(&self, z: f32) -> f32 {
         [self.front_axle, self.rear_axle]
@@ -277,6 +307,9 @@ pub fn body(shape: &BodyShape) -> Vec<CarPart> {
     parts
 }
 
+/// Heights of the points on the sides, from the bottom edge to the top.
+const SIDE_ROWS: [f32; 6] = [0.0, 0.14, 0.32, 0.55, 0.8, 1.0];
+
 fn shell(shape: &BodyShape) -> CarPart {
     let mut paint = Mesh::default();
     let mut dark = Mesh::default();
@@ -309,7 +342,7 @@ fn shell(shape: &BodyShape) -> CarPart {
             .iter()
             .map(|&z| {
                 let (low, high) = (shape.skirt(z), shape.shoulder(z));
-                [0.0, 0.14, 0.32, 0.55, 0.8, 1.0]
+                SIDE_ROWS
                     .into_iter()
                     .map(|v| {
                         let y = lerp(low, high, v);
@@ -427,20 +460,37 @@ fn shell(shape: &BodyShape) -> CarPart {
             );
         }
 
-        // Rear lamps wrap round the corner.
-        let z = shape.rear - 0.01;
-        let lamp = |x: f32, y: f32| place(Vec3::new(x, y, z + 0.022));
+        // Rear lamps, set back in a frame that stands out from the tail.
+        let (inner, outer) = (0.45, shape.side(shape.rear, 0.8) - 0.055);
+        let (low, high) = (0.685, 0.875);
+        let lamp = |x: f32, y: f32| place(Vec3::new(x, y, shape.rear + 0.014));
         tail.quad(
             [
-                lamp(0.5, 0.68),
-                lamp(0.76, 0.68),
-                lamp(0.74, 0.9),
-                lamp(0.5, 0.9),
+                lamp(inner, low),
+                lamp(outer, low),
+                lamp(outer, high),
+                lamp(inner, high),
             ],
             UNIT_SQUARE,
             WHITE,
             Vec3::Z,
         );
+        let (across, up) = ((inner + outer) / 2.0, (low + high) / 2.0);
+        let (wide, tall) = (outer - inner, high - low);
+        const RIM: f32 = 0.022;
+        for (x, y, w, h) in [
+            (across, high + RIM / 2.0, wide + 2.0 * RIM, RIM),
+            (across, low - RIM / 2.0, wide + 2.0 * RIM, RIM),
+            (inner - RIM / 2.0, up, RIM, tall),
+            (outer + RIM / 2.0, up, RIM, tall),
+        ] {
+            dark.cuboid(
+                place(Vec3::new(x, y, shape.rear + 0.022)),
+                Vec3::new(w, h, 0.05),
+                Quat::IDENTITY,
+                [0.035, 0.035, 0.04, 1.0],
+            );
+        }
     }
 
     // Floor.
@@ -460,9 +510,11 @@ fn shell(shape: &BodyShape) -> CarPart {
     // Nose and tail panels between the bumper and the top edge.
     for (z, out) in [(shape.front, Vec3::NEG_Z), (shape.rear, Vec3::Z)] {
         let top = shape.shoulder(z);
-        let rows: Vec<Vec<Vec3>> = [shape.sill, 0.5, top]
+        // At the heights of the sides' rows, so that they meet.
+        let rows: Vec<Vec<Vec3>> = SIDE_ROWS
             .into_iter()
-            .map(|y| {
+            .map(|up| {
+                let y = lerp(shape.sill, top, up);
                 (-4..=4)
                     .map(|k| {
                         let across = k as f32 / 4.0;

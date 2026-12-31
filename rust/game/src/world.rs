@@ -4,22 +4,23 @@ use std::collections::BTreeMap;
 
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{
-    ArrayMesh, GpuParticles3D, Label3D, Material, MeshInstance3D, ShaderMaterial,
+    ArrayMesh, Environment, GpuParticles3D, Label3D, Material, MeshInstance3D, ShaderMaterial,
 };
 use godot::prelude::*;
 use racer_core::glam::{Affine3A, Quat, Vec2, Vec3};
 use racer_core::mesh::{Mesh, UNIT_SQUARE, WHITE};
 use racer_core::scenery::{Board, Scenery};
-use racer_core::shade::{Outline, ShadeMap};
-use racer_core::smoothstep;
+use racer_core::shade::ShadeMap;
+use racer_core::stock;
 use racer_core::texture;
 use racer_core::track::{Course, Event, Lake, Season, Track};
-use racer_core::{city_model, markings};
+use racer_core::{city_model, markings, side_by_side, smoothstep};
 
 use crate::city_view::{self, LampLights};
 use crate::convert::{self, add_surface, vector};
 use crate::effects::{self, Mirror, UNREFLECTED};
 use crate::light;
+use crate::plans::Plans;
 use crate::plants::{self, Undergrowth};
 use crate::settings::Quality;
 
@@ -32,73 +33,103 @@ const SIGN_REACH: f32 = 220.0;
 
 pub struct World {
     pub root: Gd<Node3D>,
+    environment: Gd<Environment>,
     pub mirror: Option<Mirror>,
     pub falling: Option<Gd<GpuParticles3D>>,
     pub signs: Vec<Gd<MeshInstance3D>>,
     pub shrubs: Undergrowth,
     /// In a city.
     pub lamps: Option<LampLights>,
+    /// What lines on the road are painted with.
+    paint: Gd<Material>,
 }
 
+/// It is built piece by piece, so that the loading screen can move meanwhile.
 impl World {
-    pub fn build(event: Event, track: &Track, scenery: &Scenery, quality: Quality) -> World {
-        let season = track.season;
+    /// An empty world with only the sky.
+    pub fn new(event: Event, quality: Quality) -> World {
         let mut root = Node3D::new_alloc();
         root.set_name("World");
         let environment = light::add_light(&mut root, event, quality);
-        let outlines = plants::add_trees(&mut root, scenery, season, quality);
-        let plain = || convert::material(None, 0.6, 0.0).upcast();
-        let (lamps, ground, paint): (_, _, Gd<Material>) = if let Some(city) = &track.city {
-            let (lamps, surfaces) = city_view::build(&mut root, track, city, scenery, quality);
-            (Some(lamps), surfaces.street, surfaces.paint.upcast())
+        World {
+            root,
+            environment,
+            mirror: None,
+            falling: None,
+            signs: Vec::new(),
+            shrubs: Undergrowth::default(),
+            lamps: None,
+            paint: convert::material(None, 0.6, 0.0).upcast(),
+        }
+    }
+
+    pub fn plant_trees(&mut self, plans: &Plans, quality: Quality) {
+        let season = plans.track.season;
+        plants::add_trees(
+            &mut self.root,
+            &plans.scenery,
+            &plans.woods,
+            season,
+            quality,
+        );
+    }
+
+    /// Lays the ground, and in a city puts up its buildings.
+    pub fn lay_ground(&mut self, plans: &Plans, quality: Quality) {
+        let track = &plans.track;
+        let ground = if let Some(city) = &plans.city {
+            let (lamps, surfaces) =
+                city_view::build(&mut self.root, track, city, &plans.scenery, quality);
+            self.lamps = Some(lamps);
+            self.paint = surfaces.paint.upcast();
+            self.mirror = Mirror::new(&surfaces.street, &self.environment, 0.0, None, quality);
+            surfaces.street
         } else {
-            let mut ground = ground_material(season);
-            shade_ground(&mut ground, track, scenery, &outlines, quality);
-            (None, ground, plain())
-        };
-        add_ground(&mut root, track, scenery, &ground.clone().upcast());
-        plants::add_grass(&mut root, scenery, season, quality);
-        let shrubs = plants::add_shrubs(&mut root, scenery, season, quality);
-        add_gate(&mut root, track, track.start + 4.0, "START");
-        match track.course {
-            Course::Stage | Course::Drag => {
-                add_gate(&mut root, track, track.finish, "FINISH");
+            let mut ground = ground_material(track.season);
+            if let Some(shade) = &plans.shade {
+                shade_ground(&mut ground, shade, track.season, quality);
             }
-            Course::Circuit | Course::Offroad | Course::Street => {}
+            ground
+        };
+        let in_city = track.city.is_some();
+        add_ground(&mut self.root, &plans.ground, in_city, &ground.upcast());
+    }
+
+    pub fn grow_low_plants(&mut self, plans: &Plans, quality: Quality) {
+        let season = plans.track.season;
+        plants::add_grass(&mut self.root, &plans.scenery, season, quality);
+        self.shrubs = plants::add_shrubs(&mut self.root, &plans.scenery, season, quality);
+    }
+
+    /// Everything else: gates, painted lines, signs, the lake and falling snow.
+    pub fn furnish(&mut self, plans: &Plans, quality: Quality) {
+        let (track, root) = (&plans.track, &mut self.root);
+        let season = track.season;
+        add_gate(root, track, track.start + 4.0, "START");
+        if !track.course.goes_round() {
+            add_gate(root, track, track.finish, "FINISH");
         }
         match track.course {
             // Snow lies over the paint.
             Course::Circuit | Course::Drag if season != Season::Winter => {
-                add_markings(&mut root, track, &paint);
+                add_markings(root, track, &self.paint);
             }
-            Course::Street => add_markings(&mut root, track, &paint),
+            Course::Street => add_markings(root, track, &self.paint),
             _ => {}
         }
-        let signs = add_signs(&mut root, scenery);
-        let mirror = track.lake.and_then(|lake| {
-            let surface = add_lake(&mut root, &lake, season, quality);
+        self.signs = add_signs(root, &plans.scenery);
+        if let Some(lake) = track.lake {
+            let surface = add_lake(root, &lake, season, quality);
             let centre = Vector3::new(lake.centre.x, lake.level + 0.02, lake.centre.y);
             let extent = Some((centre, lake.radius * 1.4));
-            Mirror::new(&surface, &environment, centre.y, extent, quality)
-        });
-        let mirror = match lamps {
-            Some(_) => Mirror::new(&ground, &environment, 0.0, None, quality),
-            None => mirror,
-        };
-        if let Some(mirror) = &mirror {
+            self.mirror = Mirror::new(&surface, &self.environment, centre.y, extent, quality);
+        }
+        if let Some(mirror) = &self.mirror {
             root.add_child(&mirror.root);
         }
-        let falling = effects::falling(season, quality);
-        if let Some(falling) = &falling {
+        self.falling = effects::falling(season, quality);
+        if let Some(falling) = &self.falling {
             root.add_child(falling);
-        }
-        World {
-            root,
-            mirror,
-            falling,
-            signs,
-            shrubs,
-            lamps,
         }
     }
 }
@@ -142,10 +173,10 @@ fn add_lake(
         Season::Winter => {
             let mut ice = convert::shader_material("res://shaders/ice.gdshader");
             for (name, image) in [
-                ("marks", texture::ice_marks()),
-                ("snow_normal", texture::snow().normal),
+                ("marks", stock::ice_marks()),
+                ("snow_normal", &stock::snow().normal),
             ] {
-                ice.set_shader_parameter(name, &convert::texture(&image).to_variant());
+                ice.set_shader_parameter(name, &convert::texture(image).to_variant());
             }
             ice
         }
@@ -158,7 +189,7 @@ fn add_lake(
     };
     material.set_shader_parameter(
         "noise_map",
-        &convert::texture(&texture::noise_map()).to_variant(),
+        &convert::texture(stock::noise_map()).to_variant(),
     );
     let mut shape = ArrayMesh::new_gd();
     add_surface(&mut shape, &mesh, &material.clone().upcast());
@@ -171,15 +202,8 @@ fn add_lake(
 }
 
 /// Hands the ground a map of the trees' shadows, for where real ones end.
-fn shade_ground(
-    ground: &mut Gd<ShaderMaterial>,
-    track: &Track,
-    scenery: &Scenery,
-    outlines: &[Outline],
-    quality: Quality,
-) {
-    let (to_sun, tone) = light::sunlight(track.season);
-    let map = ShadeMap::cast(track, &scenery.trees, outlines, to_sun);
+fn shade_ground(ground: &mut Gd<ShaderMaterial>, map: &ShadeMap, season: Season, quality: Quality) {
+    let (_, tone) = light::sunlight(season);
     let area = Vector4::new(
         map.corner.x,
         map.corner.y,
@@ -204,11 +228,11 @@ fn shade_ground(
 fn ground_material(season: Season) -> Gd<ShaderMaterial> {
     if season == Season::Winter {
         let mut material = convert::shader_material("res://shaders/snow.gdshader");
-        let snow = texture::snow();
+        let snow = stock::snow();
         for (name, image) in [
             ("snow_colour", &snow.colour),
             ("snow_normal", &snow.normal),
-            ("noise_map", &texture::noise_map()),
+            ("noise_map", stock::noise_map()),
         ] {
             material.set_shader_parameter(name, &convert::texture(image).to_variant());
         }
@@ -219,17 +243,17 @@ fn ground_material(season: Season) -> Gd<ShaderMaterial> {
         material.set_shader_parameter(name, &convert::texture(image).to_variant());
     };
     for (name, ground) in [
-        ("gravel", texture::gravel()),
-        ("tarmac", texture::tarmac()),
-        ("meadow", texture::meadow()),
+        ("gravel", stock::gravel()),
+        ("tarmac", stock::tarmac()),
+        ("meadow", stock::meadow()),
     ] {
         set(&format!("{name}_colour"), &ground.colour);
         set(&format!("{name}_normal"), &ground.normal);
     }
-    set("cobbles", &texture::cobbles());
-    set("noise_map", &texture::noise_map());
+    set("cobbles", stock::cobbles());
+    set("noise_map", stock::noise_map());
     if season == Season::Autumn {
-        set("fallen", &texture::fallen_leaves());
+        set("fallen", stock::fallen_leaves());
     }
     let (grass, wet, leafy) = match season {
         Season::Spring => (Color::from_rgb(0.95, 1.22, 0.78), 1.0f32, 0.0f32),
@@ -334,20 +358,23 @@ struct Piece {
     drop: f32,
 }
 
-fn add_ground(root: &mut Gd<Node3D>, track: &Track, scenery: &Scenery, material: &Gd<Material>) {
-    let mut add = |mesh: &Mesh| {
+fn add_ground(root: &mut Gd<Node3D>, meshes: &[Mesh], in_city: bool, material: &Gd<Material>) {
+    for mesh in meshes {
         let mut shape = ArrayMesh::new_gd();
         add_surface(&mut shape, mesh, material);
         let mut node = MeshInstance3D::new_alloc();
         node.set_mesh(&shape);
         node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-        if track.city.is_some() {
+        if in_city {
             // It is the mirror.
             node.set_layer_mask(UNREFLECTED);
         }
         root.add_child(&node);
-    };
+    }
+}
 
+/// The ground of the whole world, in pieces that are drawn by themselves.
+pub fn ground_meshes(track: &Track, scenery: &Scenery) -> Vec<Mesh> {
     let (low, high) = track.bounds();
     let from = ((low - GROUND_REACH) / GROUND_CHUNK).floor().as_ivec2();
     let to = ((high + GROUND_REACH) / GROUND_CHUNK).ceil().as_ivec2();
@@ -408,15 +435,13 @@ fn add_ground(root: &mut Gd<Node3D>, track: &Track, scenery: &Scenery, material:
         let group = groups.entry(piece.group).or_default();
         group.append(mesh, Affine3A::IDENTITY);
     }
-    for mesh in groups.values() {
-        add(mesh);
-    }
+    let mut meshes: Vec<Mesh> = groups.into_values().collect();
 
     // Rough hills to the horizon, below everything else.
     let margin = 900.0;
     let size = (high - low).max_element() + margin * 2.0;
     let corner = (low + high) / 2.0 - size / 2.0;
-    add(&ground_mesh(
+    meshes.push(ground_mesh(
         track,
         scenery,
         corner,
@@ -424,22 +449,7 @@ fn add_ground(root: &mut Gd<Node3D>, track: &Track, scenery: &Scenery, material:
         (size / 60.0) as usize,
         5.0,
     ));
-}
-
-/// Works through `items` on every processor core, keeping their order.
-fn side_by_side<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let share = items.len().div_ceil(cores).max(1);
-    std::thread::scope(|scope| {
-        let threads: Vec<_> = items
-            .chunks(share)
-            .map(|some| scope.spawn(|| some.iter().map(&work).collect::<Vec<_>>()))
-            .collect();
-        threads
-            .into_iter()
-            .flat_map(|thread| thread.join().expect("ground can always be made"))
-            .collect()
-    })
+    meshes
 }
 
 fn add_signs(root: &mut Gd<Node3D>, scenery: &Scenery) -> Vec<Gd<MeshInstance3D>> {

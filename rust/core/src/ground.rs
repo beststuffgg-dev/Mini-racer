@@ -23,9 +23,21 @@ impl Season {
     ];
 }
 
+/// Kinds of ground that tyres are made for: dry and wet tarmac, loose ground,
+/// soft ground, snow and ice.
+pub const KINDS: usize = 6;
+const DRY: [f32; KINDS] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const WET: [f32; KINDS] = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+const LOOSE: [f32; KINDS] = [0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+const SOFT: [f32; KINDS] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+const SNOWY: [f32; KINDS] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+const ICY: [f32; KINDS] = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
 /// How tyres behave on a surface.
 #[derive(Clone, Copy, Debug)]
 pub struct Surface {
+    /// How much it is of each kind of ground, as shares of 1.
+    pub kind: [f32; KINDS],
     pub grip: f32,
     /// Sideways slip (tangent of the slip angle) at which grip peaks.
     pub peak_slip: f32,
@@ -47,6 +59,7 @@ pub struct Surface {
 }
 
 pub const GRAVEL: Surface = Surface {
+    kind: LOOSE,
     grip: 1.0,
     peak_slip: 0.2,
     slide: 0.92,
@@ -59,6 +72,7 @@ pub const GRAVEL: Surface = Surface {
     rumble: 0.0,
 };
 pub const DIRT: Surface = Surface {
+    kind: LOOSE,
     grip: 0.9,
     peak_slip: 0.23,
     slide: 0.93,
@@ -71,6 +85,7 @@ pub const DIRT: Surface = Surface {
     rumble: 0.0,
 };
 pub const TARMAC: Surface = Surface {
+    kind: DRY,
     grip: 1.35,
     peak_slip: 0.13,
     slide: 0.84,
@@ -83,6 +98,7 @@ pub const TARMAC: Surface = Surface {
     rumble: 0.0,
 };
 pub const GRASS: Surface = Surface {
+    kind: SOFT,
     grip: 0.68,
     peak_slip: 0.26,
     slide: 0.92,
@@ -96,6 +112,7 @@ pub const GRASS: Surface = Surface {
 };
 
 pub const SNOW: Surface = Surface {
+    kind: SNOWY,
     grip: 0.8,
     peak_slip: 0.24,
     slide: 0.94,
@@ -109,6 +126,7 @@ pub const SNOW: Surface = Surface {
 };
 /// Snow polished to ice by traffic. Studded tyres still find some hold.
 pub const ICY_ROAD: Surface = Surface {
+    kind: ICY,
     grip: 0.6,
     peak_slip: 0.17,
     slide: 0.9,
@@ -121,6 +139,7 @@ pub const ICY_ROAD: Surface = Surface {
     rumble: 0.0,
 };
 pub const DEEP_SNOW: Surface = Surface {
+    kind: SNOWY,
     grip: 0.62,
     peak_slip: 0.3,
     slide: 0.95,
@@ -133,6 +152,7 @@ pub const DEEP_SNOW: Surface = Surface {
     rumble: 0.0,
 };
 pub const LAKE_ICE: Surface = Surface {
+    kind: ICY,
     grip: 0.42,
     peak_slip: 0.16,
     slide: 0.9,
@@ -145,6 +165,7 @@ pub const LAKE_ICE: Surface = Surface {
     rumble: 0.0,
 };
 pub const LAKE_BED: Surface = Surface {
+    kind: SOFT,
     grip: 0.5,
     peak_slip: 0.3,
     slide: 0.95,
@@ -159,6 +180,7 @@ pub const LAKE_BED: Surface = Surface {
 
 /// Spring: rain has settled the dust, and firm gravel still grips well.
 pub const DAMP_GRAVEL: Surface = Surface {
+    kind: LOOSE,
     grip: 0.95,
     peak_slip: 0.2,
     slide: 0.92,
@@ -171,6 +193,7 @@ pub const DAMP_GRAVEL: Surface = Surface {
     rumble: 0.0,
 };
 pub const WET_TARMAC: Surface = Surface {
+    kind: WET,
     grip: 1.12,
     peak_slip: 0.14,
     slide: 0.82,
@@ -186,6 +209,7 @@ pub const WET_TARMAC: Surface = Surface {
 pub const KERB_WIDTH: f32 = 0.85;
 /// Painted ridges along the edge of a corner. They shake the car.
 pub const KERB: Surface = Surface {
+    kind: DRY,
     grip: 1.15,
     peak_slip: 0.15,
     slide: 0.86,
@@ -199,6 +223,7 @@ pub const KERB: Surface = Surface {
 };
 /// Old stone setts: hard, but polished and uneven.
 pub const COBBLES: Surface = Surface {
+    kind: DRY,
     grip: 1.14,
     peak_slip: 0.15,
     slide: 0.86,
@@ -211,6 +236,7 @@ pub const COBBLES: Surface = Surface {
     rumble: 1.0,
 };
 pub const WET_COBBLES: Surface = Surface {
+    kind: WET,
     grip: 0.9,
     slide: 0.8,
     dust: 0.25,
@@ -218,6 +244,7 @@ pub const WET_COBBLES: Surface = Surface {
 };
 /// Deep and loose: it drags at the wheels and gives way in corners.
 pub const SAND: Surface = Surface {
+    kind: LOOSE,
     grip: 0.92,
     peak_slip: 0.23,
     slide: 0.95,
@@ -255,6 +282,7 @@ pub const PAVEMENT: Surface = Surface {
 const AQUAPLANING: (f32, f32) = (17.0, 33.0);
 /// Water lying on the road drags at the wheels and lets them slide.
 pub const PUDDLE: Surface = Surface {
+    kind: WET,
     grip: 0.62,
     peak_slip: 0.2,
     slide: 0.9,
@@ -268,6 +296,7 @@ pub const PUDDLE: Surface = Surface {
 };
 /// What dirt sections turn into in the wet seasons.
 pub const MUD: Surface = Surface {
+    kind: SOFT,
     grip: 0.8,
     peak_slip: 0.27,
     slide: 0.94,
@@ -280,6 +309,7 @@ pub const MUD: Surface = Surface {
     rumble: 0.0,
 };
 pub const WET_GRASS: Surface = Surface {
+    kind: SOFT,
     grip: 0.6,
     peak_slip: 0.27,
     slide: 0.92,
@@ -293,6 +323,7 @@ pub const WET_GRASS: Surface = Surface {
 };
 /// A wet layer of leaves over whatever is below.
 pub const FALLEN_LEAVES: Surface = Surface {
+    kind: WET,
     grip: 0.68,
     peak_slip: 0.24,
     slide: 0.93,
@@ -316,8 +347,15 @@ impl Surface {
         }
     }
 
+    /// Grip of tyres with this hold on each kind of ground.
+    pub fn grip_of(&self, tyres: &[f32; KINDS]) -> f32 {
+        let suits: f32 = self.kind.iter().zip(tyres).map(|(a, b)| a * b).sum();
+        self.grip * suits
+    }
+
     fn mix(self, other: Surface, t: f32) -> Surface {
         Surface {
+            kind: std::array::from_fn(|i| lerp(self.kind[i], other.kind[i], t)),
             grip: lerp(self.grip, other.grip, t),
             peak_slip: lerp(self.peak_slip, other.peak_slip, t),
             slide: lerp(self.slide, other.slide, t),

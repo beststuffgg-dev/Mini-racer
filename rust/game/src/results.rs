@@ -1,8 +1,11 @@
 //! What the finish screen says about a drive.
 
+use racer_core::career::{Entry, Payout};
+use racer_core::field::{NAMES, RIVALS};
 use racer_core::track::Course;
 
 use crate::records::{Times, format_time};
+use crate::settings::{course_name, season_name, thousands};
 use crate::stage::Stage;
 
 /// One line of a table.
@@ -15,6 +18,8 @@ pub struct Line {
 pub struct Results {
     pub title: String,
     pub summary: String,
+    /// What the career event paid.
+    pub earned: String,
     /// Each lap, or each third of a stage.
     pub parts: Vec<Line>,
     /// Everyone from first to last, if there were others.
@@ -26,9 +31,25 @@ impl Results {
         Results {
             title: "Engine failed".into(),
             summary: "Out of the race".into(),
+            earned: String::new(),
             parts: Vec::new(),
             order: Vec::new(),
         }
+    }
+
+    /// Adds what a career event paid, and what that leaves.
+    pub fn pay(&mut self, payout: Payout, credits: u32) {
+        let mut earned = format!("Prize {}", thousands(payout.prize));
+        if payout.repairs > 0 {
+            earned += &format!(", repairs {}", thousands(payout.repairs));
+        }
+        earned += &format!(". You have {} credits.", thousands(credits));
+        if let Some(next) = payout.opened {
+            let event = next.event();
+            let (kind, season) = (course_name(event.course), season_name(event.season));
+            earned += &format!(" {kind} in {season} is open.");
+        }
+        self.earned = earned;
     }
 
     /// Of a drive that has just reached the finish.
@@ -46,9 +67,14 @@ impl Results {
             None => "First time here".into(),
         };
         let order = stage.field.as_ref().map(|(field, _)| field.order());
+        let times = stage.entry().and_then(Entry::times);
         let (title, summary) = match &order {
             Some(order) => {
                 let place = format!("{} of {}", ordinal(stage.place), order.len());
+                (place, format!("{time}. {compared}"))
+            }
+            None if times.is_some() => {
+                let place = format!("{} of {}", ordinal(stage.final_place()), RIVALS + 1);
                 (place, format!("{time}. {compared}"))
             }
             None => (format!("Finish {time}"), compared),
@@ -56,31 +82,47 @@ impl Results {
         Results {
             title,
             summary,
+            earned: String::new(),
             parts: parts(stage.event.course, &stage.splits, &stage.best),
-            order: order
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .map(|(i, rival)| {
-                    let (name, result) = match rival {
-                        None => ("You", time.clone()),
-                        Some(rival) => {
-                            let behind = stage.progress - rival.progress;
-                            let result = rival.finished.map_or_else(
-                                || format!("{:.0} m behind", behind.max(0.0)),
-                                format_time,
-                            );
-                            (rival.name, result)
+            order: match times {
+                Some(times) => rally_order(stage.time, times),
+                None => order
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(i, rival)| {
+                        let (name, result) = match rival {
+                            None => ("You", time.clone()),
+                            Some(rival) => {
+                                let behind = stage.progress - rival.progress;
+                                let result = rival.finished.map_or_else(
+                                    || format!("{:.0} m behind", behind.max(0.0)),
+                                    format_time,
+                                );
+                                (rival.name, result)
+                            }
+                        };
+                        Line {
+                            cells: [(i + 1).to_string(), name.into(), result],
+                            stands_out: rival.is_none(),
                         }
-                    };
-                    Line {
-                        cells: [(i + 1).to_string(), name.into(), result],
-                        stands_out: rival.is_none(),
-                    }
-                })
-                .collect(),
+                    })
+                    .collect(),
+            },
         }
     }
+}
+
+/// Everyone's times on a rally stage, quickest first.
+fn rally_order(time: f32, others: [f32; RIVALS]) -> Vec<Line> {
+    let mut all: Vec<_> = NAMES.into_iter().zip(others).collect();
+    let place = others.iter().filter(|other| **other < time).count();
+    all.insert(place, ("You", time));
+    let line = |(i, (name, time)): (usize, (&str, f32))| Line {
+        cells: [(i + 1).to_string(), name.into(), format_time(time)],
+        stands_out: i == place,
+    };
+    all.into_iter().enumerate().map(line).collect()
 }
 
 /// How long each part took, and how that compares to the best drive.
@@ -104,7 +146,7 @@ fn parts(course: Course, times: &Times, best: &Times) -> Vec<Line> {
         .collect()
 }
 
-fn ordinal(place: usize) -> String {
+pub fn ordinal(place: usize) -> String {
     let ending = match place {
         1 => "st",
         2 => "nd",

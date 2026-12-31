@@ -2,8 +2,9 @@
 
 use godot::classes::{ConfigFile, RenderingServer};
 use godot::prelude::*;
+use racer_core::field::RIVALS;
 use racer_core::garage::Model;
-use racer_core::track::{Course, Season};
+use racer_core::track::{Course, LAPS, Season};
 
 const FILE: &str = "user://settings.cfg";
 
@@ -69,6 +70,55 @@ pub fn season_name(season: Season) -> &'static str {
         Season::Summer => "summer",
         Season::Autumn => "autumn",
         Season::Winter => "winter",
+    }
+}
+
+/// A number with a comma between thousands.
+pub fn thousands(number: u32) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+/// What to expect of the road.
+pub fn conditions(course: Course, season: Season) -> &'static str {
+    match (course, season) {
+        (Course::Stage, Season::Spring) => "Damp gravel, mud and deep puddles.",
+        (Course::Stage, Season::Summer) => "Dry gravel and dirt, with stretches of tarmac.",
+        (Course::Stage, Season::Autumn) => "Gravel and mud under wet leaves.",
+        (Course::Stage, Season::Winter) => "Packed snow and ice, at dusk.",
+        (Course::Circuit, Season::Spring) => "Wet tarmac with standing water.",
+        (Course::Circuit, Season::Summer) => "Dry tarmac with kerbs to ride.",
+        (Course::Circuit, Season::Autumn) => "Dry tarmac with slippery leaves.",
+        (Course::Circuit, Season::Winter) => "Ice, polished smooth.",
+        (Course::Offroad, Season::Spring) => "Deep mud, puddles and jumps.",
+        (Course::Offroad, Season::Summer) => "Sand, dirt and jumps.",
+        (Course::Offroad, Season::Autumn) => "Mud, leaves and jumps.",
+        (Course::Offroad, Season::Winter) => "Deep snow and jumps.",
+        (Course::Street, Season::Winter) => "City streets at night, salted but slippery.",
+        (Course::Street, Season::Autumn) => "Wet city streets at night, with fallen leaves.",
+        (Course::Street, _) => "Wet city streets at night.",
+        (Course::Drag, Season::Summer) => "Dry tarmac.",
+        (Course::Drag, Season::Autumn) => "Dry tarmac with fallen leaves.",
+        (Course::Drag, Season::Spring) => "Wet tarmac.",
+        (Course::Drag, Season::Winter) => "Ice. Easy on the throttle.",
+    }
+}
+
+/// What the race is about.
+pub fn rules(course: Course) -> String {
+    match course {
+        Course::Stage => "Alone against the clock, from start to finish.".into(),
+        Course::Drag => "A quarter mile against one rival. You change gear.".into(),
+        Course::Circuit | Course::Offroad | Course::Street => {
+            format!("{LAPS} laps against {RIVALS} rivals.")
+        }
     }
 }
 

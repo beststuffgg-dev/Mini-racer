@@ -2,6 +2,7 @@
 
 use godot::classes::{Camera3D, Engine, Os};
 use godot::prelude::*;
+use racer_core::career::{EVENTS, Entry};
 use racer_core::garage::Model;
 use racer_core::glam::{Quat, Vec3};
 use racer_core::track::{Course, Season};
@@ -30,6 +31,8 @@ pub struct Switches {
     pub quality: Option<Quality>,
     pub seed: Option<u32>,
     pub start_at: Option<f32>,
+    /// An event of the career, by number.
+    pub entry: Option<Entry>,
 }
 
 impl Switches {
@@ -56,6 +59,10 @@ impl Switches {
                 }
                 "--seed" => switches.seed = value.parse().ok(),
                 "--at" => switches.start_at = value.parse().ok(),
+                "--entry" => {
+                    let number: Option<usize> = value.parse().ok();
+                    switches.entry = number.filter(|n| *n < EVENTS).map(Entry);
+                }
                 _ if let Some(course) = Course::ALL
                     .into_iter()
                     .find(|c| name == format!("--{}", course_id(*c))) =>
@@ -80,8 +87,16 @@ impl Switches {
     pub fn point_camera(&self, camera: &mut Gd<Camera3D>, shot: &Shot) -> bool {
         let (pos, rot) = shot.place();
         if self.orbit {
-            let angle = 0.6 + Engine::singleton().get_process_frames() as f32 * 0.7;
-            let eye = pos + Vec3::new(angle.sin() * 4.6, 1.1, angle.cos() * 4.6);
+            // Looking one way as well holds the camera still, close to the car.
+            let (angle, away, up) = if self.look == 0.0 {
+                let frames = Engine::singleton().get_process_frames();
+                (0.6 + frames as f32 * 0.7, 4.6, 1.1)
+            } else {
+                (self.look, 2.9, 0.5)
+            };
+            let way = Quat::from_rotation_y(angle) * Vec3::Z;
+            let way = if self.look == 0.0 { way } else { rot * way };
+            let eye = pos + way * away + Vec3::Y * up;
             camera.set_fov(50.0);
             camera.look_at_from_position(vector(eye), vector(pos));
             return true;

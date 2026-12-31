@@ -11,8 +11,8 @@ use godot::classes::{
 use godot::prelude::*;
 use racer_core::glam::Vec3;
 use racer_core::ground::Season;
-use racer_core::texture;
 use racer_core::track::{Course, Event};
+use racer_core::{stock, texture};
 
 use crate::convert;
 use crate::settings::Quality;
@@ -249,7 +249,7 @@ pub fn add_light(root: &mut Gd<Node3D>, event: Event, quality: Quality) -> Gd<En
     for (name, value) in [
         (
             "noise_map",
-            convert::texture(&texture::noise_map()).to_variant(),
+            convert::texture(stock::noise_map()).to_variant(),
         ),
         ("zenith", light.zenith.to_variant()),
         ("horizon", light.horizon.to_variant()),

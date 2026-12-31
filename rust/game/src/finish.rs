@@ -4,8 +4,8 @@ use godot::classes::ShaderMaterial;
 use godot::prelude::*;
 use racer_core::car_model::Material;
 use racer_core::mesh::Mesh;
-use racer_core::texture;
 use racer_core::track::Event;
+use racer_core::{stock, texture};
 
 use crate::convert;
 use crate::light;
@@ -19,7 +19,7 @@ pub struct Finish {
 
 impl Finish {
     pub fn of(event: Event) -> Finish {
-        let noise = convert::texture(&texture::noise_map()).to_variant();
+        let noise = convert::texture(stock::noise_map()).to_variant();
         let made = |path: &str| {
             let mut material = convert::shader_material(path);
             material.set_shader_parameter("noise_map", &noise);

@@ -98,20 +98,26 @@ Cones, fences, signs and hay bales break or scatter when hit.
 | Weight | Three levels of stripping | Acceleration and handling | Durability |
 | Aero | Splitter and wing sizes | High-speed grip | Top speed |
 
-The garage shows six bars: speed, acceleration, handling, braking, grip (per surface) and durability, with the change previewed before buying.
+The garage shows six bars: speed, pull, handling, brakes, grip and toughness, with the change previewed before buying. For tyres it shows grip on each kind of ground instead. A part is paid for once and can be swapped freely afterwards.
 
-A single performance rating per car keeps events fair: each event has a rating cap, and AI rivals are picked near the player's rating.
+A single rating per car keeps events fair. Each event has a rating that its rivals have at the least, and they come within 30 of the player's when that is higher `[P]`. So upgrades help, but never by so much that a race is over at the start. Tyres do not count, as choosing the right ones is the player's own doing. The first hatchback is rated 300.
+
+A test drives every part where it should help and fails if it does not.
 
 ### Credits
 
-| Source or cost | Starting value `[P]` | Reason |
+| Source or cost | Value `[P]` | Reason |
 | --- | --- | --- |
-| Win an event | 1,000 | Sets the scale for all prices |
-| Finish without winning | 300 to 600 | A bad race still moves you forward |
-| Repeat win | 50% | Stops grinding one event being the best option |
-| Tier 1 part | 500 to 1,500 | Roughly one win |
-| Starter-class car | 3,000 to 5,000 | A few events |
-| Top-class car | 25,000 or more | Long-term goal |
+| To start with | 500 and the rally hatch | The cheapest part at once, to learn what the garage does |
+| Win an event | 1,000 in summer, up to 2,000 in winter | Sets the scale for all prices |
+| 2nd, 3rd, any other place | 60%, 45%, 30% | A bad race still moves you forward |
+| Another win of the same event | 50% | Stops grinding one event being the best option |
+| Repairs | Up to 40% of the prize | Crashing costs, but never leaves you with less |
+| Parts | 400 to 2,800 | Half a win to nearly three |
+| Muscle car | 2,500 | A few events |
+| Top-class car | 25,000 or more | Long-term goal, with the full roster |
+
+Each kind of race has four events, one for each season: summer, spring, autumn and winter. The next one opens with a third place, or a win in a drag race. Rally places are decided by five set times. Outside the career, any car can be tried.
 
 What counts as broken: a player who cannot afford anything after three races, or one setup that wins every discipline.
 
@@ -297,7 +303,7 @@ Done when: the medium tier holds its frame-rate target on your phone.
 
 **3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing. Done so far: a ghost of your best drive on rally stages, a five-letter code for every race, circuits with laps and kerbs, off-road loops with jumps, five rivals who overtake and bump, a menu with its own pages for the race and the car, street racing round the blocks of a wet city at night, cars with reflecting paint, chrome and lamps with depth, and drag races over a quarter mile with starts and gear changes to time. That completes this milestone.
 
-**4. Garage and career.** Upgrades, credits, saving, the 20 events.
+**4. Garage and career.** Upgrades, credits, saving, the 20 events. Done: all of these, with paint colours, tail lamps with real depth, and a loading screen that moves and tells what it is doing.
 
 **5. Full roster.** 80 cars.
 

@@ -8,18 +8,18 @@ use godot::classes::{
     ShaderMaterial,
 };
 use godot::prelude::*;
-use racer_core::city::City;
 use racer_core::city_model::{self, Front, Piece};
 use racer_core::ground::Season;
-use racer_core::lamplight::{BRIGHTEST, COOL, LampLight, WARM};
+use racer_core::lamplight::{BRIGHTEST, COOL, WARM};
 use racer_core::mesh::Mesh;
 use racer_core::rng::Rng;
 use racer_core::scenery::{Lamp, Scenery};
 use racer_core::track::Track;
-use racer_core::{glam::Vec3, neon, smoothstep, texture};
+use racer_core::{glam::Vec3, smoothstep, stock};
 
 use crate::convert::{self, add_surface, vector};
 use crate::effects::UNREFLECTED;
+use crate::plans::CityPlans;
 use crate::settings::Quality;
 
 /// Draw layer that the moving lamp lights fall on. Everything else has its
@@ -87,12 +87,10 @@ pub struct Surfaces {
 pub fn build(
     root: &mut Gd<Node3D>,
     track: &Track,
-    city: &City,
+    CityPlans { fronts, light }: &CityPlans,
     scenery: &Scenery,
     quality: Quality,
 ) -> (LampLights, Surfaces) {
-    let fronts = city_model::fronts(city, track.seed);
-    let light = LampLight::cast(city, &scenery.lamps, &fronts);
     let bytes = PackedByteArray::from(light.light.as_slice());
     let map = convert::colour_texture(&bytes, light.width).to_variant();
     let area = Vector4::new(
@@ -108,17 +106,17 @@ pub fn build(
         material.set_shader_parameter("lamp_scale", &BRIGHTEST.to_variant());
         material.set_shader_parameter(
             "noise_map",
-            &convert::texture(&texture::noise_map()).to_variant(),
+            &convert::texture(stock::noise_map()).to_variant(),
         );
         material
     };
-    add_walls(root, track, &fronts, lit("res://shaders/facade.gdshader"));
-    add_frames(root, &fronts, lit("res://shaders/frame.gdshader"), quality);
+    add_walls(root, track, fronts, lit("res://shaders/facade.gdshader"));
+    add_frames(root, fronts, lit("res://shaders/frame.gdshader"), quality);
     add_lamps(root, &scenery.lamps, quality);
     let lights = LampLights::new(root, &scenery.lamps);
 
     let mut street = lit("res://shaders/street.gdshader");
-    let (tarmac, paving) = (texture::tarmac(), texture::paving());
+    let (tarmac, paving) = (stock::tarmac(), stock::paving());
     for (name, image) in [
         ("tarmac_colour", &tarmac.colour),
         ("tarmac_normal", &tarmac.normal),
@@ -128,7 +126,7 @@ pub fn build(
         street.set_shader_parameter(name, &convert::texture(image).to_variant());
     }
     if track.season == Season::Autumn {
-        let leaves = convert::texture(&texture::fallen_leaves());
+        let leaves = convert::texture(stock::fallen_leaves());
         street.set_shader_parameter("fallen", &leaves.to_variant());
     }
     let (rain, snow, leafy) = match track.season {
@@ -166,7 +164,7 @@ fn add_walls(
     fronts: &[Vec<Front>],
     mut wall: Gd<ShaderMaterial>,
 ) {
-    let bricks = texture::bricks();
+    let bricks = stock::bricks();
     for (name, image) in [
         ("brick_colour", &bricks.colour),
         ("brick_normal", &bricks.normal),
@@ -176,7 +174,7 @@ fn add_walls(
     let mut neon = convert::shader_material("res://shaders/neon.gdshader");
     neon.set_shader_parameter(
         "lettering",
-        &convert::texture(&neon::lettering()).to_variant(),
+        &convert::texture(stock::lettering()).to_variant(),
     );
     let (wall, neon) = (wall.upcast(), neon.upcast());
     let mut rng = Rng::stream(track.seed, 0x4E04);

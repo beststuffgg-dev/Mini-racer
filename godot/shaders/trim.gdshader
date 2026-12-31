@@ -49,7 +49,8 @@ void fragment() {
 	// Worked out for every kind, as slopes on screen cannot be inside an if.
 	vec2 bowl = UV + shift(VERTEX, UV, n, v, 0.07);
 	vec2 bulb = UV + shift(VERTEX, UV, n, v, 0.045);
-	vec2 prisms = UV + shift(VERTEX, UV, n, v, 0.018);
+	// For every metre behind the glass of a lamp.
+	vec2 inward = shift(VERTEX, UV, n, v, 1.0);
 
 	ALBEDO = tone;
 	ROUGHNESS = 0.7;
@@ -88,15 +89,42 @@ void fragment() {
 		EMISSION += surroundings(way, place, 0.0) * (0.05 + 0.8 * gloss);
 		ROUGHNESS = 0.06;
 	} else if (kind == 1) {
-		// Red plastic, moulded into rows of small prisms, over two bulbs.
-		vec2 grid = fract(prisms * vec2(9.0, 5.0)) - 0.5;
-		float edge = max(abs(grid.x), abs(grid.y));
-		float prism = 0.55 + 0.9 * (0.5 - edge) + 0.35 * grid.y;
-		float glow = exp(-dot((bulb - 0.5) * vec2(1.5, 2.2), (bulb - 0.5) * vec2(1.5, 2.2)) * 3.5);
-		ALBEDO = vec3(0.3, 0.006, 0.004) * prism;
-		EMISSION = vec3(1.0, 0.012, 0.004) * tail_glow * prism * (0.3 + 1.1 * glow);
-		EMISSION += surroundings(way, place, 0.0) * (0.035 + 0.75 * gloss);
-		ROUGHNESS = 0.1;
+		// Two boxes behind smooth red glass, each with a bulb in front of a
+		// dished mirror. The line of sight is followed to what it meets there.
+		const float DEEP = 0.105;
+		const float WALL = 0.6;
+		float outer = step(WALL, UV.x);
+		vec2 low = vec2(outer * WALL, 0.0);
+		vec2 high = vec2(mix(WALL, 1.0, outer), 1.0);
+		vec2 to_side = (mix(low, high, step(0.0, inward)) - UV) / (inward + sign(inward + 1e-6) * 1e-4);
+		float reach = min(min(to_side.x, to_side.y), DEEP);
+		float back = step(DEEP - 1e-4, reach);
+		vec2 at = (UV + inward * reach - low) / (high - low);
+		// As round as the box allows.
+		vec2 shape = vec2(mix(1.55, 1.05, outer), 1.0);
+		vec2 out_from = (at - 0.5) * 2.0;
+		float dish = length(out_from * shape);
+		vec2 filament = ((UV + inward * 0.05 - low) / (high - low) - 0.5) * 2.0 * shape;
+		float away = length(filament);
+		float bulb_seen = smoothstep(0.42, 0.36, away) * step(0.05, reach);
+		vec2 from_edge = min(UV - low, high - UV);
+		float lit = tail_glow * (1.0 - broken) * mix(1.0, 0.35, outer);
+		vec3 glass = mix(vec3(1.0, 0.03, 0.015), vec3(1.0, 0.33, 0.08), outer * 0.5);
+		// The walls are chromed, and darker the further in.
+		float rings = 0.7 + 0.3 * cos(dish * 26.0);
+		vec3 bent = normalize((INV_VIEW_MATRIX * vec4(n - vec3(out_from.x, -out_from.y, 0.0) * 0.8, 0.0)).xyz);
+		vec3 chrome = surroundings(reflect(-eye, bent), place, 0.15);
+		float inside = mix(0.42 * (1.0 - 0.8 * reach / DEEP), rings * smoothstep(1.5, 0.5, dish), back);
+		float shine = mix(0.3 * reach / DEEP, 0.12 + 0.75 * exp(-dish * dish * 2.2) * rings, back);
+		vec3 seen = glass * (chrome * inside * 0.8 + vec3(0.03) + shine * lit * 1.5);
+		vec3 bulb_tone = glass * (0.10 + 0.25 * smoothstep(0.2, 0.0, length(filament - vec2(-0.12, -0.14))));
+		bulb_tone += mix(glass, vec3(1.0, 0.5, 0.3), 0.5 * smoothstep(0.3, 0.0, away)) * lit * 1.5;
+		seen = mix(seen, bulb_tone, bulb_seen);
+		// The rim of the glass is thicker, so darker.
+		seen *= smoothstep(0.0, 0.035, min(from_edge.x, from_edge.y)) * 0.85 + 0.15;
+		ALBEDO = vec3(0.02, 0.0, 0.0);
+		EMISSION = seen + surroundings(way, place, 0.0) * (0.03 + 0.75 * gloss);
+		ROUGHNESS = 0.05;
 	} else {
 		EMISSION = surroundings(way, place, 0.8) * tone * 0.12;
 	}

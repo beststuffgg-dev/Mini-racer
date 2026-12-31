@@ -8,11 +8,11 @@ use crate::garage::Model;
 use crate::rng::Rng;
 use crate::scenery::{ObstacleKind, Scenery};
 use crate::track::{Course, Track};
-use crate::vehicle::{Car, Controls, DT, Damage, Impact};
+use crate::vehicle::{Car, CarSpec, Controls, DT, Damage, Impact};
 
 /// Rivals in a circuit race.
 pub const RIVALS: usize = 5;
-const NAMES: [&str; RIVALS] = ["Blue", "Yellow", "Green", "Red", "Grey"];
+pub const NAMES: [&str; RIVALS] = ["Blue", "Yellow", "Green", "Red", "Grey"];
 /// Body and stripes of each.
 const COLOURS: [([f32; 3], [f32; 3]); RIVALS] = [
     ([0.07, 0.2, 0.5], [0.95, 0.75, 0.15]),
@@ -70,8 +70,14 @@ pub struct Field {
 
 impl Field {
     /// Lines rivals up in front of the player, who starts last. A drag race is
-    /// between two cars of the `player`'s model.
-    pub fn line_up(track: &Track, player: Model) -> Field {
+    /// between two cars of the `player`'s model. `tune` gives each model's car,
+    /// and `nerve` is how close to the limit they dare to go, 1 being the usual.
+    pub fn line_up(
+        track: &Track,
+        player: Model,
+        tune: impl Fn(Model) -> CarSpec,
+        nerve: f32,
+    ) -> Field {
         let drag = track.course == Course::Drag;
         let mut rng = Rng::stream(track.seed, 0xF1E1);
         let rivals = (0..track.course.rivals())
@@ -87,11 +93,12 @@ impl Field {
                 } else {
                     Model::ALL[(place + track.seed as usize) % Model::ALL.len()]
                 };
-                let mut car = Car::on_road(model.spec(), track, progress);
+                let mut car = Car::on_road(tune(model), track, progress);
                 car.move_aside(track, side);
                 car.gearbox = drag.then(Gearbox::default);
                 // The quickest start in front, but not by much.
                 let skill = 0.74 - 0.03 * place as f32 + rng.range(-0.015, 0.015);
+                let skill = skill * nerve;
                 Rival {
                     model,
                     name: NAMES[looks],
@@ -162,7 +169,7 @@ impl Field {
                     struck: ObstacleKind::Solid,
                 };
                 if impact.severity() > 0.0 {
-                    player.damage.add(place, speed, player.spec.half_size);
+                    player.damage.add(place, speed, &player.spec);
                     impacts.push(impact);
                 }
             }
@@ -317,7 +324,7 @@ mod tests {
     #[test]
     fn orders_everyone_at_the_finish() {
         let track = Track::circuit(Course::Circuit, 1, Season::Summer);
-        let mut field = Field::line_up(&track, Model::RallyHatch);
+        let mut field = Field::line_up(&track, Model::RallyHatch, Model::spec, 1.0);
         for (rival, progress) in field
             .rivals
             .iter_mut()

@@ -7,7 +7,7 @@
 use glam::{Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 
 use crate::drag::Gearbox;
-use crate::ground::Surface;
+use crate::ground::{KINDS, Surface};
 use crate::scenery::{ObstacleKind, Scenery};
 use crate::track::Track;
 use crate::{lerp, smoothstep};
@@ -71,6 +71,17 @@ pub struct CarSpec {
     pub grip: f32,
     /// Body box, for hits.
     pub half_size: Vec3,
+    /// How firmly the wheels of one axle are tied together.
+    pub diff_lock: f32,
+    /// How far the engine's pull goes to the wheel of an axle that carries
+    /// more, 0 to 1, instead of half to each.
+    pub bias: f32,
+    /// Share of the engine's pull that a turbo adds once it spins.
+    pub turbo: f32,
+    /// How well its tyres hold on each kind of ground; 1 is the usual.
+    pub tyres: [f32; KINDS],
+    /// Divides the harm done by crashes.
+    pub toughness: f32,
 }
 
 impl CarSpec {
@@ -102,6 +113,11 @@ impl CarSpec {
             downforce: 0.9,
             grip: 1.5,
             half_size: Vec3::new(0.88, 0.62, 2.0),
+            diff_lock: 60.0,
+            bias: 0.0,
+            turbo: 0.0,
+            tyres: [1.0; KINDS],
+            toughness: 1.0,
         }
     }
 
@@ -134,6 +150,11 @@ impl CarSpec {
             downforce: 0.3,
             grip: 1.36,
             half_size: Vec3::new(0.92, 0.6, 2.32),
+            diff_lock: 60.0,
+            bias: 0.0,
+            turbo: 0.0,
+            tyres: [1.0; KINDS],
+            toughness: 1.0,
         }
     }
 
@@ -148,6 +169,20 @@ impl CarSpec {
             .map(watts)
             .fold(0.0, f32::max)
             / 745.7
+    }
+
+    /// The most the engine can push the car with at a speed, in newtons.
+    pub fn pull_at(&self, speed: f32) -> f32 {
+        let pull = |gear: &f32| {
+            let ratio = gear * self.final_drive;
+            let rpm = speed / self.wheel_radius * ratio * 60.0 / std::f32::consts::TAU;
+            if rpm > self.redline {
+                return 0.0;
+            }
+            let blown = 1.0 + self.turbo * smoothstep(0.3, 0.55, rpm / self.redline);
+            self.torque_at(rpm.max(3000.0)) * blown * ratio / self.wheel_radius
+        };
+        self.gears.iter().map(pull).fold(0.0, f32::max)
     }
 
     fn torque_at(&self, rpm: f32) -> f32 {
@@ -225,8 +260,9 @@ pub struct Damage {
 impl Damage {
     /// Records a hit at a point relative to the centre of mass. Harm grows
     /// with the energy of the crash, so a knock at walking pace does nothing.
-    pub fn add(&mut self, point: Vec3, speed: f32, half_size: Vec3) {
-        let harm = 0.4 * ((speed - 4.0).max(0.0) / 30.0).powi(2);
+    pub fn add(&mut self, point: Vec3, speed: f32, spec: &CarSpec) {
+        let half_size = spec.half_size;
+        let harm = 0.4 * ((speed - 4.0).max(0.0) / 30.0).powi(2) / spec.toughness;
         let along = point.z / half_size.z;
         self.engine = (self.engine + harm * smoothstep(0.2, 1.0, -along)).min(1.0);
         for (i, wheel) in self.wheels.iter_mut().enumerate() {
@@ -266,6 +302,8 @@ pub struct Car {
     /// Set when the driver changes gear, rather than the car.
     pub gearbox: Option<Gearbox>,
     shift_timer: f32,
+    /// How fast the turbo spins, 0 to 1.
+    boost: f32,
     /// Runs from 0 to 1 over and over; a hurt engine misses its start.
     misfire: f32,
     /// Signs knocked over and bushes flattened, which are no longer in the way.
@@ -299,6 +337,7 @@ impl Car {
             gearbox: None,
             misfire: 0.0,
             shift_timer: 0.0,
+            boost: 0.0,
             broken: Vec::new(),
         };
         car.place(track, s);
@@ -565,6 +604,11 @@ impl Car {
         } else {
             0.0
         };
+        // The turbo needs revs and a moment to spin up.
+        let blown = throttle * smoothstep(0.3, 0.55, self.rpm / spec.redline);
+        let quickness = if blown > self.boost { 1.6 } else { 3.0 };
+        self.boost += (blown - self.boost) * quickness * DT;
+        let power = power * (1.0 + spec.turbo * self.boost);
         let direction = self.gear.signum() as f32;
         let engine_brake = if throttle < 0.05 && spin > 5.0 {
             -45.0
@@ -612,8 +656,10 @@ impl Car {
                 spec.front_drive
             } else {
                 1.0 - spec.front_drive
-            } / 2.0;
-            let mut shaft = drive * share + (axle_spin[axle] - wheel.spin) * 60.0;
+            };
+            let carried = wheel.compression / (wheel.compression + partner).max(1e-4);
+            let share = share * lerp(0.5, carried, spec.bias);
+            let mut shaft = drive * share + (axle_spin[axle] - wheel.spin) * spec.diff_lock;
             if !handbrake {
                 shaft += (axle_spin[1 - axle] - axle_spin[axle]) * spec.axle_lock;
             }
@@ -634,7 +680,7 @@ impl Car {
                 shaft -= drive * share * smoothstep(allowed * 0.6, allowed * 1.4, spinning);
             }
             let hurt = self.damage.wheels[i];
-            let grip = load * wheel.surface.grip * spec.grip * (1.0 - 0.4 * hurt);
+            let grip = load * wheel.surface.grip_of(&spec.tyres) * spec.grip * (1.0 - 0.4 * hurt);
             // Hot, smoking tyres hold badly.
             let grip = grip * (1.0 - 0.75 * let_spin);
             let peak_long = wheel.surface.peak_slip * 0.7;
@@ -888,7 +934,7 @@ impl Car {
             return;
         }
         if struck == ObstacleKind::Solid {
-            self.damage.add(local_point, speed, self.spec.half_size);
+            self.damage.add(local_point, speed, &self.spec);
         }
         impacts.push(impact);
     }

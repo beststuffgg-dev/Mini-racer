@@ -13,7 +13,7 @@ fn race(course: Course, seed: u32, season: Season) -> (Vec<Option<f32>>, usize, 
         season,
     });
     let scenery = Scenery::generate(&track);
-    let mut field = Field::line_up(&track, Model::RallyHatch);
+    let mut field = Field::line_up(&track, Model::RallyHatch, Model::spec, 1.0);
     let (s, _) = grid_place(&track, field.rivals.len());
     let mut player = Car::on_road(Model::RallyHatch.spec(), &track, s - 8.0);
     player.move_aside(&track, 9.0);

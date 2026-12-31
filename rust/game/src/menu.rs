@@ -5,21 +5,25 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
-use racer_core::field::RIVALS;
 use racer_core::garage::Model;
-use racer_core::track::{Course, LAPS, Season};
+use racer_core::parts::Slot;
+use racer_core::track::{Course, Season};
 
+use crate::career_pages::CareerPages;
 use crate::crash::Report;
 use crate::look;
 use crate::race::Race;
 use crate::results::{Line, Results};
-use crate::settings::{Quality, Settings, course_name, season_name};
+use crate::settings::{Quality, Settings, conditions, rules};
 
 /// Something picked from the menu.
 #[derive(Clone, Copy)]
 pub enum Choice {
-    /// Start driving, or carry on.
+    /// Carry on.
     Go,
+    /// Start the race that was picked.
+    StartQuick,
+    StartEntry,
     Restart,
     NewStage,
     Course(Course),
@@ -28,6 +32,17 @@ pub enum Choice {
     /// Open the pages of the race, the car and the settings.
     PickRace,
     PickCar,
+    OpenCareer,
+    /// To the career's page from the end of a race.
+    ToCareer,
+    EntryKind(Course),
+    EntryStep(usize),
+    /// The upgrades of a car that is owned, or else buys it.
+    CarAction,
+    Paint(usize),
+    Slot(Slot),
+    Part(usize),
+    Fit,
     Settings,
     Quality(Quality),
     MotionBlur(bool),
@@ -41,18 +56,24 @@ pub enum Choice {
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Home,
+    Career,
     Race,
     Car,
+    Parts,
+    Slot,
     Settings,
     Paused,
     Results,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [
+    const ALL: [Page; 9] = [
         Page::Home,
+        Page::Career,
         Page::Race,
         Page::Car,
+        Page::Parts,
+        Page::Slot,
         Page::Settings,
         Page::Paused,
         Page::Results,
@@ -61,9 +82,12 @@ impl Page {
     /// Its node, and the button to start on.
     fn nodes(self) -> (&'static str, &'static str) {
         match self {
-            Page::Home => ("Home", "%Go"),
-            Page::Race => ("Race", "%RaceDone"),
+            Page::Home => ("Home", "%OpenCareer"),
+            Page::Career => ("Career", "%CareerGo"),
+            Page::Race => ("Race", "%QuickGo"),
             Page::Car => ("Car", "%CarDone"),
+            Page::Parts => ("Parts", "%PartsDone"),
+            Page::Slot => ("Slot", "%SlotDone"),
             Page::Settings => ("Settings", "%SettingsDone"),
             Page::Paused => ("Paused", "%Resume"),
             Page::Results => ("Results", "%Again"),
@@ -72,9 +96,9 @@ impl Page {
 }
 
 /// Buttons side by side, of which one is chosen.
-type Row<T> = Vec<(T, Gd<Button>)>;
+pub type Row<T> = Vec<(T, Gd<Button>)>;
 
-fn mark<T: PartialEq>(row: &mut Row<T>, chosen: &T) {
+pub fn mark<T: PartialEq>(row: &mut Row<T>, chosen: &T) {
     for (value, button) in row {
         button.set_pressed_no_signal(value == chosen);
     }
@@ -91,6 +115,7 @@ pub struct Menu {
     seasons: Row<Season>,
     qualities: Row<Quality>,
     blur: Row<bool>,
+    pub career: CareerPages,
     report: String,
     /// The button to go back to once a road has been rebuilt.
     left_at: Option<Gd<Control>>,
@@ -105,7 +130,15 @@ impl Menu {
                 .connect_other(race, move |race: &mut Race| race.choose(choice));
         };
         for (name, choice) in [
-            ("%Go", Choice::Go),
+            ("%OpenCareer", Choice::OpenCareer),
+            ("%QuickGo", Choice::StartQuick),
+            ("%CareerGo", Choice::StartEntry),
+            ("%CareerDone", Choice::Back),
+            ("%OpenParts", Choice::CarAction),
+            ("%PartsDone", Choice::Back),
+            ("%Fit", Choice::Fit),
+            ("%SlotDone", Choice::Back),
+            ("%ToCareer", Choice::ToCareer),
             ("%NewStage", Choice::NewStage),
             ("%PickRace", Choice::PickRace),
             ("%PickCar", Choice::PickCar),
@@ -143,6 +176,7 @@ impl Menu {
             seasons: row(root, "%Seasons", &Season::ALL, Choice::Season, connect),
             qualities: row(root, "%Qualities", &Quality::ALL, Choice::Quality, connect),
             blur: row(root, "%Blur", &[false, true], Choice::MotionBlur, connect),
+            career: CareerPages::new(root, connect),
             report: String::new(),
             left_at: None,
             root: root.clone(),
@@ -182,21 +216,26 @@ impl Menu {
             .grab_focus();
     }
 
-    /// Whether the page was opened from another.
-    fn is_on_top(&self) -> bool {
-        matches!(self.page, Page::Race | Page::Car | Page::Settings)
+    /// The page to go back to from this one, if it was opened from another.
+    fn below(&self) -> Option<Page> {
+        match self.page {
+            Page::Career | Page::Race | Page::Car => Some(Page::Home),
+            Page::Parts => Some(Page::Car),
+            Page::Slot => Some(Page::Parts),
+            Page::Settings => Some(self.under),
+            Page::Home | Page::Paused | Page::Results => None,
+        }
     }
 
-    /// `best` is the best time on this road, if there is one.
-    pub fn open_home(&mut self, name: &str, best: Option<String>) {
-        self.write("%Name", name);
+    /// Opens the main menu, or the page of it that was left to load a race.
+    pub fn open_home(&mut self) {
         self.root
             .get_node_as::<Control>("%Crash")
             .set_visible(false);
-        let best = best.map_or("No time set yet".into(), |time| format!("Best {time}"));
-        self.write("%Best", &best);
-        // Most changes build the road again, and end up here.
-        let changing = self.is_on_top() && self.under == Page::Home;
+        let changing = match self.page {
+            Page::Settings => self.under == Page::Home,
+            page => page == Page::Career,
+        };
         let left_at = self.left_at.take();
         self.open(if changing { self.page } else { Page::Home });
         if let Some(mut button) = left_at.filter(|button| button.is_visible_in_tree()) {
@@ -204,12 +243,25 @@ impl Menu {
         }
     }
 
+    /// Makes the career the page to open once the main menu is back.
+    pub fn come_back_to_career(&mut self) {
+        self.page = Page::Career;
+    }
+
     pub fn open_paused(&mut self, name: &str) {
         self.write("%PausedName", name);
         self.open(Page::Paused);
     }
 
-    pub fn open_results(&mut self, results: &Results) {
+    pub fn open_results(&mut self, results: &Results, in_career: bool) {
+        for (button, shown) in [("%Another", !in_career), ("%ToCareer", in_career)] {
+            let mut button = self.root.get_node_as::<Control>(button);
+            button.set_visible(shown);
+        }
+        self.write("%Earned", &results.earned);
+        self.root
+            .get_node_as::<Control>("%Earned")
+            .set_visible(!results.earned.is_empty());
         self.write("%ResultsTitle", &results.title);
         self.write("%Summary", &results.summary);
         self.fill("%Parts", &results.parts);
@@ -259,22 +311,32 @@ impl Menu {
     }
 
     pub fn open_race(&mut self) {
-        self.under = Page::Home;
         self.open(Page::Race);
     }
 
     pub fn open_car(&mut self) {
-        self.under = Page::Home;
         self.open(Page::Car);
+    }
+
+    pub fn open_career(&mut self) {
+        self.open(Page::Career);
+    }
+
+    pub fn open_parts(&mut self) {
+        self.open(Page::Parts);
+    }
+
+    pub fn open_slot(&mut self) {
+        self.open(Page::Slot);
     }
 
     /// Leaves a page opened from another. Tells whether there was one.
     pub fn back(&mut self) -> bool {
-        let there = self.is_on_top();
-        if there {
-            self.open(self.under);
+        let below = self.below();
+        if let Some(below) = below {
+            self.open(below);
         }
-        there
+        below.is_some()
     }
 
     pub fn tell_of_crash(&mut self, crash: Report) {
@@ -307,39 +369,20 @@ impl Menu {
         mark(&mut self.qualities, &settings.quality);
         mark(&mut self.blur, &settings.motion_blur);
 
-        let race = course_name(settings.course);
-        let season = season_name(settings.season);
-        self.set_text("%PickRace", &format!("{race}, {season}"));
-        let rules = match settings.course {
-            Course::Stage => "Alone against the clock and your best drive".into(),
-            Course::Drag => "A quarter mile against one rival. You change gear".into(),
-            Course::Circuit | Course::Offroad | Course::Street => {
-                format!("{LAPS} laps against {RIVALS} rivals")
-            }
-        };
-        self.write("%Rules", &rules);
+        let about = conditions(settings.course, settings.season);
+        self.write("%Rules", &format!("{}\n{about}", rules(settings.course)));
+    }
 
-        let car = match settings.car {
-            Model::RallyHatch => "Rally hatch",
-            Model::MuscleCoupe => "Muscle car",
-        };
-        self.set_text("%PickCar", car);
-        self.write("%CarName", car);
-        let spec = settings.car.spec();
-        let drive = if spec.front_drive > 0.0 {
-            "Four-wheel drive"
-        } else {
-            "Rear-wheel drive"
-        };
-        self.write(
-            "%CarFacts",
-            &format!("{drive}, {:.0} hp, {:.0} kg", spec.horsepower(), spec.mass),
-        );
+    /// `best` is the best time on this road, if there is one.
+    pub fn show_race(&mut self, name: &str, car: Model, best: Option<String>) {
+        self.write("%Name", name);
+        let best = best.map_or("no time set yet".into(), |time| format!("best time {time}"));
+        self.write("%Best", &format!("{}, {best}", car.name()));
     }
 }
 
 /// Finds the buttons of a row, which stand in the same order as `values`.
-fn row<T: Copy>(
+pub fn row<T: Copy>(
     root: &Gd<Control>,
     name: &str,
     values: &[T],

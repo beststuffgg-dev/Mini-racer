@@ -13,14 +13,14 @@ use godot::classes::{
 };
 use godot::prelude::*;
 use racer_core::car_model::{self, Material, Part};
-use racer_core::garage::Model;
 use racer_core::glam::{Vec2, Vec3};
 use racer_core::mesh::{Mesh, WHITE};
 use racer_core::scenery::ObstacleKind;
-use racer_core::track::{Course, Event, Season, Track};
+use racer_core::track::{Course, Season, Track};
 use racer_core::vehicle::{Car, Impact};
 use racer_core::{lerp, smoothstep, sound, texture};
 
+use crate::assembly::Setup;
 use crate::city_view::LAMPLIT;
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::effects::{self, UNREFLECTED};
@@ -92,8 +92,8 @@ pub struct CarView {
 }
 
 impl CarView {
-    pub fn build(model: Model, event: Event, finish: &Finish, quality: Quality) -> CarView {
-        let shape = &model.shape();
+    pub fn build(setup: &Setup, finish: &Finish) -> CarView {
+        let (shape, event, quality) = (&setup.shape(), setup.event, setup.quality);
         let (season, evening) = (event.season, event.dark());
         let paint = finish.paint(&car_model::livery(shape));
         let trim = finish.trim();
@@ -201,7 +201,7 @@ impl CarView {
             player
         };
         let sounds = Sounds {
-            engine: player(&sound::engine(model.voice()), true),
+            engine: player(&sound::engine(setup.model.voice()), true),
             gravel: player(&sound::gravel(), true),
             setts: player(&sound::setts(), true),
             squeal: player(&sound::squeal(), true),

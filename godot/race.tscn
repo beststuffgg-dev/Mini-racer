@@ -78,24 +78,34 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 
 [node name="Items" type="VBoxContainer" parent="UI/Loading/Centre"]
-theme_override_constants/separation = 20
-
-[node name="Emblem" type="TextureRect" parent="UI/Loading/Centre/Items"]
-custom_minimum_size = Vector2(0, 260)
-texture = ExtResource("emblem")
-expand_mode = 1
-stretch_mode = 5
+theme_override_constants/separation = 12
 
 [node name="Logo" type="TextureRect" parent="UI/Loading/Centre/Items"]
-custom_minimum_size = Vector2(620, 105)
+custom_minimum_size = Vector2(420, 72)
 texture = ExtResource("logo")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="Text" type="Label" parent="UI/Loading/Centre/Items"]
-theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
-text = "Building the road"
+[node name="Road" type="Loading" parent="UI/Loading/Centre/Items"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(900, 250)
+
+[node name="LoadingName" type="Label" parent="UI/Loading/Centre/Items"]
+unique_name_in_owner = true
 horizontal_alignment = 1
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 48
+
+[node name="LoadingAbout" type="Label" parent="UI/Loading/Centre/Items"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 26
+
+[node name="LoadingStep" type="Label" parent="UI/Loading/Centre/Items"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
 
 [node name="Menu" type="MarginContainer" parent="UI"]
 visible = false
@@ -133,38 +143,30 @@ texture = ExtResource("logo")
 expand_mode = 1
 stretch_mode = 5
 
-[node name="PickRaceRow" type="HBoxContainer" parent="UI/Menu/Home/Setup/Items"]
-theme_override_constants/separation = 12
+[node name="Purse" type="Label" parent="UI/Menu/Home/Setup/Items"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
 
-[node name="Label" type="Label" parent="UI/Menu/Home/Setup/Items/PickRaceRow"]
-custom_minimum_size = Vector2(64, 0)
-theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
-theme_override_font_sizes/font_size = 26
-text = "Race"
-
-[node name="PickRace" type="Button" parent="UI/Menu/Home/Setup/Items/PickRaceRow"]
+[node name="OpenCareer" type="Button" parent="UI/Menu/Home/Setup/Items"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-text = "Race"
-
-[node name="PickCarRow" type="HBoxContainer" parent="UI/Menu/Home/Setup/Items"]
-theme_override_constants/separation = 12
-
-[node name="Label" type="Label" parent="UI/Menu/Home/Setup/Items/PickCarRow"]
-custom_minimum_size = Vector2(64, 0)
-theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
-theme_override_font_sizes/font_size = 26
-text = "Car"
-
-[node name="PickCar" type="Button" parent="UI/Menu/Home/Setup/Items/PickCarRow"]
-unique_name_in_owner = true
-size_flags_horizontal = 3
-text = "Car"
-
-[node name="Go" type="Button" parent="UI/Menu/Home/Setup/Items"]
-unique_name_in_owner = true
 theme_type_variation = &"Main"
-text = "Drive"
+text = "Career"
+
+[node name="Play" type="HBoxContainer" parent="UI/Menu/Home/Setup/Items"]
+theme_override_constants/separation = 12
+
+[node name="PickRace" type="Button" parent="UI/Menu/Home/Setup/Items/Play"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+text = "Quick race"
+
+[node name="PickCar" type="Button" parent="UI/Menu/Home/Setup/Items/Play"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+text = "Garage"
 
 [node name="More" type="HBoxContainer" parent="UI/Menu/Home/Setup/Items"]
 theme_override_constants/separation = 12
@@ -345,51 +347,443 @@ alignment = 1
 max_length = 8
 select_all_on_focus = true
 
-[node name="RaceDone" type="Button" parent="UI/Menu/Race/Items"]
+[node name="Buttons" type="HBoxContainer" parent="UI/Menu/Race/Items"]
+theme_override_constants/separation = 12
+
+[node name="RaceDone" type="Button" parent="UI/Menu/Race/Items/Buttons"]
 unique_name_in_owner = true
-text = "Done"
+size_flags_horizontal = 3
+text = "Back"
+
+[node name="QuickGo" type="Button" parent="UI/Menu/Race/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+theme_type_variation = &"Main"
+text = "Drive"
+
+[node name="Career" type="PanelContainer" parent="UI/Menu"]
+visible = false
+custom_minimum_size = Vector2(720, 0)
+size_flags_horizontal = 0
+size_flags_vertical = 8
+
+[node name="Items" type="VBoxContainer" parent="UI/Menu/Career"]
+theme_override_constants/separation = 12
+
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Career/Items"]
+theme_override_constants/separation = 12
+
+[node name="CareerTitle" type="Label" parent="UI/Menu/Career/Items/Head"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 48
+
+[node name="CareerPurse" type="Label" parent="UI/Menu/Career/Items/Head"]
+unique_name_in_owner = true
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
+
+[node name="CareerKindsGroove" type="PanelContainer" parent="UI/Menu/Career/Items"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="CareerKinds" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerKindsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Stage" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Rally"
+
+[node name="Circuit" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Circuit"
+
+[node name="Offroad" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Off-road"
+
+[node name="Street" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Street"
+
+[node name="Drag" type="Button" parent="UI/Menu/Career/Items/CareerKindsGroove/CareerKinds"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Drag"
+
+[node name="CareerSeasonsGroove" type="PanelContainer" parent="UI/Menu/Career/Items"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="CareerSeasons" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerSeasonsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="First" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Summer"
+
+[node name="Second" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Spring"
+
+[node name="Third" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Autumn"
+
+[node name="Fourth" type="Button" parent="UI/Menu/Career/Items/CareerSeasonsGroove/CareerSeasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Winter"
+
+[node name="CareerRules" type="Label" parent="UI/Menu/Career/Items"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 26
+
+[node name="CareerPrize" type="Label" parent="UI/Menu/Career/Items"]
+unique_name_in_owner = true
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+
+[node name="Buttons" type="HBoxContainer" parent="UI/Menu/Career/Items"]
+theme_override_constants/separation = 12
+
+[node name="CareerDone" type="Button" parent="UI/Menu/Career/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+text = "Back"
+
+[node name="CareerGo" type="Button" parent="UI/Menu/Career/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+theme_type_variation = &"Main"
+text = "Race"
 
 [node name="Car" type="PanelContainer" parent="UI/Menu"]
 visible = false
-custom_minimum_size = Vector2(560, 0)
+custom_minimum_size = Vector2(640, 0)
 size_flags_horizontal = 0
 size_flags_vertical = 8
 
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Car"]
 theme_override_constants/separation = 12
 
-[node name="CarName" type="Label" parent="UI/Menu/Car/Items"]
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Car/Items"]
+theme_override_constants/separation = 12
+
+[node name="CarName" type="Label" parent="UI/Menu/Car/Items/Head"]
 unique_name_in_owner = true
+size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
 theme_override_font_sizes/font_size = 48
+
+[node name="CarPurse" type="Label" parent="UI/Menu/Car/Items/Head"]
+unique_name_in_owner = true
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
 
 [node name="CarFacts" type="Label" parent="UI/Menu/Car/Items"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 
-[node name="Groove" type="PanelContainer" parent="UI/Menu/Car/Items"]
+[node name="CarsGroove" type="PanelContainer" parent="UI/Menu/Car/Items"]
+size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
-[node name="Cars" type="HBoxContainer" parent="UI/Menu/Car/Items/Groove"]
+[node name="Cars" type="HBoxContainer" parent="UI/Menu/Car/Items/CarsGroove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
 
-[node name="Hatch" type="Button" parent="UI/Menu/Car/Items/Groove/Cars"]
+[node name="Hatch" type="Button" parent="UI/Menu/Car/Items/CarsGroove/Cars"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Rally hatch"
 
-[node name="Muscle" type="Button" parent="UI/Menu/Car/Items/Groove/Cars"]
+[node name="Muscle" type="Button" parent="UI/Menu/Car/Items/CarsGroove/Cars"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Muscle car"
 
-[node name="CarDone" type="Button" parent="UI/Menu/Car/Items"]
+[node name="CarBars" type="Bars" parent="UI/Menu/Car/Items"]
 unique_name_in_owner = true
-text = "Done"
+
+[node name="PaintsGroove" type="PanelContainer" parent="UI/Menu/Car/Items"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Paints" type="HBoxContainer" parent="UI/Menu/Car/Items/PaintsGroove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Paint0" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint1" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint2" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint3" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint4" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint5" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint6" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Paint7" type="Button" parent="UI/Menu/Car/Items/PaintsGroove/Paints"]
+custom_minimum_size = Vector2(0, 80)
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Buttons" type="HBoxContainer" parent="UI/Menu/Car/Items"]
+theme_override_constants/separation = 12
+
+[node name="CarDone" type="Button" parent="UI/Menu/Car/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+text = "Back"
+
+[node name="OpenParts" type="Button" parent="UI/Menu/Car/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+theme_type_variation = &"Main"
+text = "Upgrades"
+
+[node name="Parts" type="PanelContainer" parent="UI/Menu"]
+visible = false
+custom_minimum_size = Vector2(780, 0)
+size_flags_horizontal = 0
+size_flags_vertical = 8
+
+[node name="Items" type="VBoxContainer" parent="UI/Menu/Parts"]
+theme_override_constants/separation = 12
+
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Parts/Items"]
+theme_override_constants/separation = 12
+
+[node name="PartsTitle" type="Label" parent="UI/Menu/Parts/Items/Head"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 48
+
+[node name="PartsPurse" type="Label" parent="UI/Menu/Parts/Items/Head"]
+unique_name_in_owner = true
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
+
+[node name="Slots" type="GridContainer" parent="UI/Menu/Parts/Items"]
+unique_name_in_owner = true
+columns = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+
+[node name="Engine" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Engine"
+
+[node name="Gearbox" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Gearbox"
+
+[node name="Differential" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Differential"
+
+[node name="Tyres" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Tyres"
+
+[node name="Suspension" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Suspension"
+
+[node name="Brakes" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Brakes"
+
+[node name="Weight" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Weight"
+
+[node name="Aero" type="Button" parent="UI/Menu/Parts/Items/Slots"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "Aero"
+
+[node name="PartsDone" type="Button" parent="UI/Menu/Parts/Items"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+text = "Back"
+
+[node name="Slot" type="PanelContainer" parent="UI/Menu"]
+visible = false
+custom_minimum_size = Vector2(780, 0)
+size_flags_horizontal = 0
+size_flags_vertical = 8
+
+[node name="Items" type="VBoxContainer" parent="UI/Menu/Slot"]
+theme_override_constants/separation = 12
+
+[node name="Head" type="HBoxContainer" parent="UI/Menu/Slot/Items"]
+theme_override_constants/separation = 12
+
+[node name="SlotName" type="Label" parent="UI/Menu/Slot/Items/Head"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 48
+
+[node name="SlotPurse" type="Label" parent="UI/Menu/Slot/Items/Head"]
+unique_name_in_owner = true
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
+
+[node name="OptionsGroove" type="PanelContainer" parent="UI/Menu/Slot/Items"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Options" type="GridContainer" parent="UI/Menu/Slot/Items/OptionsGroove"]
+unique_name_in_owner = true
+columns = 4
+theme_override_constants/h_separation = 4
+theme_override_constants/v_separation = 4
+
+[node name="Option0" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Option1" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Option2" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Option3" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Option4" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Option5" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="Option6" type="Button" parent="UI/Menu/Slot/Items/OptionsGroove/Options"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = ""
+
+[node name="OptionAbout" type="Label" parent="UI/Menu/Slot/Items"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 26
+
+[node name="SlotBars" type="Bars" parent="UI/Menu/Slot/Items"]
+unique_name_in_owner = true
+
+[node name="Buttons" type="HBoxContainer" parent="UI/Menu/Slot/Items"]
+theme_override_constants/separation = 12
+
+[node name="SlotDone" type="Button" parent="UI/Menu/Slot/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+text = "Back"
+
+[node name="Fit" type="Button" parent="UI/Menu/Slot/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 2.0
+theme_type_variation = &"Main"
+text = "Buy"
 
 [node name="Settings" type="PanelContainer" parent="UI/Menu"]
 visible = false
@@ -532,6 +926,12 @@ unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 26
 
+[node name="Earned" type="Label" parent="UI/Menu/Results/Items"]
+unique_name_in_owner = true
+autowrap_mode = 3
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 30
+
 [node name="Tables" type="HBoxContainer" parent="UI/Menu/Results/Items"]
 theme_override_constants/separation = 56
 
@@ -561,6 +961,11 @@ text = "Race again"
 [node name="Another" type="Button" parent="UI/Menu/Results/Items/Buttons"]
 unique_name_in_owner = true
 text = "New road"
+
+[node name="ToCareer" type="Button" parent="UI/Menu/Results/Items/Buttons"]
+unique_name_in_owner = true
+size_flags_horizontal = 1
+text = "Career"
 
 [node name="ToMenu" type="Button" parent="UI/Menu/Results/Items/Buttons"]
 unique_name_in_owner = true

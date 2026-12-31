@@ -9,7 +9,7 @@ use crate::circuit;
 use crate::city::{City, HALF_STREET};
 use crate::drag;
 use crate::field::RIVALS;
-pub use crate::ground::{Ground, Paving, Season};
+pub use crate::ground::{Ground, Paving, Season, Surface};
 use crate::noise::Noise;
 use crate::rng::Rng;
 use crate::{lerp, smoothstep};
@@ -449,8 +449,8 @@ impl Track {
         best.map(|(_, lake)| lake)
     }
 
-    /// Grip in the middle of the road, with whatever lies on it.
-    pub fn road_grip(&self, point: &TrackPoint) -> f32 {
+    /// The middle of the road, with whatever lies on it.
+    pub fn road_surface(&self, point: &TrackPoint) -> Surface {
         let mut ground = Ground {
             height: point.pos.y,
             distance: 0.0,
@@ -463,7 +463,7 @@ impl Track {
             city: self.city.is_some(),
         };
         ground.cover = self.cover(&ground, point.pos.x, point.pos.z);
-        ground.surface().grip
+        ground.surface()
     }
 
     pub fn length(&self) -> f32 {
