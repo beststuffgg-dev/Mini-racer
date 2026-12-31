@@ -1,19 +1,23 @@
 //! Everything drawn over the race: pace notes, clock, speed and touch buttons.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
-use godot::classes::{Control, Font, IControl, ResourceLoader};
+use godot::classes::{Control, Font, IControl, ImageTexture, ResourceLoader, StyleBoxFlat};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
+use racer_core::glam::Vec2;
+use racer_core::glass::Glass;
 use racer_core::track::{NoteKind, PaceNote};
 
 use crate::controls::{ButtonSpot, Slider, TouchButton};
+use crate::convert;
 use crate::records::format_time;
 
-const PANEL: Color = Color::from_rgba(0.06, 0.08, 0.1, 0.82);
-const INK: Color = Color::from_rgb(0.96, 0.96, 0.93);
-const FAINT: Color = Color::from_rgb(0.68, 0.71, 0.73);
-const ACCENT: Color = Color::from_rgb(1.0, 0.76, 0.12);
+const PANEL: Color = Color::from_rgba(0.075, 0.06, 0.05, 0.8);
+const DARK: Color = Color::from_rgb(0.09, 0.07, 0.055);
+const INK: Color = Color::from_rgb(0.98, 0.95, 0.88);
+const FAINT: Color = Color::from_rgb(0.76, 0.71, 0.63);
+const ACCENT: Color = Color::from_rgb(1.0, 0.75, 0.3);
 const DANGER: Color = Color::from_rgb(1.0, 0.36, 0.26);
 const GOOD: Color = Color::from_rgb(0.42, 0.86, 0.5);
 
@@ -51,11 +55,61 @@ pub struct HudState {
     pub inset: f32,
 }
 
+/// Pictures the touch controls are put together from.
+struct GlassParts {
+    steer_bar: Pane,
+    pedal_bar: Pane,
+    knob: Pane,
+    /// The same, under a thumb.
+    knob_held: Pane,
+    panel: Gd<StyleBoxFlat>,
+}
+
+/// A picture of glass and the size to draw it at.
+#[derive(Clone)]
+struct Pane {
+    picture: Gd<ImageTexture>,
+    size: Vector2,
+}
+
+impl GlassParts {
+    fn new() -> Self {
+        let pane = |half: Vector2, radius, tint: [f32; 3], body| {
+            let glass = Glass {
+                half: Vec2::new(half.x, half.y),
+                radius,
+                tint: tint.into(),
+                body,
+            };
+            Pane {
+                picture: convert::texture(&glass.picture()),
+                size: Vector2::new(glass.size().x, glass.size().y),
+            }
+        };
+        let smoke = [0.07, 0.055, 0.045];
+        let bar = |travel| pane(travel, Slider::THICKNESS, smoke, 0.3);
+        let mut panel = StyleBoxFlat::new_gd();
+        panel.set_bg_color(PANEL);
+        panel.set_corner_radius_all(14);
+        panel.set_border_width_all(1);
+        panel.set_border_color(Color { a: 0.28, ..ACCENT });
+        Self {
+            steer_bar: bar(Slider::STEER_TRAVEL),
+            pedal_bar: bar(Slider::PEDAL_TRAVEL),
+            knob: pane(Vector2::ZERO, Slider::PUCK, smoke, 0.5),
+            knob_held: pane(Vector2::ZERO, Slider::PUCK, [0.93, 0.62, 0.2], 0.94),
+            panel,
+        }
+    }
+}
+
 #[derive(GodotClass)]
 #[class(init, base=Control)]
 pub struct Hud {
     pub state: HudState,
     font: Option<Gd<Font>>,
+    #[init(val = OnReady::manual())]
+    glass: OnReady<GlassParts>,
     base: Base<Control>,
 }
 
@@ -63,6 +117,7 @@ pub struct Hud {
 impl IControl for Hud {
     fn ready(&mut self) {
         self.font = font();
+        self.glass.init(GlassParts::new());
     }
 
     fn draw(&mut self) {
@@ -79,8 +134,10 @@ impl IControl for Hud {
             self.draw_button(spot, *held);
         }
         if let Some([steer, pedal]) = &state.sliders {
-            self.draw_slider(steer, ACCENT, ACCENT);
-            self.draw_slider(pedal, GOOD, DANGER);
+            let (steer_bar, pedal_bar) =
+                (self.glass.steer_bar.clone(), self.glass.pedal_bar.clone());
+            self.draw_slider(steer, &steer_bar);
+            self.draw_slider(pedal, &pedal_bar);
         }
         if !state.message.is_empty() {
             let at = Vector2::new(size.x / 2.0, size.y * 0.42);
@@ -133,7 +190,8 @@ impl Hud {
     }
 
     fn panel(&mut self, at: Vector2, size: Vector2) {
-        self.base_mut().draw_rect(Rect2::new(at, size), PANEL);
+        let panel = self.glass.panel.clone();
+        self.base_mut().draw_style_box(&panel, Rect2::new(at, size));
     }
 
     fn draw_clock(&mut self, state: &HudState) {
@@ -190,7 +248,7 @@ impl Hud {
                 _ => INK,
             };
             if i == 0 {
-                let bar = Rect2::new(Vector2::new(x, 24.0), Vector2::new(cell, 6.0));
+                let bar = Rect2::new(Vector2::new(x + 16.0, 30.0), Vector2::new(cell - 32.0, 4.0));
                 self.base_mut().draw_rect(bar, colour);
             }
             let scale = if i == 0 { 1.0 } else { 0.78 };
@@ -297,12 +355,12 @@ impl Hud {
         let revs = state.revs.clamp(0.0, 1.0);
         let bar = |share: f32| {
             Rect2::new(
-                at + Vector2::new(0.0, height - 10.0),
-                Vector2::new(width * share, 10.0),
+                at + Vector2::new(16.0, height - 16.0),
+                Vector2::new((width - 32.0) * share, 6.0),
             )
         };
         self.base_mut()
-            .draw_rect(bar(1.0), Color::from_rgba(1.0, 1.0, 1.0, 0.12));
+            .draw_rect(bar(1.0), Color { a: 0.16, ..INK });
         let colour = if revs > 0.92 { DANGER } else { INK };
         self.base_mut().draw_rect(bar(revs), colour);
 
@@ -355,94 +413,78 @@ impl Hud {
         self.base_mut().draw_colored_polygon(&outline, colour);
     }
 
-    fn draw_slider(&mut self, slider: &Slider, forward: Color, back: Color) {
-        let travel = slider.travel;
-        let along = travel.normalized();
-        let across = Vector2::new(-along.y, along.x);
-        let r = Slider::THICKNESS;
-        self.draw_bar(
-            slider.centre,
-            travel,
-            r,
-            Color::from_rgba(0.06, 0.08, 0.1, 0.5),
+    /// A glass picture around `centre`, at `scale` times its usual size.
+    fn draw_pane(&mut self, pane: &Pane, centre: Vector2, scale: f32) {
+        let size = pane.size * scale;
+        self.base_mut().draw_texture_rect(
+            &pane.picture,
+            Rect2::new(centre - size / 2.0, size),
+            false,
         );
-        // The still zone in the middle.
-        let still = travel * slider.dead;
-        for side in [-1.0, 1.0] {
-            let at = slider.centre + still * side;
-            self.base_mut()
-                .draw_line_ex(
-                    at - across * r * 0.55,
-                    at + across * r * 0.55,
-                    Color::from_rgba(1.0, 1.0, 1.0, 0.45),
-                )
-                .width(3.0)
-                .done();
-            let tip = slider.centre + travel * side + along * side * r * 0.45;
-            let arrow = PackedVector2Array::from(&[
-                tip,
-                tip - along * side * 20.0 + across * 14.0,
-                tip - along * side * 20.0 - across * 14.0,
-            ]);
-            self.base_mut()
-                .draw_colored_polygon(&arrow, Color::from_rgba(1.0, 1.0, 1.0, 0.55));
-        }
+    }
 
-        let value = slider.value();
-        let colour = if value >= 0.0 { forward } else { back };
-        let puck = slider.centre + travel * slider.puck;
-        if value != 0.0 {
-            let from = slider.centre + still * value.signum();
-            let middle = (from + puck) / 2.0;
-            self.draw_bar(middle, (puck - from) / 2.0, 9.0, colour);
-        }
-        let fill = if value == 0.0 { INK } else { colour };
-        let strength = if slider.held { 0.95 } else { 0.7 };
-        self.base_mut().draw_circle(
-            puck,
-            Slider::PUCK,
-            Color {
-                a: strength,
-                ..fill
-            },
-        );
+    fn draw_knob(&mut self, centre: Vector2, radius: f32, held: bool) {
+        let knob = if held {
+            self.glass.knob_held.clone()
+        } else {
+            self.glass.knob.clone()
+        };
+        self.draw_pane(&knob, centre, radius / Slider::PUCK);
+    }
+
+    /// An open arrowhead with its point at `tip`.
+    fn draw_chevron(&mut self, tip: Vector2, way: Vector2, size: f32, colour: Color) {
+        let across = Vector2::new(-way.y, way.x);
+        let line = PackedVector2Array::from(&[
+            tip - way * size * 0.62 + across * size,
+            tip,
+            tip - way * size * 0.62 - across * size,
+        ]);
         self.base_mut()
-            .draw_arc_ex(puck, Slider::PUCK - 12.0, 0.0, TAU, 40, PANEL)
-            .width(3.0)
+            .draw_polyline_ex(&line, colour)
+            .width(4.0)
             .antialiased(true)
             .done();
     }
 
+    fn draw_slider(&mut self, slider: &Slider, bar: &Pane) {
+        let travel = slider.travel;
+        let along = travel.normalized();
+        self.draw_pane(bar, slider.centre, 1.0);
+        for side in [-1.0, 1.0] {
+            let tip = slider.centre + (travel + along * Slider::THICKNESS * 0.42) * side;
+            self.draw_chevron(tip, along * side, 11.0, Color { a: 0.75, ..INK });
+        }
+
+        let value = slider.value();
+        let puck = slider.centre + travel * slider.puck;
+        let long = travel.length() * slider.puck.abs() - Slider::PUCK;
+        if value != 0.0 && long > 1.0 {
+            // A lit groove from the middle to the edge of the puck.
+            let half = along * slider.puck.signum() * long / 2.0;
+            let middle = slider.centre + half;
+            self.draw_bar(middle, half, 9.0, Color { a: 0.22, ..ACCENT });
+            self.draw_bar(middle, half, 3.5, ACCENT);
+        }
+        self.draw_knob(puck, Slider::PUCK, slider.held);
+        // Grip lines across the direction it slides in.
+        let across = Vector2::new(-along.y, along.x);
+        let ink = if slider.held { DARK } else { ACCENT };
+        for (shift, long) in [(-11.0, 13.0), (0.0, 19.0), (11.0, 13.0)] {
+            let at = puck + along * shift;
+            self.draw_bar(at, across * long, 2.0, ink);
+        }
+    }
+
     fn draw_button(&mut self, spot: &ButtonSpot, held: bool) {
         let (centre, r) = (spot.centre, spot.radius);
-        let fill = if held {
-            Color::from_rgba(1.0, 0.76, 0.12, 0.8)
-        } else {
-            Color::from_rgba(0.06, 0.08, 0.1, 0.5)
-        };
-        let ink = if held {
-            Color::from_rgb(0.06, 0.08, 0.1)
-        } else {
-            INK
-        };
-        self.base_mut().draw_circle(centre, r, fill);
-        self.base_mut()
-            .draw_arc_ex(
-                centre,
-                r,
-                0.0,
-                TAU,
-                40,
-                Color::from_rgba(1.0, 1.0, 1.0, 0.6),
-            )
-            .width(2.5)
-            .antialiased(true)
-            .done();
+        self.draw_knob(centre, r, held);
+        let ink = if held { DARK } else { INK };
         let word = match spot.button {
             TouchButton::Pause => {
-                for x in [-9.0, 3.0] {
-                    let bar = Rect2::new(centre + Vector2::new(x, -12.0), Vector2::new(6.0, 24.0));
-                    self.base_mut().draw_rect(bar, ink);
+                for x in [-7.0, 7.0] {
+                    let at = centre + Vector2::new(x, 0.0);
+                    self.draw_bar(at, Vector2::new(0.0, 9.0), 3.0, ink);
                 }
                 return;
             }

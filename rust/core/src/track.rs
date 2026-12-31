@@ -5,6 +5,7 @@ use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
 
+pub use crate::ground::{Ground, Season};
 use crate::noise::Noise;
 use crate::rng::Rng;
 use crate::{lerp, smoothstep};
@@ -40,13 +41,6 @@ const SEVERITY_WEIGHTS: [f32; 6] = [0.07, 0.13, 0.2, 0.25, 0.2, 0.15];
 /// The road may not turn further than this from its starting direction, which
 /// keeps a stage from looping back over itself.
 const MAX_HEADING: f32 = 110.0 * PI / 180.0;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Season {
-    #[default]
-    Summer,
-    Winter,
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct TrackPoint {
@@ -87,144 +81,6 @@ pub struct PaceNote {
     pub kind: NoteKind,
     pub start: f32,
     pub end: f32,
-}
-
-/// How tyres behave on a surface.
-#[derive(Clone, Copy, Debug)]
-pub struct Surface {
-    pub grip: f32,
-    /// Sideways slip (tangent of the slip angle) at which grip peaks.
-    pub peak_slip: f32,
-    /// Share of peak grip left in a full slide.
-    pub slide: f32,
-    pub rolling: f32,
-    /// Height of small bumps.
-    pub bumps: f32,
-    /// How much dust it throws up, 0 to 1.
-    pub dust: f32,
-}
-
-pub const GRAVEL: Surface = Surface {
-    grip: 1.0,
-    peak_slip: 0.2,
-    slide: 0.92,
-    rolling: 0.022,
-    bumps: 0.012,
-    dust: 1.0,
-};
-pub const DIRT: Surface = Surface {
-    grip: 0.9,
-    peak_slip: 0.23,
-    slide: 0.93,
-    rolling: 0.03,
-    bumps: 0.02,
-    dust: 0.7,
-};
-pub const TARMAC: Surface = Surface {
-    grip: 1.35,
-    peak_slip: 0.13,
-    slide: 0.84,
-    rolling: 0.013,
-    bumps: 0.002,
-    dust: 0.0,
-};
-pub const GRASS: Surface = Surface {
-    grip: 0.68,
-    peak_slip: 0.26,
-    slide: 0.92,
-    rolling: 0.07,
-    bumps: 0.035,
-    dust: 0.25,
-};
-
-pub const SNOW: Surface = Surface {
-    grip: 0.8,
-    peak_slip: 0.24,
-    slide: 0.94,
-    rolling: 0.03,
-    bumps: 0.008,
-    dust: 1.0,
-};
-/// Snow polished to ice by traffic. Studded tyres still find some hold.
-pub const ICY_ROAD: Surface = Surface {
-    grip: 0.6,
-    peak_slip: 0.17,
-    slide: 0.9,
-    rolling: 0.012,
-    bumps: 0.002,
-    dust: 0.3,
-};
-pub const DEEP_SNOW: Surface = Surface {
-    grip: 0.62,
-    peak_slip: 0.3,
-    slide: 0.95,
-    rolling: 0.12,
-    bumps: 0.025,
-    dust: 1.0,
-};
-pub const LAKE_ICE: Surface = Surface {
-    grip: 0.42,
-    peak_slip: 0.16,
-    slide: 0.9,
-    rolling: 0.01,
-    bumps: 0.001,
-    dust: 0.12,
-};
-pub const LAKE_BED: Surface = Surface {
-    grip: 0.5,
-    peak_slip: 0.3,
-    slide: 0.95,
-    rolling: 0.5,
-    bumps: 0.03,
-    dust: 0.0,
-};
-
-impl Surface {
-    fn mix(self, other: Surface, t: f32) -> Surface {
-        Surface {
-            grip: lerp(self.grip, other.grip, t),
-            peak_slip: lerp(self.peak_slip, other.peak_slip, t),
-            slide: lerp(self.slide, other.slide, t),
-            rolling: lerp(self.rolling, other.rolling, t),
-            bumps: lerp(self.bumps, other.bumps, t),
-            dust: lerp(self.dust, other.dust, t),
-        }
-    }
-}
-
-/// Everything known about the ground at one spot.
-#[derive(Clone, Copy, Debug)]
-pub struct Ground {
-    pub height: f32,
-    /// Distance from the road's centre line, at most [`ROAD_REACH`].
-    pub distance: f32,
-    pub half_width: f32,
-    pub tarmac: f32,
-    pub dirt: f32,
-    /// 0 on land, rising to 1 a few metres out on the lake.
-    pub lake: f32,
-    pub season: Season,
-}
-
-/// The road's own surface. In winter the sealed sections are the icy ones.
-fn road_surface(season: Season, tarmac: f32, dirt: f32) -> Surface {
-    match season {
-        Season::Summer => GRAVEL.mix(DIRT, dirt).mix(TARMAC, tarmac),
-        Season::Winter => SNOW.mix(ICY_ROAD, tarmac),
-    }
-}
-
-impl Ground {
-    pub fn surface(&self) -> Surface {
-        let road = road_surface(self.season, self.tarmac, self.dirt);
-        let (verge, lake) = match self.season {
-            Season::Summer => (GRASS, LAKE_BED),
-            Season::Winter => (DEEP_SNOW, LAKE_ICE),
-        };
-        let edge = self.half_width;
-        road.mix(verge, smoothstep(edge - 0.2, edge + 0.6, self.distance))
-            .mix(lake, smoothstep(0.0, 0.3, self.lake))
-    }
 }
 
 /// A lake beside the road.
@@ -402,8 +258,20 @@ impl Track {
         best.map(|(_, lake)| lake)
     }
 
+    /// Grip in the middle of the road, with whatever lies on it.
     pub fn road_grip(&self, point: &TrackPoint) -> f32 {
-        road_surface(self.season, point.tarmac, point.dirt).grip
+        let mut ground = Ground {
+            height: point.pos.y,
+            distance: 0.0,
+            half_width: point.half_width,
+            tarmac: point.tarmac,
+            dirt: point.dirt,
+            cover: 0.0,
+            lake: 0.0,
+            season: self.season,
+        };
+        ground.cover = self.cover(&ground, point.pos.x, point.pos.z);
+        ground.surface().grip
     }
 
     pub fn length(&self) -> f32 {
@@ -466,6 +334,7 @@ impl Track {
     /// Ground height and surface at a spot.
     pub fn ground(&self, x: f32, z: f32) -> Ground {
         let mut ground = self.land(x, z);
+        ground.cover = self.cover(&ground, x, z);
         if let Some(lake) = &self.lake {
             let reach = lake.radius * 1.17 + SHORE;
             if lake.centre.distance_squared(Vec2::new(x, z)) < reach * reach {
@@ -482,6 +351,24 @@ impl Track {
         ground
     }
 
+    /// Puddles on the road in spring; drifts of leaves in autumn.
+    fn cover(&self, ground: &Ground, x: f32, z: f32) -> f32 {
+        let (edge, distance) = (ground.half_width, ground.distance);
+        match self.season {
+            Season::Spring => {
+                let hollow = self.hills.at(x / 5.5 + 300.0, z / 5.5);
+                smoothstep(0.2, 0.42, hollow) * smoothstep(edge + 0.2, edge - 0.9, distance)
+            }
+            Season::Autumn => {
+                // Traffic blows leaves to the sides of the road.
+                let swept = smoothstep(edge + 0.6, edge - 1.6, distance);
+                let drift = self.hills.fbm(x / 13.0 + 300.0, z / 13.0, 2);
+                0.95 * smoothstep(-0.3, 0.4, drift - 0.2 * swept)
+            }
+            Season::Summer | Season::Winter => 0.0,
+        }
+    }
+
     /// The ground as it is without the lake.
     fn land(&self, x: f32, z: f32) -> Ground {
         let hill = hill_height(&self.hills, x, z);
@@ -491,6 +378,7 @@ impl Track {
             half_width: 4.0,
             tarmac: 0.0,
             dirt: 0.0,
+            cover: 0.0,
             lake: 0.0,
             season: self.season,
         };
@@ -528,8 +416,8 @@ impl Track {
             * smoothstep(edge + 6.0, edge + 2.8, distance);
         // A ditch, or in winter the bank left by the snow plough.
         let edge_height = match self.season {
-            Season::Summer => -0.22,
             Season::Winter => 0.42,
+            _ => -0.22,
         };
         let away = smoothstep(edge + 1.5, 20.0, distance);
         Ground {
@@ -538,6 +426,7 @@ impl Track {
             half_width: edge,
             tarmac: point.tarmac,
             dirt: point.dirt,
+            cover: 0.0,
             lake: 0.0,
             season: self.season,
         }

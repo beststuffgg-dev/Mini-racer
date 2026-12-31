@@ -1,67 +1,172 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="FontFile" path="res://fonts/BarlowCondensed-SemiBold.woff2" id="font"]
+[ext_resource type="Texture2D" path="res://logo.svg" id="logo"]
+[ext_resource type="Texture2D" path="res://emblem.svg" id="emblem"]
 
 [sub_resource type="StyleBoxFlat" id="panel"]
-content_margin_left = 40.0
-content_margin_top = 28.0
-content_margin_right = 40.0
-content_margin_bottom = 36.0
-bg_color = Color(0.06, 0.08, 0.1, 0.94)
-border_width_top = 6
-border_color = Color(1, 0.76, 0.12, 1)
+content_margin_left = 32.0
+content_margin_top = 26.0
+content_margin_right = 32.0
+content_margin_bottom = 26.0
+bg_color = Color(0.075, 0.06, 0.05, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.75, 0.3, 0.3)
+shadow_color = Color(0, 0, 0, 0.4)
+shadow_size = 18
+shadow_offset = Vector2(0, 8)
+corner_radius_top_left = 24
+corner_radius_top_right = 24
+corner_radius_bottom_right = 24
+corner_radius_bottom_left = 24
 
 [sub_resource type="StyleBoxFlat" id="button"]
-content_margin_left = 24.0
-content_margin_top = 12.0
-content_margin_right = 24.0
-content_margin_bottom = 12.0
-bg_color = Color(0.17, 0.2, 0.23, 1)
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
+bg_color = Color(0.19, 0.155, 0.125, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 
 [sub_resource type="StyleBoxFlat" id="button_hover"]
-content_margin_left = 24.0
-content_margin_top = 12.0
-content_margin_right = 24.0
-content_margin_bottom = 12.0
-bg_color = Color(0.25, 0.29, 0.33, 1)
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
+bg_color = Color(0.27, 0.22, 0.17, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 
 [sub_resource type="StyleBoxFlat" id="button_pressed"]
-content_margin_left = 24.0
-content_margin_top = 12.0
-content_margin_right = 24.0
-content_margin_bottom = 12.0
-bg_color = Color(0.1, 0.12, 0.14, 1)
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
+bg_color = Color(0.13, 0.105, 0.085, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 
 [sub_resource type="StyleBoxFlat" id="button_focus"]
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
 draw_center = false
-border_width_left = 4
-border_width_top = 4
-border_width_right = 4
-border_width_bottom = 4
-border_color = Color(1, 0.76, 0.12, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(1, 0.91, 0.74, 1)
+expand_margin_left = 3.0
+expand_margin_top = 3.0
+expand_margin_right = 3.0
+expand_margin_bottom = 3.0
+corner_radius_top_left = 15
+corner_radius_top_right = 15
+corner_radius_bottom_right = 15
+corner_radius_bottom_left = 15
+
+[sub_resource type="StyleBoxFlat" id="main"]
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
+bg_color = Color(0.95, 0.66, 0.23, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxFlat" id="main_hover"]
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
+bg_color = Color(1, 0.76, 0.36, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxFlat" id="main_pressed"]
+content_margin_left = 22.0
+content_margin_top = 11.0
+content_margin_right = 22.0
+content_margin_bottom = 11.0
+bg_color = Color(0.8, 0.52, 0.16, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxFlat" id="choice"]
+content_margin_left = 6.0
+content_margin_top = 11.0
+content_margin_right = 6.0
+content_margin_bottom = 11.0
+bg_color = Color(0.19, 0.155, 0.125, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[sub_resource type="StyleBoxFlat" id="choice_picked"]
+content_margin_left = 6.0
+content_margin_top = 11.0
+content_margin_right = 6.0
+content_margin_bottom = 11.0
+bg_color = Color(0.13, 0.105, 0.085, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.75, 0.3, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 
 [sub_resource type="Theme" id="theme"]
 default_font = ExtResource("font")
-default_font_size = 34
-Button/styles/normal = SubResource("button")
-Button/styles/hover = SubResource("button_hover")
-Button/styles/pressed = SubResource("button_pressed")
+default_font_size = 32
+Button/colors/font_color = Color(0.98, 0.95, 0.88, 1)
 Button/styles/focus = SubResource("button_focus")
+Button/styles/hover = SubResource("button_hover")
+Button/styles/normal = SubResource("button")
+Button/styles/pressed = SubResource("button_pressed")
+Choice/base_type = &"Button"
+Choice/colors/font_hover_pressed_color = Color(1, 0.75, 0.3, 1)
+Choice/colors/font_pressed_color = Color(1, 0.75, 0.3, 1)
+Choice/styles/hover_pressed = SubResource("choice_picked")
+Choice/styles/normal = SubResource("choice")
+Choice/styles/pressed = SubResource("choice_picked")
+Main/base_type = &"Button"
+Main/colors/font_color = Color(0.09, 0.07, 0.055, 1)
+Main/colors/font_focus_color = Color(0.09, 0.07, 0.055, 1)
+Main/colors/font_hover_color = Color(0.09, 0.07, 0.055, 1)
+Main/colors/font_pressed_color = Color(0.09, 0.07, 0.055, 1)
+Main/colors/font_hover_pressed_color = Color(0.09, 0.07, 0.055, 1)
+Main/font_sizes/font_size = 40
+Main/styles/hover = SubResource("main_hover")
+Main/styles/normal = SubResource("main")
+Main/styles/pressed = SubResource("main_pressed")
 PanelContainer/styles/panel = SubResource("panel")
 
-[node name="Race" type="Race" node_paths=PackedStringArray("camera", "hud", "loading", "menu", "menu_title", "menu_details", "resume_button", "restart_button", "new_stage_button", "season_button", "quality_button", "blur_button", "beeper")]
+[node name="Race" type="Race" node_paths=PackedStringArray("camera", "hud", "loading", "menu_root", "beeper")]
 camera = NodePath("Camera")
 hud = NodePath("UI/Hud")
 loading = NodePath("UI/Loading")
-menu = NodePath("UI/Menu")
-menu_title = NodePath("UI/Menu/Panel/Items/Title")
-menu_details = NodePath("UI/Menu/Panel/Items/Details")
-resume_button = NodePath("UI/Menu/Panel/Items/Resume")
-restart_button = NodePath("UI/Menu/Panel/Items/Restart")
-new_stage_button = NodePath("UI/Menu/Panel/Items/NewStage")
-season_button = NodePath("UI/Menu/Panel/Items/Season")
-quality_button = NodePath("UI/Menu/Panel/Items/Quality")
-blur_button = NodePath("UI/Menu/Panel/Items/Blur")
+menu_root = NodePath("UI/Menu")
 beeper = NodePath("Beeper")
 
 [node name="Camera" type="Camera3D" parent="."]
@@ -85,50 +190,135 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme = SubResource("theme")
-color = Color(0.06, 0.08, 0.1, 1)
+color = Color(0.09, 0.07, 0.055, 1)
 
-[node name="Text" type="Label" parent="UI/Loading"]
+[node name="Centre" type="CenterContainer" parent="UI/Loading"]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-theme_override_font_sizes/font_size = 48
+
+[node name="Items" type="VBoxContainer" parent="UI/Loading/Centre"]
+theme_override_constants/separation = 20
+
+[node name="Emblem" type="TextureRect" parent="UI/Loading/Centre/Items"]
+custom_minimum_size = Vector2(0, 260)
+texture = ExtResource("emblem")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Logo" type="TextureRect" parent="UI/Loading/Centre/Items"]
+custom_minimum_size = Vector2(620, 105)
+texture = ExtResource("logo")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Text" type="Label" parent="UI/Loading/Centre/Items"]
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 text = "Building the stage"
 horizontal_alignment = 1
-vertical_alignment = 1
 
-[node name="Menu" type="CenterContainer" parent="UI"]
+[node name="Menu" type="MarginContainer" parent="UI"]
 visible = false
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme = SubResource("theme")
+theme_override_constants/margin_left = 72
+theme_override_constants/margin_right = 72
 
 [node name="Panel" type="PanelContainer" parent="UI/Menu"]
-custom_minimum_size = Vector2(500, 0)
+custom_minimum_size = Vector2(540, 0)
+size_flags_vertical = 4
 
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Panel"]
 theme_override_constants/separation = 10
 
+[node name="Logo" type="HBoxContainer" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Emblem" type="TextureRect" parent="UI/Menu/Panel/Items/Logo"]
+custom_minimum_size = Vector2(116, 116)
+texture = ExtResource("emblem")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Wordmark" type="TextureRect" parent="UI/Menu/Panel/Items/Logo"]
+size_flags_horizontal = 3
+texture = ExtResource("logo")
+expand_mode = 1
+stretch_mode = 5
+
 [node name="Title" type="Label" parent="UI/Menu/Panel/Items"]
-theme_override_font_sizes/font_size = 64
+unique_name_in_owner = true
+theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
+theme_override_font_sizes/font_size = 56
 
 [node name="Details" type="Label" parent="UI/Menu/Panel/Items"]
-theme_override_colors/font_color = Color(0.68, 0.71, 0.73, 1)
+unique_name_in_owner = true
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 28
 
-[node name="Resume" type="Button" parent="UI/Menu/Panel/Items"]
-text = "Resume"
+[node name="Go" type="Button" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
+theme_type_variation = &"Main"
+text = "Drive"
 
 [node name="Restart" type="Button" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
 text = "Restart stage"
 
 [node name="NewStage" type="Button" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
 text = "New random stage"
 
-[node name="Season" type="Button" parent="UI/Menu/Panel/Items"]
-text = "Season"
+[node name="Seasons" type="HBoxContainer" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
+theme_override_constants/separation = 8
 
-[node name="Quality" type="Button" parent="UI/Menu/Panel/Items"]
+[node name="Spring" type="Button" parent="UI/Menu/Panel/Items/Seasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Spring"
+
+[node name="Summer" type="Button" parent="UI/Menu/Panel/Items/Seasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Summer"
+
+[node name="Autumn" type="Button" parent="UI/Menu/Panel/Items/Seasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Autumn"
+
+[node name="Winter" type="Button" parent="UI/Menu/Panel/Items/Seasons"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Winter"
+
+[node name="Options" type="HBoxContainer" parent="UI/Menu/Panel/Items"]
+theme_override_constants/separation = 8
+
+[node name="Quality" type="Button" parent="UI/Menu/Panel/Items/Options"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
 text = "Graphics"
 
-[node name="Blur" type="Button" parent="UI/Menu/Panel/Items"]
+[node name="Blur" type="Button" parent="UI/Menu/Panel/Items/Options"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
 text = "Motion blur"
+
+[node name="MainMenu" type="Button" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
+text = "Main menu"
+
+[node name="Quit" type="Button" parent="UI/Menu/Panel/Items"]
+unique_name_in_owner = true
+text = "Quit"

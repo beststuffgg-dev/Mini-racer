@@ -33,7 +33,11 @@ void vertex() {
 	float gust = sin(TIME * 1.1 + root.x * 0.07 + root.z * 0.05) * 0.6 + 0.4;
 	float flutter = sin(TIME * 3.7 + place.x * 1.3 + place.y * 0.9 + place.z * 1.7);
 	vec3 push = vec3(gust + flutter * 0.35, flutter * 0.15, gust * 0.5 - flutter * 0.25);
-	VERTEX += (inverse(MODEL_MATRIX) * vec4(push * wind * COLOR.a, 0.0)).xyz;
+	// Trees are only turned and stretched, so undoing that takes no full inverse.
+	mat3 turned = mat3(MODEL_MATRIX);
+	vec3 stretch = vec3(dot(turned[0], turned[0]), dot(turned[1], turned[1]), dot(turned[2], turned[2]));
+	VERTEX += (push * wind * COLOR.a) * turned / stretch;
+	NORMAL = normalize(NORMAL / stretch);
 
 	to_camera = distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
 

@@ -51,6 +51,11 @@ impl Quality {
         [None, Some(0.3), Some(0.5)][self as usize]
     }
 
+    /// How far detailed trees and grass reach, compared to the highest level.
+    pub fn detail_reach(self) -> f32 {
+        [0.6, 0.8, 1.0][self as usize]
+    }
+
     pub fn shadow_distance(self) -> f32 {
         [45.0, 75.0, 110.0][self as usize]
     }
@@ -62,7 +67,9 @@ impl Quality {
 
 pub fn season_name(season: Season) -> &'static str {
     match season {
+        Season::Spring => "spring",
         Season::Summer => "summer",
+        Season::Autumn => "autumn",
         Season::Winter => "winter",
     }
 }
@@ -86,11 +93,12 @@ impl Settings {
                 .to_string()
         };
         let quality = text("quality");
+        let season = text("season");
         Self {
-            season: match text("season").as_str() {
-                "summer" => Season::Summer,
-                _ => Season::Winter,
-            },
+            season: Season::ALL
+                .into_iter()
+                .find(|s| season_name(*s) == season)
+                .unwrap_or_default(),
             quality: Quality::ALL
                 .into_iter()
                 .find(|q| q.name() == quality)

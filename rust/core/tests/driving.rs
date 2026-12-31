@@ -50,7 +50,7 @@ fn bot_run(seed: u32, season: Season, skill: f32) -> Run {
 #[test]
 fn bot_finishes_stages_cleanly() {
     let threads: Vec<_> = (1..=12)
-        .flat_map(|seed| [(seed, Season::Summer), (seed, Season::Winter)])
+        .flat_map(|seed| Season::ALL.map(|season| (seed, season)))
         .map(|(seed, season)| {
             std::thread::spawn(move || (seed, season, bot_run(seed, season, 0.56)))
         })

@@ -6,6 +6,8 @@
 
 pub mod car_model;
 pub mod driver;
+pub mod glass;
+pub mod ground;
 pub mod mesh;
 pub mod noise;
 pub mod rng;

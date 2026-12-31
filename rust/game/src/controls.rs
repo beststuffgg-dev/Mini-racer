@@ -49,7 +49,10 @@ pub struct Slider {
 impl Slider {
     /// Half the bar's thickness.
     pub const THICKNESS: f32 = 44.0;
-    pub const PUCK: f32 = 56.0;
+    pub const PUCK: f32 = 54.0;
+    /// How far each puck moves to either side of its middle.
+    pub const STEER_TRAVEL: Vector2 = Vector2::new(150.0, 0.0);
+    pub const PEDAL_TRAVEL: Vector2 = Vector2::new(0.0, -125.0);
 
     fn place(&mut self, finger: Vector2) {
         let along = (finger - self.centre).dot(self.travel) / self.travel.length_squared();
@@ -182,10 +185,10 @@ impl PlayerInput {
             spot(TouchButton::Reset, from_right(228.0, 56.0), 34.0),
         ];
         self.steer.centre = Vector2::new(inset + 250.0, size.y - 120.0);
-        self.steer.travel = Vector2::new(150.0, 0.0);
+        self.steer.travel = Slider::STEER_TRAVEL;
         self.steer.dead = 0.12;
         self.pedal.centre = from_right(120.0, size.y - 220.0);
-        self.pedal.travel = Vector2::new(0.0, -125.0);
+        self.pedal.travel = Slider::PEDAL_TRAVEL;
         self.pedal.dead = 0.16;
     }
 

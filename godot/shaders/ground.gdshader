@@ -3,7 +3,8 @@ shader_type spatial;
 // road's centre, so the road edge is worked out per pixel.
 //
 // UV: distance from the centre line, half width of the road.
-// COLOR: tarmac share, dirt share, how wooded it is.
+// COLOR: tarmac share, dirt share, how wooded it is, and how much lies under
+// water (when wet) or fallen leaves (when leafy).
 
 uniform sampler2D gravel_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_normal : filter_linear_mipmap, repeat_enable;
@@ -12,6 +13,12 @@ uniform sampler2D tarmac_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D meadow_colour : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D meadow_normal : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
+
+uniform sampler2D fallen : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec3 grass_tone = vec3(1.0);
+// 0 is dry, 1 is just after rain, with drops still falling in the puddles.
+uniform float wet = 0.0;
+uniform float leafy = 0.0;
 
 varying vec2 spot;
 varying vec3 up;
@@ -30,6 +37,7 @@ void fragment() {
 	// Hillside: meadow turning to brown forest floor under the trees.
 	vec4 meadow = texture(meadow_colour, spot * 0.36);
 	vec3 grass = meadow.rgb * mix(0.85, 1.45, broad.r);
+	grass *= grass_tone;
 	grass = mix(grass, grass * vec3(1.45, 1.2, 0.75), smoothstep(0.45, 0.8, broad.g) * 0.6);
 	float litter = COLOR.b * smoothstep(edge + 2.5, edge + 9.0, distance_out + local.r * 4.0);
 	grass = mix(grass, vec3(0.115, 0.075, 0.04) * (0.5 + meadow.a * 1.1), litter * 0.8);
@@ -60,12 +68,48 @@ void fragment() {
 	float reach = edge + (local.g - 0.5) * 1.5 + (stones.a - meadow.a) * 0.7;
 	float is_road = smoothstep(reach + 0.28, reach - 0.28, distance_out);
 
-	ALBEDO = mix(grass, road, is_road);
+	vec3 colour = mix(grass, road, is_road);
 	vec2 slope = mix(bumps, road_bumps, is_road);
+	float roughness = mix(1.0, mix(0.95, 0.72, sealed), is_road);
+	float specular = mix(0.12, 0.35, is_road);
+
+	// Wet stones and tar are darker and shinier.
+	float damp = wet * is_road * mix(0.75, 1.0, broad.g);
+	colour *= mix(1.0, 0.58, damp);
+	roughness = mix(roughness, mix(0.62, 0.34, sealed), damp);
+
+	if (wet > 0.5) {
+		// Water fills the low places first; stones stand out at its rim.
+		float depth = COLOR.a * 1.15 + (local.r - 0.5) * 0.7 - (stones.a - 0.4) * 0.35 * (1.0 - sealed);
+		float water = smoothstep(0.42, 0.56, depth) * is_road;
+		float murk = smoothstep(0.45, 1.0, depth);
+		vec2 rings = texture(noise_map, spot * 1.9 + vec2(TIME * 0.31, 0.0)).xy
+			- texture(noise_map, spot * 2.3 - vec2(0.0, TIME * 0.27)).yx;
+		rings *= 0.09 * smoothstep(30.0, 6.0, -VERTEX.z);
+		colour = mix(colour, mix(colour * 0.55, vec3(0.06, 0.05, 0.038), murk), water);
+		slope = mix(slope, rings, water);
+		roughness = mix(roughness, 0.03, water);
+		specular = mix(specular, 0.75, water);
+	}
+
+	if (leafy > 0.5) {
+		vec4 leaf = texture(fallen, spot * 0.42);
+		// Thicker under the trees than the drifts alone would be.
+		float lying = max(COLOR.a, 0.85 * COLOR.b * (1.0 - is_road) * smoothstep(0.2, 0.6, local.b));
+		float bare = 1.0 - lying;
+		float shown = smoothstep(bare, bare + 0.08, leaf.a) * step(0.02, lying);
+		// Single leaves are too small to tell apart further away.
+		shown = mix(shown, lying * 0.75, smoothstep(18.0, 50.0, -VERTEX.z));
+		colour = mix(colour, leaf.rgb * mix(0.8, 1.2, broad.b), shown);
+		roughness = mix(roughness, 0.7, shown);
+		slope = mix(slope, slope * 0.5 + (leaf.rg - 0.4) * 0.5, shown);
+	}
+
+	ALBEDO = colour;
 	vec3 normal = normalize(up + vec3(slope.x, 0.0, slope.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
-	ROUGHNESS = mix(1.0, mix(0.95, 0.72, sealed), is_road);
-	SPECULAR = mix(0.12, 0.35, is_road);
+	ROUGHNESS = roughness;
+	SPECULAR = specular;
 	AO = mix(1.0, 0.72, COLOR.b * (1.0 - is_road));
 	AO_LIGHT_AFFECT = 0.4;
 }

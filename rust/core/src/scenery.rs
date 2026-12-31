@@ -11,7 +11,7 @@ use crate::track::{NoteKind, STEP, Season, Track};
 
 /// How far from the road trees are placed.
 pub const FOREST_DEPTH: f32 = 90.0;
-pub const TREE_VARIANTS: usize = 4;
+pub const TREE_VARIANTS: usize = 3;
 
 const TREE_SPACING: f32 = 5.0;
 const TREE_CLEARANCE: f32 = 2.6;
@@ -23,6 +23,17 @@ const OBSTACLE_CELL: f32 = 8.0;
 pub enum Species {
     Spruce,
     Oak,
+    Birch,
+    Cherry,
+}
+
+impl Species {
+    pub const ALL: [Species; 4] = [
+        Species::Spruce,
+        Species::Oak,
+        Species::Birch,
+        Species::Cherry,
+    ];
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +77,7 @@ pub struct Obstacle {
 pub struct Scenery {
     pub trees: Vec<Tree>,
     pub grass: Vec<Plant>,
+    pub flowers: Vec<Plant>,
     pub signs: Vec<Sign>,
     obstacles: Vec<Obstacle>,
     grid: HashMap<(i32, i32), Vec<u32>>,
@@ -78,6 +90,7 @@ impl Scenery {
         let mut scenery = Scenery {
             trees: Vec::new(),
             grass: Vec::new(),
+            flowers: Vec::new(),
             signs: Vec::new(),
             obstacles: Vec::new(),
             grid: HashMap::new(),
@@ -164,7 +177,14 @@ impl Scenery {
                 continue;
             }
             let oaks = smoothstep(-0.25, 0.3, mix.at(x / 80.0, z / 80.0));
-            let species = if rng.chance(0.12 + 0.6 * oaks) {
+            // Birches like the lake and cherries the light of the wood's edge.
+            let birches = 0.12 + 0.5 * smoothstep(40.0, 8.0, shore);
+            let cherries = 0.05 + 0.3 * (1.0 - forest);
+            let species = if rng.chance(cherries) {
+                Species::Cherry
+            } else if rng.chance(birches) {
+                Species::Birch
+            } else if rng.chance(0.12 + 0.6 * oaks) {
                 Species::Oak
             } else {
                 Species::Spruce
@@ -205,13 +225,26 @@ impl Scenery {
             let shade = 1.0 - 0.65 * self.forest(x, z) * smoothstep(3.0, 9.0, from_edge);
             // Only the tallest stalks stand out of the snow.
             let showing = match track.season {
-                Season::Summer => 1.0,
+                Season::Spring | Season::Summer => 1.0,
+                Season::Autumn => 0.8,
                 Season::Winter => 0.16 * smoothstep(1.6, 3.5, from_edge),
             };
             if roll > patches * shade * showing {
                 continue;
             }
-            self.grass.push(Plant {
+            // Flowers grow in drifts out in the light.
+            let meadow = smoothstep(0.0, 0.5, self.density.at(z / 11.0 + 50.0, x / 11.0)) * shade;
+            let blooms = match track.season {
+                Season::Spring => 0.5 * meadow,
+                Season::Summer => 0.12 * meadow,
+                Season::Autumn | Season::Winter => 0.0,
+            };
+            let plants = if (turn * 97.0).fract() < blooms {
+                &mut self.flowers
+            } else {
+                &mut self.grass
+            };
+            plants.push(Plant {
                 pos: Vec3::new(x, ground.height - 0.03, z),
                 turn,
                 // Shorter right beside the road.

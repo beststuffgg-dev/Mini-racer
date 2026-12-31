@@ -1,15 +1,18 @@
 //! Effects that depend on the camera: the lake's mirror image, motion blur
 //! and falling snow.
 
-use godot::classes::base_material_3d::{BillboardMode, ShadingMode, TextureParam, Transparency};
+use godot::classes::base_material_3d::{
+    BillboardMode, Flags, ShadingMode, TextureParam, Transparency,
+};
 use godot::classes::particle_process_material::{EmissionShape, Parameter};
 use godot::classes::{
-    Camera3D, Environment, GpuParticles3D, Material, MeshInstance3D, ParticleProcessMaterial,
-    QuadMesh, ShaderMaterial, StandardMaterial3D, SubViewport, geometry_instance_3d, sub_viewport,
+    Camera3D, Environment, GpuParticles3D, Gradient, GradientTexture1D, Material, MeshInstance3D,
+    ParticleProcessMaterial, QuadMesh, ShaderMaterial, StandardMaterial3D, SubViewport,
+    geometry_instance_3d, sub_viewport,
 };
 use godot::prelude::*;
-use racer_core::texture;
 use racer_core::track::Season;
+use racer_core::{smoothstep, texture};
 
 use crate::convert;
 use crate::settings::{Quality, Settings};
@@ -126,6 +129,8 @@ pub struct MotionBlur {
     node: Gd<MeshInstance3D>,
     material: Gd<ShaderMaterial>,
     detailed: bool,
+    /// Share of the full smear, which builds up with speed.
+    amount: f32,
     last: Option<(Projection, Transform3D)>,
 }
 
@@ -154,6 +159,7 @@ impl MotionBlur {
             node,
             material,
             detailed,
+            amount: 0.0,
             last: None,
         }
     }
@@ -166,10 +172,18 @@ impl MotionBlur {
         speed: f32,
         delta: f32,
     ) {
-        let wanted = settings.motion_blur && settings.quality != Quality::Low && speed > 5.0;
-        self.node.set_visible(wanted);
+        let wanted = if settings.motion_blur && settings.quality != Quality::Low {
+            // From nothing at 30 km/h to all of it at 150, slowly at first.
+            smoothstep(8.0, 42.0, speed).powf(1.5)
+        } else {
+            0.0
+        };
+        // Follows changes of speed gently too, such as hitting a tree.
+        self.amount += (wanted - self.amount) * (1.0 - (-2.5 * delta).exp());
+        // Less than this cannot be seen, and is not worth its cost.
+        self.node.set_visible(self.amount > 0.015);
         if !self.detailed {
-            let strength = ((speed - 8.0) / 32.0).clamp(0.0, 1.0) * 0.075;
+            let strength = self.amount * 0.075;
             self.material
                 .set_shader_parameter("strength", &strength.to_variant());
             return;
@@ -178,7 +192,7 @@ impl MotionBlur {
             * as_projection(camera.get_global_transform().affine_inverse());
         let (view_before, car_before) = self.last.unwrap_or((view, car));
         // The same length of smear at any frame rate.
-        let strength = (0.45 / 60.0 / delta.max(1e-3)).min(1.0);
+        let strength = self.amount * (0.45 / 60.0 / delta.max(1e-3)).min(1.0);
         let back = as_projection(car_before * car.affine_inverse());
         // The box is centred on the body, not on the ground below it.
         let middle = Transform3D::new(Basis::IDENTITY, Vector3::new(0.0, 0.8, 0.0));
@@ -201,45 +215,128 @@ impl MotionBlur {
     }
 }
 
-/// Snow falling around the camera.
-pub fn snowfall(season: Season, quality: Quality) -> Option<Gd<GpuParticles3D>> {
-    if season != Season::Winter || quality.snowflakes() == 0 {
-        return None;
-    }
+/// Down, with a light wind.
+const BREEZE: Vector3 = Vector3::new(0.4, -1.0, 0.1);
+
+/// What comes down from the sky.
+struct Falling {
+    amount: i32,
+    size: Vector2,
+    picture: texture::Image,
+    /// Each piece takes a colour from somewhere along these.
+    colours: Vec<Color>,
+    direction: Vector3,
+    speed: (f32, f32),
+    /// Degrees that paths stray from straight down.
+    spread: f32,
+    lifetime: f64,
+    /// Fastest turning, in degrees per second.
+    tumble: f32,
+    facing: BillboardMode,
+}
+
+/// Snow, rain or leaves around the camera.
+pub fn falling(season: Season, quality: Quality) -> Option<Gd<GpuParticles3D>> {
+    let snowflakes = quality.snowflakes();
+    let kind = match season {
+        _ if snowflakes == 0 => return None,
+        Season::Summer => return None,
+        // The last drops of a shower.
+        Season::Spring => Falling {
+            amount: snowflakes,
+            size: Vector2::new(0.012, 0.42),
+            picture: texture::raindrop(),
+            colours: vec![Color::from_rgba(0.86, 0.92, 1.0, 0.34)],
+            direction: Vector3::DOWN,
+            speed: (9.0, 11.0),
+            spread: 1.5,
+            lifetime: 1.1,
+            tumble: 0.0,
+            // Streaks stay upright.
+            facing: BillboardMode::FIXED_Y,
+        },
+        Season::Autumn => Falling {
+            amount: snowflakes / 6,
+            size: Vector2::new(0.1, 0.1),
+            picture: texture::single_leaf(),
+            colours: LEAF_COLOURS.to_vec(),
+            direction: BREEZE,
+            speed: (0.6, 1.3),
+            spread: 45.0,
+            lifetime: 5.0,
+            tumble: 140.0,
+            facing: BillboardMode::PARTICLES,
+        },
+        Season::Winter => Falling {
+            amount: snowflakes,
+            size: Vector2::new(0.045, 0.045),
+            picture: texture::puff(),
+            colours: vec![Color::from_rgba(0.82, 0.86, 0.95, 0.75)],
+            direction: BREEZE,
+            speed: (0.7, 1.5),
+            spread: 20.0,
+            lifetime: 4.0,
+            tumble: 0.0,
+            facing: BillboardMode::PARTICLES,
+        },
+    };
+
     let mut look = StandardMaterial3D::new_gd();
     look.set_transparency(Transparency::ALPHA);
     look.set_shading_mode(ShadingMode::UNSHADED);
-    look.set_billboard_mode(BillboardMode::ENABLED);
-    look.set_albedo(Color::from_rgba(0.82, 0.86, 0.95, 0.75));
-    look.set_texture(TextureParam::ALBEDO, &convert::texture(&texture::puff()));
-    let mut flake = QuadMesh::new_gd();
-    flake.set_size(Vector2::new(0.045, 0.045));
-    flake.set_material(&look.upcast::<Material>());
+    look.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    look.set_billboard_mode(kind.facing);
+    look.set_texture(TextureParam::ALBEDO, &convert::texture(&kind.picture));
+    let mut piece = QuadMesh::new_gd();
+    piece.set_size(kind.size);
+    piece.set_material(&look.upcast::<Material>());
 
     let mut motion = ParticleProcessMaterial::new_gd();
     motion.set_emission_shape(EmissionShape::BOX);
     motion.set_emission_box_extents(Vector3::new(16.0, 6.0, 20.0));
-    motion.set_direction(Vector3::new(0.4, -1.0, 0.1));
-    motion.set_spread(20.0);
-    motion.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, 0.7);
-    motion.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, 1.5);
+    motion.set_direction(kind.direction);
+    motion.set_spread(kind.spread);
+    motion.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, kind.speed.0);
+    motion.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, kind.speed.1);
+    motion.set_param_min(Parameter::ANGULAR_VELOCITY, -kind.tumble);
+    motion.set_param_max(Parameter::ANGULAR_VELOCITY, kind.tumble);
     motion.set_gravity(Vector3::ZERO);
     motion.set_param_min(Parameter::SCALE, 0.5);
     motion.set_param_max(Parameter::SCALE, 1.3);
+    motion.set_color_initial_ramp(&ramp(&kind.colours));
 
-    let mut snow = GpuParticles3D::new_alloc();
-    snow.set_amount(quality.snowflakes());
-    snow.set_lifetime(4.0);
-    snow.set_pre_process_time(4.0);
-    snow.set_process_material(&motion);
-    snow.set_draw_pass_mesh(0, &flake);
-    snow.set_use_local_coordinates(false);
-    snow.set_layer_mask(UNREFLECTED);
-    snow.set_visibility_aabb(Aabb::new(
+    let mut pieces = GpuParticles3D::new_alloc();
+    pieces.set_amount(kind.amount);
+    pieces.set_lifetime(kind.lifetime);
+    pieces.set_pre_process_time(kind.lifetime);
+    pieces.set_process_material(&motion);
+    pieces.set_draw_pass_mesh(0, &piece);
+    pieces.set_use_local_coordinates(false);
+    pieces.set_layer_mask(UNREFLECTED);
+    pieces.set_visibility_aabb(Aabb::new(
         Vector3::new(-60.0, -30.0, -60.0),
         Vector3::new(120.0, 60.0, 120.0),
     ));
-    Some(snow)
+    Some(pieces)
+}
+
+pub const LEAF_COLOURS: [Color; 4] = [
+    Color::from_rgb(0.62, 0.3, 0.07),
+    Color::from_rgb(0.9, 0.66, 0.14),
+    Color::from_rgb(0.68, 0.18, 0.06),
+    Color::from_rgb(0.4, 0.25, 0.12),
+];
+
+/// Colours in equal steps, for particles to pick from.
+pub fn ramp(colours: &[Color]) -> Gd<GradientTexture1D> {
+    let mut gradient = Gradient::new_gd();
+    let last = (colours.len() - 1).max(1) as f32;
+    let offsets: PackedFloat32Array = (0..colours.len()).map(|i| i as f32 / last).collect();
+    gradient.set_offsets(&offsets);
+    gradient.set_colors(&PackedColorArray::from(colours));
+    let mut texture = GradientTexture1D::new_gd();
+    texture.set_gradient(&gradient);
+    texture
 }
 
 fn as_projection(t: Transform3D) -> Projection {

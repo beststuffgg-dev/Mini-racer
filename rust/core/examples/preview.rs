@@ -38,6 +38,8 @@ fn main() {
         save(folder, &format!("{name}_normal"), &ground.normal);
     }
     save(folder, "grass", &texture::grass_tuft());
+    save(folder, "flowers", &texture::flower_tuft());
+    save(folder, "leaves", &texture::fallen_leaves());
     save(folder, "cracks", &texture::cracks());
     save(folder, "puff", &texture::puff());
     save(folder, "ice", &texture::ice_marks());
@@ -56,13 +58,12 @@ fn main() {
         .sum();
     println!("car: {total} triangles + 4 wheels of {wheel}");
 
-    let bark = texture::bark().colour.opaque();
-    for (species, season, name) in [
-        (Species::Spruce, Season::Summer, "spruce"),
-        (Species::Oak, Season::Summer, "oak"),
-        (Species::Spruce, Season::Winter, "winter_spruce"),
-        (Species::Oak, Season::Winter, "winter_oak"),
-    ] {
+    for (species, season) in Species::ALL
+        .into_iter()
+        .flat_map(|species| Season::ALL.map(|season| (species, season)))
+    {
+        let name = format!("{season:?}_{species:?}").to_lowercase();
+        let bark = tree::bark(species);
         let sprig = tree::sprig(species, season);
         save(folder, &format!("{name}_sprig"), &sprig);
         for variant in 0..TREE_VARIANTS {

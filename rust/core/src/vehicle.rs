@@ -6,8 +6,9 @@
 
 use glam::{Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 
+use crate::ground::Surface;
 use crate::scenery::{ObstacleKind, Scenery};
-use crate::track::{Surface, Track};
+use crate::track::Track;
 use crate::{lerp, smoothstep};
 
 /// Physics steps per second.
@@ -224,7 +225,7 @@ impl Car {
             angle: 0.0,
             slip: 0.0,
             contact: Vec3::ZERO,
-            surface: crate::track::GRAVEL,
+            surface: crate::ground::GRAVEL,
             compression: 0.0,
         };
         let mut car = Self {

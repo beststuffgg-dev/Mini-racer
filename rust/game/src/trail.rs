@@ -43,6 +43,8 @@ impl Trails {
     pub fn new(season: Season, quality: Quality) -> Trails {
         let mut material = convert::shader_material("res://shaders/trail.gdshader");
         let (pressed, strength, roughness) = match season {
+            Season::Spring => (Color::from_rgb(0.2, 0.16, 0.12), 0.5f32, 0.6f32),
+            Season::Autumn => (Color::from_rgb(0.25, 0.19, 0.14), 0.45, 0.8),
             Season::Summer => (Color::from_rgb(0.33, 0.27, 0.21), 0.42f32, 0.95f32),
             Season::Winter => (Color::from_rgb(0.5, 0.54, 0.59), 0.7, 0.55),
         };
@@ -89,7 +91,7 @@ impl Trails {
         let mut changed = false;
         for (i, wheel) in car.wheels.iter().enumerate() {
             // Snow and loose stones take a print; tarmac and clear ice do not.
-            let depth = wheel.surface.dust * (0.55 + 0.3 * wheel.slip.min(1.5));
+            let depth = wheel.surface.prints * (0.55 + 0.3 * wheel.slip.min(1.5));
             if !wheel.grounded || depth < 0.12 {
                 self.down[i] = false;
                 continue;

@@ -328,8 +328,51 @@ fn leaf(image: &mut Image, base: Vec2, direction: Vec2, length: f32, colour: [f3
     }
 }
 
+/// Colours and sizes for the leaves of one kind of tree.
+pub struct LeafLook {
+    /// Leaves vary between these two colours.
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    /// Shortest and longest, as shares of the picture.
+    pub size: (f32, f32),
+    /// Leaves per twig in each of three layers.
+    pub count: usize,
+    /// Share of leaves that are flowers instead.
+    pub blossom: f32,
+}
+
+fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [0, 1, 2].map(|k| lerp(a[k], b[k], t))
+}
+
+fn scaled(colour: [f32; 3], light: f32) -> [f32; 3] {
+    colour.map(|c| c * light)
+}
+
+/// Five round petals about a darker middle.
+fn flower(image: &mut Image, centre: Vec2, size: f32, turn: f32, petal: [f32; 3], eye: [f32; 3]) {
+    for k in 0..5 {
+        let out = Vec2::from_angle(turn + k as f32 * std::f32::consts::TAU / 5.0) * size;
+        let light = 0.88 + 0.05 * k as f32;
+        stroke(
+            image,
+            centre + out * 0.25,
+            centre + out * 0.62,
+            (size * 0.26, size * 0.4),
+            |t| scaled(petal, light * lerp(0.84, 1.0, t)),
+        );
+    }
+    stroke(
+        image,
+        centre,
+        centre + 0.5,
+        (size * 0.2, size * 0.2),
+        |_| eye,
+    );
+}
+
 /// A leafy twig growing from the bottom middle of the picture.
-pub fn oak_sprig() -> Image {
+pub fn leafy_sprig(look: &LeafLook) -> Image {
     const S: f32 = 1024.0;
     let mut image = Image::new(S as usize, S as usize);
     let mut rng = Rng::new(52);
@@ -353,30 +396,99 @@ pub fn oak_sprig() -> Image {
     for layer in 0..3 {
         let light = 0.62 + 0.2 * layer as f32;
         for &(from, to) in &twigs {
-            for _ in 0..15 {
+            for _ in 0..look.count {
                 let t = rng.range(0.2, 1.05);
                 let ahead = (to - from).normalize();
                 let turn = rng.range(-1.35, 1.35);
                 let hue = rng.unit();
-                let colour = [
-                    lerp(0.25, 0.42, hue) * light,
-                    lerp(0.42, 0.52, hue) * light,
-                    lerp(0.12, 0.15, hue) * light,
-                ];
+                let length = S * rng.range(look.size.0, look.size.1);
                 let direction = Vec2::from_angle(turn).rotate(ahead);
-                leaf(
-                    &mut image,
-                    from.lerp(to, t),
-                    direction,
-                    S * rng.range(0.062, 0.1),
-                    colour,
-                );
+                let at = from.lerp(to, t);
+                if look.blossom > 0.0 && rng.chance(look.blossom) {
+                    let petal = scaled(mix([0.97, 0.80, 0.85], [1.0, 0.95, 0.95], hue), light);
+                    let eye = scaled([0.72, 0.32, 0.38], light);
+                    let centre = at + direction * length * 0.7;
+                    flower(&mut image, centre, length * 0.55, turn, petal, eye);
+                } else {
+                    let colour = scaled(mix(look.from, look.to, hue), light);
+                    leaf(&mut image, at, direction, length, colour);
+                }
             }
         }
     }
     let mut image = image.halve().halve();
     image.bleed();
     image
+}
+
+/// Pale, papery bark with dark dashes across it.
+pub fn birch_bark() -> Image {
+    let (marks, broad) = (Noise::tiling(43, 8), Noise::tiling(44, 4));
+    Image::paint(256, 256, |x, y| {
+        let (u, v) = (x as f32 / 256.0, y as f32 / 256.0);
+        let dash = smoothstep(0.24, 0.4, marks.fbm(u * 8.0, v * 48.0, 2));
+        let scar = smoothstep(0.36, 0.52, broad.fbm(u * 4.0, v * 12.0, 3));
+        let light = 0.86 + 0.16 * broad.fbm(u * 8.0, v * 4.0, 3);
+        let dark = (dash * 0.75).max(scar * 0.95);
+        let [r, g, b] = mix([0.86, 0.83, 0.77], [0.1, 0.085, 0.075], dark);
+        [r * light, g * light, b * light, 1.0]
+    })
+}
+
+/// Leaves lying on the ground. Alpha is each leaf's place in the pile, so
+/// showing only the highest values gives a thin scatter and showing all of
+/// them a full carpet; 0 is bare ground.
+pub fn fallen_leaves() -> Image {
+    const S: i32 = 512;
+    const COUNT: usize = 1500;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(45);
+    let kinds = [
+        ([0.42, 0.20, 0.06], [0.66, 0.34, 0.08]),
+        ([0.72, 0.46, 0.07], [0.84, 0.62, 0.14]),
+        ([0.46, 0.10, 0.05], [0.62, 0.20, 0.06]),
+        ([0.24, 0.14, 0.08], [0.38, 0.23, 0.12]),
+    ];
+    for i in 0..COUNT {
+        let (from, to) = kinds[rng.below(kinds.len())];
+        let colour = scaled(mix(from, to, rng.unit()), rng.range(0.75, 1.05));
+        let mut stamp = Image::new(44, 44);
+        let direction = Vec2::from_angle(rng.range(0.0, std::f32::consts::TAU));
+        let length = rng.range(20.0, 36.0);
+        let base = Vec2::splat(22.0) - direction * length * 0.5;
+        leaf(&mut stamp, base, direction, length, colour);
+        let (left, top) = (rng.below(S as usize), rng.below(S as usize));
+        let rank = 0.05 + 0.95 * (i + 1) as f32 / COUNT as f32;
+        for y in 0..44 {
+            for x in 0..44 {
+                let [r, g, b, a] = stamp.get(x, y);
+                if a > 0.5 {
+                    let place = ((left + x) % S as usize, (top + y) % S as usize);
+                    image.set(place.0, place.1, [r, g, b, rank]);
+                }
+            }
+        }
+    }
+    image.bleed();
+    image
+}
+
+/// One leaf on its own, to be coloured by whatever draws it.
+pub fn single_leaf() -> Image {
+    let mut image = Image::new(64, 64);
+    let up = Vec2::NEG_Y;
+    leaf(&mut image, Vec2::new(32.0, 62.0), up, 60.0, [0.8; 3]);
+    image.bleed();
+    image
+}
+
+/// A streak of falling rain.
+pub fn raindrop() -> Image {
+    Image::paint(8, 64, |x, y| {
+        let across = 1.0 - ((x as f32 - 3.5) / 4.0).abs();
+        let along = (y as f32 / 63.0 * std::f32::consts::PI).sin();
+        [1.0, 1.0, 1.0, across * along]
+    })
 }
 
 /// A flat spruce bough with rows of needles, growing up from the bottom.
@@ -575,6 +687,12 @@ pub fn grade(season: Season, colour: Vec3) -> Vec3 {
     let light = colour.dot(Vec3::new(0.3, 0.59, 0.11));
     let (shadows, highlights, saturation) = match season {
         Season::Summer => (Vec3::new(0.98, 1.0, 1.02), Vec3::new(1.03, 1.0, 0.95), 1.05),
+        Season::Spring => (
+            Vec3::new(0.97, 1.0, 1.04),
+            Vec3::new(1.01, 1.01, 0.97),
+            1.06,
+        ),
+        Season::Autumn => (Vec3::new(1.0, 0.98, 0.98), Vec3::new(1.05, 1.0, 0.9), 1.0),
         Season::Winter => (Vec3::new(0.95, 1.0, 1.05), Vec3::new(1.05, 1.0, 0.94), 0.94),
     };
     let tint = shadows.lerp(highlights, smoothstep(0.15, 0.75, light));
@@ -589,6 +707,15 @@ pub fn grade(season: Season, colour: Vec3) -> Vec3 {
 
 /// A clump of blades with a few seed heads.
 pub fn grass_tuft() -> Image {
+    tuft(false)
+}
+
+/// A clump of grass with wild flowers standing in it.
+pub fn flower_tuft() -> Image {
+    tuft(true)
+}
+
+fn tuft(flowers: bool) -> Image {
     const S: f32 = 512.0;
     let mut image = Image::new(S as usize, S as usize);
     let mut rng = Rng::new(71);
@@ -627,6 +754,22 @@ pub fn grass_tuft() -> Image {
                 (6.0, 2.0),
                 |_| [0.62, 0.53, 0.32],
             );
+        }
+    }
+    if flowers {
+        let kinds = [
+            ([0.96, 0.95, 0.92], [0.9, 0.68, 0.1]),
+            ([0.98, 0.82, 0.12], [0.8, 0.5, 0.06]),
+            ([0.58, 0.42, 0.86], [0.95, 0.85, 0.4]),
+        ];
+        for i in 0..17 {
+            let x = S * rng.range(0.2, 0.8);
+            let foot = Vec2::new(S * 0.5 + (x - S * 0.5) * 0.7, S);
+            let head = Vec2::new(x, S * rng.range(0.12, 0.6));
+            stroke(&mut image, foot, head, (3.0, 2.4), |_| [0.26, 0.42, 0.12]);
+            let (petal, eye) = kinds[i % kinds.len()];
+            let size = rng.range(19.0, 27.0);
+            flower(&mut image, head, size, rng.range(0.0, 1.2), petal, eye);
         }
     }
     let mut image = image.halve();

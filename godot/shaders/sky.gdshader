@@ -9,6 +9,8 @@ uniform vec3 ground : source_color = vec3(0.2, 0.23, 0.15);
 // Glow around the sun, and along the whole horizon below it at dusk.
 uniform vec3 sun_glow : source_color = vec3(1.0, 0.78, 0.5);
 uniform float dusk = 0.0;
+// How far clouds have closed the sky.
+uniform float clouds = 0.0;
 uniform vec3 cloud_light : source_color = vec3(1.0, 0.98, 0.95);
 uniform vec3 cloud_dark : source_color = vec3(0.66, 0.71, 0.79);
 
@@ -28,7 +30,7 @@ void sky() {
 		vec2 at = EYEDIR.xz / (height + 0.12);
 		float shape = texture(noise_map, at * 0.075).r * 0.7 + texture(noise_map, at * 0.23).g * 0.3;
 		shape += (texture(noise_map, at * 0.7).b - 0.5) * 0.14;
-		float cover = smoothstep(0.5, 0.7, shape) * smoothstep(0.015, 0.16, height);
+		float cover = smoothstep(0.5, 0.7, shape + clouds) * smoothstep(0.015, 0.16, height);
 		float thick = smoothstep(0.55, 0.85, shape);
 		vec3 cloud = mix(cloud_light, cloud_dark, thick * 0.75);
 		cloud += sun_glow * (0.3 + dusk) * pow(towards_sun, 6.0) * (1.0 - thick);

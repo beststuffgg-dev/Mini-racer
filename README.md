@@ -2,7 +2,7 @@
 
 A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
 
-The project is in milestone 2: one car on randomly generated stages in summer and on winter evenings, with lakes, pace notes, best times and damage. Spring, autumn, more plants and more road surfaces come next.
+The project is in milestone 2: one car on randomly generated stages in all four seasons, with lakes, pace notes, best times and damage. More plants and more road surfaces come next.
 
 ## Controls
 
@@ -40,6 +40,12 @@ To run the game on Linux: `cargo build` inside `rust/`, then `godot --path godot
 
 Inside `rust/`, `cargo test -p racer_core` runs the tests, and `cargo run -p racer_core --example preview -- folder` saves pictures of the generated trees and textures.
 
-The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, `--look=80` watches the car from one side, `--touch` shows the touch controls, and `--at=500` starts 500 m along the stage. `--summer`, `--winter`, `--low`, `--medium` and `--high` override the saved settings.
+The game accepts test switches after `--`, for example `godot --path godot -- --demo --seed=4`. `--demo` drives by itself, `--crash` drives straight on, `--orbit` circles the car, `--look=80` watches the car from one side, `--touch` shows the touch controls, and `--at=500` starts 500 m along the stage. `--stats` prints how much there is to draw. `--spring`, `--summer`, `--autumn`, `--winter`, `--low`, `--medium` and `--high` override the saved settings.
 
 Test APKs are signed with Godot's local debug key. An APK built on another machine has a different key, so uninstall the old one before installing it.
+
+The game opens on its main menu, unless `--demo`, `--crash` or `--at` is given.
+
+## Logo and icons
+
+`python3 scripts/logo.py godot` draws the wordmark, the emblem and the app icons. The emblem comes in a circle and a square version. Android uses the circle; to use the square there, change `circle` to `square` in the two `launcher_icons` lines of `godot/export_presets.cfg`. Two pictures are made from these by hand: `splash.png` (emblem above wordmark, because the splash screen cannot show SVG) and `icon_monochrome.png` (the circle foreground with brightness as opacity, for themed icons).

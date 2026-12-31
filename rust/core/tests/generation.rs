@@ -34,7 +34,7 @@ fn many_seeds_give_usable_stages() {
 
 #[test]
 fn ground_has_no_cliffs() {
-    for (seed, season) in (1..6).flat_map(|s| [(s, Season::Summer), (s, Season::Winter)]) {
+    for (seed, season) in (1..6).flat_map(|s| Season::ALL.map(|season| (s, season))) {
         let track = Track::generate(seed, season);
         for i in (0..track.points.len()).step_by(3) {
             let p = track.points[i];
@@ -129,6 +129,31 @@ fn lakes_are_beside_the_road_and_level() {
                 let (a, b) = (at(shore + step as f32), at(shore + step as f32 + 1.0));
                 let climb = track.height(b.x, b.y) - track.height(a.x, a.y);
                 assert!(climb.abs() < 1.6, "seed {seed}: bank climbs {climb} in 1 m");
+            }
+        }
+    }
+}
+
+/// Puddles and leaves lie in patches: common enough to notice, with plenty of
+/// clear road between them.
+#[test]
+fn wet_and_leafy_patches_leave_clear_road() {
+    for season in Season::ALL {
+        for seed in 1..=6 {
+            let track = Track::generate(seed, season);
+            let (mut covered, mut total) = (0.0, 0.0);
+            for point in &track.points {
+                for side in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+                    let spot = point.pos + point.right() * side;
+                    covered += track.ground(spot.x, spot.z).cover;
+                    total += 1.0;
+                }
+            }
+            let share = covered / total;
+            println!("{season:?} seed {seed}: {:.0}% covered", share * 100.0);
+            match season {
+                Season::Spring | Season::Autumn => assert!((0.05..0.45).contains(&share)),
+                Season::Summer | Season::Winter => assert_eq!(share, 0.0),
             }
         }
     }

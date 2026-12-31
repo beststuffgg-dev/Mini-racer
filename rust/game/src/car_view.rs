@@ -1,10 +1,11 @@
 //! The visible, audible car: body panels, crumpling, loose parts and dust.
 
 use godot::classes::base_material_3d::{
-    BillboardMode, Feature, Flags, ShadingMode, TextureParam, Transparency,
+    BillboardMode, CullMode, Feature, Flags, ShadingMode, TextureParam, Transparency,
 };
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::light_3d::Param as LightParam;
+use godot::classes::particle_process_material::{EmissionShape, Parameter};
 use godot::classes::{
     ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, Material as GodotMaterial,
     MeshInstance3D, ParticleProcessMaterial, QuadMesh, SpotLight3D, StandardMaterial3D,
@@ -18,7 +19,7 @@ use racer_core::vehicle::{Car, Impact};
 use racer_core::{lerp, smoothstep, sound, texture};
 
 use crate::convert::{self, add_surface, quaternion, vector};
-use crate::effects::UNREFLECTED;
+use crate::effects::{self, UNREFLECTED};
 use crate::settings::Quality;
 
 const LOOSE_LIFETIME: f32 = 12.0;
@@ -71,6 +72,8 @@ pub struct CarView {
     /// Outer node steers and moves with the suspension, inner one spins.
     wheels: Vec<(Gd<Node3D>, Gd<Node3D>)>,
     dust: Vec<Gd<GpuParticles3D>>,
+    /// Fallen leaves whirled up behind the car, in autumn.
+    leaves: Option<Gd<GpuParticles3D>>,
     /// Left and right, each with its light and perhaps a visible beam.
     headlights: Vec<Gd<Node3D>>,
     smoke: Gd<GpuParticles3D>,
@@ -182,6 +185,10 @@ impl CarView {
         } else {
             Vec::new()
         };
+        let leaves = (season == Season::Autumn).then(whirling_leaves);
+        if let Some(leaves) = &leaves {
+            root.add_child(leaves);
+        }
         let smoke = engine_smoke();
         root.add_child(&smoke);
 
@@ -206,6 +213,7 @@ impl CarView {
             parts,
             wheels,
             dust,
+            leaves,
             headlights,
             smoke,
             loose: Vec::new(),
@@ -376,6 +384,17 @@ impl CarView {
             let centre = car.wheel_centre(2 + side);
             cloud.set_position(Vector3::new(centre.x, 0.12, centre.z + 0.25));
         }
+        if let Some(leaves) = &mut self.leaves {
+            let lying = car
+                .wheels
+                .iter()
+                .filter(|wheel| wheel.grounded)
+                .map(|wheel| wheel.surface.leaves)
+                .fold(0.0, f32::max);
+            let amount = lying * smoothstep(4.0, 24.0, speed);
+            leaves.set_emitting(amount > 0.05);
+            leaves.set_amount_ratio(amount.clamp(0.05, 1.0));
+        }
         self.tail_lamp
             .set_emission_energy_multiplier(if braking { 3.0 } else { 0.35 });
         let hurt = car.damage.engine;
@@ -510,6 +529,56 @@ fn engine_smoke() -> Gd<GpuParticles3D> {
     smoke
 }
 
+/// Leaves lifted off the road in the car's wake.
+fn whirling_leaves() -> Gd<GpuParticles3D> {
+    let mut look = StandardMaterial3D::new_gd();
+    look.set_transparency(Transparency::ALPHA_SCISSOR);
+    look.set_shading_mode(ShadingMode::PER_VERTEX);
+    look.set_cull_mode(CullMode::DISABLED);
+    look.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    look.set_billboard_mode(BillboardMode::PARTICLES);
+    look.set_texture(
+        TextureParam::ALBEDO,
+        &convert::texture(&texture::single_leaf()),
+    );
+    let mut leaf = QuadMesh::new_gd();
+    leaf.set_size(Vector2::new(0.15, 0.15));
+    leaf.set_material(&look);
+
+    let mut motion = ParticleProcessMaterial::new_gd();
+    motion.set_emission_shape(EmissionShape::BOX);
+    motion.set_emission_box_extents(Vector3::new(0.95, 0.05, 0.4));
+    motion.set_direction(Vector3::new(0.0, 1.0, 0.5));
+    motion.set_spread(42.0);
+    motion.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, 1.6);
+    motion.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, 5.0);
+    motion.set_gravity(Vector3::new(0.3, -3.4, 0.0));
+    motion.set_param_min(Parameter::DAMPING, 0.6);
+    motion.set_param_max(Parameter::DAMPING, 1.6);
+    motion.set_param_min(Parameter::ANGLE, 0.0);
+    motion.set_param_max(Parameter::ANGLE, 360.0);
+    motion.set_param_min(Parameter::ANGULAR_VELOCITY, -420.0);
+    motion.set_param_max(Parameter::ANGULAR_VELOCITY, 420.0);
+    motion.set_param_min(Parameter::SCALE, 0.6);
+    motion.set_param_max(Parameter::SCALE, 1.2);
+    motion.set_color_initial_ramp(&effects::ramp(&effects::LEAF_COLOURS));
+
+    let mut leaves = GpuParticles3D::new_alloc();
+    leaves.set_amount(90);
+    leaves.set_lifetime(1.6);
+    leaves.set_process_material(&motion);
+    leaves.set_draw_pass_mesh(0, &leaf);
+    leaves.set_use_local_coordinates(false);
+    leaves.set_position(Vector3::new(0.0, 0.15, 1.7));
+    leaves.set_layer_mask(UNREFLECTED);
+    leaves.set_visibility_aabb(Aabb::new(
+        Vector3::new(-20.0, -8.0, -20.0),
+        Vector3::new(40.0, 24.0, 90.0),
+    ));
+    leaves.set_emitting(false);
+    leaves
+}
+
 struct Puffs {
     colour: Color,
     amount: i32,
@@ -520,9 +589,29 @@ struct Puffs {
     size: f32,
 }
 
-/// Dust, or snow thrown up by the tyres.
+/// Dust, water or snow thrown up by the tyres.
 fn dust_cloud(season: Season) -> Gd<GpuParticles3D> {
     puffs(match season {
+        // Muddy water: heavy, and soon back on the road.
+        Season::Spring => Puffs {
+            colour: Color::from_rgb(0.66, 0.66, 0.63),
+            amount: 64,
+            lifetime: 0.8,
+            direction: Vector3::new(0.0, 0.8, 1.0),
+            gravity: Vector3::new(0.0, -5.0, 0.0),
+            speed: (2.0, 5.5),
+            size: 0.55,
+        },
+        // Damp ground gives up less dust than in summer.
+        Season::Autumn => Puffs {
+            colour: Color::from_rgb(0.5, 0.42, 0.32),
+            amount: 36,
+            lifetime: 1.2,
+            direction: Vector3::new(0.0, 0.7, 1.0),
+            gravity: Vector3::new(0.3, 0.1, 0.0),
+            speed: (1.0, 3.0),
+            size: 0.8,
+        },
         Season::Summer => Puffs {
             colour: Color::from_rgb(0.66, 0.57, 0.45),
             amount: 48,
@@ -566,7 +655,6 @@ fn puffs(kind: Puffs) -> Gd<GpuParticles3D> {
         texture.set_curve(&curve);
         texture
     };
-    use godot::classes::particle_process_material::Parameter;
     let mut motion = ParticleProcessMaterial::new_gd();
     motion.set_direction(kind.direction);
     motion.set_spread(28.0);

@@ -290,7 +290,7 @@ Done when: it launches on your phone and PC, and your controller is detected on 
 **1. Vertical slice.** One car, one generated rally stage in summer with the first generated trees (one conifer, one broadleaf) and grass, touch, gamepad and keyboard, pace notes, timer, basic damage.
 Done when: you finish a stage on both platforms and the driving is fun enough to repeat. No content work starts before this.
 
-**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first.
+**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first. Done so far: four seasons, lakes, spruce, oak, birch and cherry, flowers, the twelve effects, quality tiers and a basic main menu. Still to come: the other plants and road surfaces.
 Done when: the medium tier holds its frame-rate target on your phone.
 
 **3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing.

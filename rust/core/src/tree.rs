@@ -7,7 +7,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::mesh::{Colour, Mesh};
 use crate::rng::Rng;
 use crate::scenery::Species;
-use crate::texture::{self, Image};
+use crate::texture::{self, Image, LeafLook};
 use crate::track::Season;
 use crate::{lerp, smoothstep};
 
@@ -34,7 +34,9 @@ impl TreeMesh {
         let mut rng = Rng::new(1000 * (species as u64 + 1) + variant as u64);
         match species {
             Species::Spruce => spruce(&mut rng, detail),
-            Species::Oak => oak(&mut rng, detail, season == Season::Winter),
+            Species::Oak => broadleaf(&mut rng, detail, season, &OAK),
+            Species::Birch => broadleaf(&mut rng, detail, season, &BIRCH),
+            Species::Cherry => broadleaf(&mut rng, detail, season, &CHERRY),
         }
     }
 
@@ -49,12 +51,97 @@ impl TreeMesh {
 /// The picture on a species' leaf cards.
 pub fn sprig(species: Species, season: Season) -> Image {
     match (species, season) {
-        (Species::Spruce, Season::Summer) => texture::spruce_sprig(),
         (Species::Spruce, Season::Winter) => texture::snowy(&texture::spruce_sprig()),
-        (Species::Oak, Season::Summer) => texture::oak_sprig(),
-        (Species::Oak, Season::Winter) => texture::bare_twig(),
+        (Species::Spruce, _) => texture::spruce_sprig(),
+        (_, Season::Winter) => texture::bare_twig(),
+        _ => texture::leafy_sprig(&leaves(species, season)),
     }
 }
+
+/// How a broadleaf's leaves look outside winter.
+fn leaves(species: Species, season: Season) -> LeafLook {
+    let look = |from, to, size, count| LeafLook {
+        from,
+        to,
+        size,
+        count,
+        blossom: 0.0,
+    };
+    match (species, season) {
+        (Species::Birch, Season::Spring) => {
+            look([0.42, 0.58, 0.14], [0.56, 0.68, 0.2], (0.034, 0.054), 26)
+        }
+        (Species::Birch, Season::Autumn) => {
+            look([0.80, 0.52, 0.06], [0.93, 0.74, 0.16], (0.038, 0.06), 22)
+        }
+        (Species::Birch, _) => look([0.27, 0.44, 0.13], [0.42, 0.54, 0.18], (0.038, 0.06), 28),
+        (Species::Cherry, Season::Spring) => LeafLook {
+            blossom: 0.9,
+            ..look([0.40, 0.50, 0.14], [0.52, 0.44, 0.16], (0.045, 0.065), 24)
+        },
+        (Species::Cherry, Season::Autumn) => {
+            look([0.58, 0.10, 0.06], [0.80, 0.30, 0.07], (0.05, 0.08), 15)
+        }
+        (Species::Cherry, _) => look([0.17, 0.35, 0.10], [0.30, 0.44, 0.13], (0.05, 0.08), 18),
+        (_, Season::Spring) => look([0.36, 0.54, 0.10], [0.54, 0.64, 0.17], (0.055, 0.09), 13),
+        (_, Season::Autumn) => look([0.52, 0.23, 0.05], [0.80, 0.47, 0.09], (0.062, 0.1), 12),
+        _ => look([0.25, 0.42, 0.12], [0.42, 0.52, 0.15], (0.062, 0.1), 15),
+    }
+}
+
+/// The bark of a species.
+pub fn bark(species: Species) -> Image {
+    match species {
+        Species::Birch => texture::birch_bark(),
+        _ => texture::bark().colour,
+    }
+    .opaque()
+}
+
+/// Proportions of a broadleaf tree. Lengths are shares of its height, except
+/// for the leaf cards, which are in metres.
+struct Form {
+    height: (f32, f32),
+    trunk: (f32, f32),
+    thickness: f32,
+    /// Where side limbs start: 0 at a limb's foot, 3 at its tip.
+    lowest: usize,
+    /// How far side limbs lean away from the one they grow from.
+    spread: (f32, f32),
+    /// Pull upwards on new limbs; negative droops.
+    lift: f32,
+    card: (f32, f32),
+}
+
+const OAK: Form = Form {
+    height: (8.5, 11.5),
+    trunk: (0.3, 0.38),
+    thickness: 0.026,
+    lowest: 2,
+    spread: (0.65, 1.1),
+    lift: 0.12,
+    card: (1.35, 1.9),
+};
+/// Tall and narrow, with a light crown.
+const BIRCH: Form = Form {
+    height: (9.5, 12.5),
+    trunk: (0.46, 0.54),
+    thickness: 0.016,
+    lowest: 1,
+    spread: (0.55, 0.95),
+    lift: 0.2,
+    card: (1.2, 1.65),
+};
+/// Low and wide.
+const CHERRY: Form = Form {
+    height: (5.6, 7.4),
+    trunk: (0.26, 0.32),
+    thickness: 0.028,
+    lowest: 2,
+    spread: (0.75, 1.2),
+    lift: 0.08,
+    card: (1.0, 1.4),
+};
 
 fn shade(light: f32, sway: f32) -> Colour {
     [light, light, light, sway]
@@ -192,14 +279,15 @@ struct Limb {
     level: u32,
 }
 
-fn oak(rng: &mut Rng, detail: Detail, bare: bool) -> TreeMesh {
+fn broadleaf(rng: &mut Rng, detail: Detail, season: Season, form: &Form) -> TreeMesh {
+    let bare = season == Season::Winter;
     let near = detail == Detail::Near;
-    let height = rng.range(8.5, 11.5);
+    let height = rng.range(form.height.0, form.height.1);
     let mut limbs = vec![Limb {
         from: Vec3::new(0.0, -0.2, 0.0),
         direction: Vec3::new(rng.range(-0.08, 0.08), 1.0, rng.range(-0.08, 0.08)).normalize(),
-        length: height * rng.range(0.3, 0.38),
-        radius: height * 0.026,
+        length: height * rng.range(form.trunk.0, form.trunk.1),
+        radius: height * form.thickness,
         level: 0,
     }];
     let mut wood = Mesh::default();
@@ -247,15 +335,19 @@ fn oak(rng: &mut Rng, detail: Detail, bare: bool) -> TreeMesh {
         for c in 0..children {
             turn += 2.4 + rng.range(-0.3, 0.3);
             // One child carries on upwards; the rest spread out.
-            let spread = if c == 0 { 0.2 } else { rng.range(0.65, 1.1) };
+            let spread = if c == 0 {
+                0.2
+            } else {
+                rng.range(form.spread.0, form.spread.1)
+            };
             let across = direction.any_orthonormal_vector();
             let around = Quat::from_axis_angle(direction, turn) * across;
-            let heading =
-                (direction * spread.cos() + around * spread.sin() + Vec3::Y * 0.12).normalize();
+            let heading = (direction * spread.cos() + around * spread.sin() + Vec3::Y * form.lift)
+                .normalize();
             let start = if c < 2 {
                 at
             } else {
-                path[PIECES - 1].0.lerp(at, rng.range(0.0, 0.9))
+                path[form.lowest].0.lerp(at, rng.range(0.0, 0.9))
             };
             limbs.push(Limb {
                 from: start,
@@ -282,7 +374,7 @@ fn oak(rng: &mut Rng, detail: Detail, bare: bool) -> TreeMesh {
     for (at, direction) in tips.into_iter().step_by(keep_every) {
         let depth = at.distance(centre) / size;
         let out = (at - centre).normalize_or(Vec3::Y);
-        let length = rng.range(1.35, 1.9) * grow;
+        let length = rng.range(form.card.0, form.card.1) * grow;
         let light = if bare {
             // Nothing to cast shade inside a bare crown.
             0.95
@@ -292,7 +384,9 @@ fn oak(rng: &mut Rng, detail: Detail, bare: bool) -> TreeMesh {
         };
         let sway = 0.25 + 0.4 * depth;
         let turn = rng.range(0.0, PI);
-        for k in 0..2 {
+        // Autumn crowns are thinning.
+        let gone = rng.chance(0.3) && season == Season::Autumn;
+        for k in 0..if gone { 1 } else { 2 } {
             let wander = Vec3::new(
                 rng.range(-1.0, 1.0),
                 rng.range(-0.5, 0.7),
