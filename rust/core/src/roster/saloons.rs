@@ -31,7 +31,7 @@ pub(super) const CARS: [Car; 10] = [
         Drive { mass: 2110.0, horsepower: 300.0, redline: 5000.0, pull: Pull::Low, grip: 1.36, stiff: 0.75, brakes: 13.2, slip: 1.9, top: 210.0, voice: EngineVoice::EIGHT, ..SALOON_DRIVE }),
     // After the Mitsubishi Lancer Evolution VI.
     built("nightjar", "Nightjar Evo", Class::Saloon, &NIGHTJAR,
-        Drive { mass: 1360.0, horsepower: 300.0, redline: 7200.0, front: 0.4, slip: 1.0, grip: 1.54, downforce: 1.0, brakes: 15.9, stiff: 1.2, top: 250.0, voice: EngineVoice::FOUR, ..SALOON_DRIVE }),
+        Drive { mass: 1360.0, horsepower: 300.0, redline: 7200.0, front: 0.4, slip: 1.35, grip: 1.54, downforce: 1.0, brakes: 15.9, stiff: 1.2, top: 250.0, voice: EngineVoice::FOUR, ..SALOON_DRIVE }),
     // After the BMW M5 of about 2000.
     built("tarn", "Tarn V8", Class::Saloon, &TARN,
         Drive { mass: 1795.0, horsepower: 400.0, redline: 7000.0, grip: 1.54, downforce: 0.7, brakes: 16.2, stiff: 1.2, slip: 1.9, top: 280.0, voice: EngineVoice::EIGHT, ..SALOON_DRIVE }),

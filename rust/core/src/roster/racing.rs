@@ -12,7 +12,7 @@ pub(super) const CARS: [Car; 10] = [
     built("javelot", "Javelot", Class::Racing, &JAVELOT,
         Drive { mass: 590.0, horsepower: 420.0, redline: 7400.0, grip: 1.84, downforce: 3.0, brakes: 20.5, drag: 0.72, top: 290.0, ..SINGLE_DRIVE }),
     built("apex", "Apex One", Class::Racing, &APEX,
-        Drive { mass: 580.0, horsepower: 680.0, redline: 8000.0, grip: 1.94, downforce: 4.0, brakes: 22.0, drag: 0.86, top: 330.0, voice: EngineVoice::SIX, ..SINGLE_DRIVE }),
+        Drive { mass: 760.0, horsepower: 620.0, redline: 8000.0, grip: 1.94, downforce: 4.0, brakes: 22.0, drag: 0.86, top: 330.0, voice: EngineVoice::SIX, stiff: 1.0, ..SINGLE_DRIVE }),
     built("thistle", "Thistle Cup", Class::Racing, &THISTLE,
         Drive { mass: 1080.0, horsepower: 280.0, redline: 7000.0, front: 1.0, slip: 1.0, grip: 1.62, downforce: 1.4, brakes: 16.8, top: 245.0, voice: EngineVoice::FOUR, ..RACING_DRIVE }),
     built("gale", "Gale GT", Class::Racing, &GALE,
@@ -24,7 +24,7 @@ pub(super) const CARS: [Car; 10] = [
     built("longtail", "Longtail", Class::Racing, &LONGTAIL,
         Drive { mass: 860.0, horsepower: 630.0, grip: 1.8, downforce: 3.0, brakes: 20.0, drag: 0.55, top: 350.0, voice: EngineVoice::TWELVE, ..RACING_DRIVE }),
     built("monsoon", "Monsoon", Class::Racing, &MONSOON,
-        Drive { mass: 850.0, horsepower: 650.0, grip: 1.8, downforce: 3.4, brakes: 20.0, drag: 0.7, top: 330.0, voice: EngineVoice::TWELVE, ..RACING_DRIVE }),
+        Drive { mass: 900.0, horsepower: 560.0, grip: 1.8, downforce: 3.4, brakes: 20.0, drag: 0.7, top: 330.0, voice: EngineVoice::TWELVE, slip: 1.6, ..RACING_DRIVE }),
 ];
 
 const LICENCE: Finish = Finish::Plain([0.8, 0.8, 0.76]);

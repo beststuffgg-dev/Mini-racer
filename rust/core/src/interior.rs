@@ -224,6 +224,19 @@ impl Meshes {
             .cuboid(at, size, Quat::from_rotation_x(lean), colour);
     }
 
+    /// The shelf under the rear window, from `front` on, as wide as the car.
+    fn shelf(&mut self, shape: &BodyShape, front: f32, colour: Colour) {
+        let edge = |k: i32| {
+            let z = lerp(front, shape.window_rear - 0.01, k as f32 / 4.0);
+            foot_at(shape, z) - Vec3::new(0.006, 0.012, 0.0)
+        };
+        for k in 0..4 {
+            let (near, far) = (edge(k), edge(k + 1));
+            let face = [mirrored(near), near, far, mirrored(far)];
+            self.trim.quad(face, UNIT_SQUARE, colour, Vec3::Y);
+        }
+    }
+
     /// A strip from side to side along a line of heights, given as (z, y) from
     /// front to back over the top.
     fn strip(&mut self, line: &[(f32, f32)], from: f32, to: f32, colour: Colour) {
@@ -480,20 +493,15 @@ fn seats(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut
             -0.12,
             fittings.seat,
         );
-        meshes.strip(&[(sofa, shelf), (back, shelf)], -half, half, fittings.dark);
+        meshes.shelf(shape, sofa, fittings.dark);
     } else {
         let wall = (z + 0.42).min(back);
-        meshes.strip(
-            &[(wall, floor), (wall, shelf - 0.04), (back, shelf - 0.02)],
-            -half,
-            half,
-            fittings.dark,
-        );
+        meshes.shelf(shape, wall, fittings.dark);
         let face = [
             (-half, floor),
             (half, floor),
-            (half, shelf - 0.04),
-            (-half, shelf - 0.04),
+            (half, foot_at(shape, wall).y - 0.01),
+            (-half, foot_at(shape, wall).y - 0.01),
         ]
         .map(|(x, y)| Vec3::new(x, y, wall));
         meshes

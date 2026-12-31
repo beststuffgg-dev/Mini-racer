@@ -25,7 +25,7 @@ pub(super) const CARS: [Car; 10] = [
     built("dunehopper", "Dunehopper", Class::Pickup, &DUNEHOPPER,
         Drive { mass: 640.0, horsepower: 150.0, redline: 6200.0, pull: Pull::Even, front: 0.0, slip: 1.9, grip: 1.42, travel: 0.42, drag: 0.8, top: 175.0, voice: EngineVoice::FOUR, ..PICKUP_DRIVE }),
     built("tumbleweed", "Tumbleweed", Class::Pickup, &TUMBLEWEED,
-        Drive { mass: 690.0, horsepower: 235.0, redline: 7800.0, pull: Pull::High, front: 0.0, slip: 1.8, grip: 1.43, travel: 0.4, drag: 0.8, top: 201.0, voice: EngineVoice::FOUR, ..PICKUP_DRIVE }),
+        Drive { mass: 690.0, horsepower: 235.0, redline: 7800.0, pull: Pull::High, front: 0.0, slip: 1.8, grip: 1.4, travel: 0.34, drag: 0.8, top: 201.0, voice: EngineVoice::FOUR, ..PICKUP_DRIVE }),
     built("trophy", "Trophy Bruiser", Class::Pickup, &TROPHY,
         Drive { mass: 2550.0, horsepower: 900.0, redline: 7200.0, pull: Pull::Even, front: 0.4, slip: 1.5, grip: 1.52, brakes: 15.2, travel: 0.55, drag: 1.02, top: 225.0, ..PICKUP_DRIVE }),
 ];

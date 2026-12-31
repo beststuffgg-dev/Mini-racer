@@ -28,7 +28,7 @@ pub(super) const CARS: [Car; 10] = [
         Drive { mass: 1710.0, horsepower: 450.0, redline: 6800.0, pull: Pull::Even, grip: 1.54, downforce: 0.7, brakes: 16.4, slip: 1.7, top: 300.0, voice: EngineVoice::TWELVE, ..SPORTS_DRIVE }),
     // After the Nissan Skyline GT-R of 1999, the R34.
     built("adderley", "Adderley", Class::Sports, &ADDERLEY,
-        Drive { mass: 1560.0, horsepower: 330.0, redline: 8000.0, front: 0.4, grip: 1.57, downforce: 0.9, brakes: 16.6, slip: 1.0, top: 265.0, ..SPORTS_DRIVE }),
+        Drive { mass: 1560.0, horsepower: 450.0, redline: 8000.0, front: 0.4, grip: 1.53, downforce: 0.9, brakes: 16.6, slip: 1.6, top: 265.0, ..SPORTS_DRIVE }),
     // After the Ferrari F40.
     built("peregrine", "Peregrine", Class::Sports, &PEREGRINE,
         Drive { mass: 1250.0, horsepower: 478.0, redline: 7750.0, grip: 1.6, downforce: 1.2, brakes: 17.2, stiff: 1.4, top: 324.0, voice: EngineVoice::TWELVE, ..SPORTS_DRIVE }),
