@@ -1,0 +1,12 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = 4.7
+reloadable = true
+
+[libraries]
+linux.debug.x86_64 = "res://../rust/target/debug/libmini_racer.so"
+linux.release.x86_64 = "res://../rust/target/release/libmini_racer.so"
+windows.debug.x86_64 = "res://../rust/target/x86_64-pc-windows-gnu/release/mini_racer.dll"
+windows.release.x86_64 = "res://../rust/target/x86_64-pc-windows-gnu/release/mini_racer.dll"
+android.debug.arm64 = "res://../rust/target/aarch64-linux-android/release/libmini_racer.so"
+android.release.arm64 = "res://../rust/target/aarch64-linux-android/release/libmini_racer.so"

@@ -1,6 +1,6 @@
 # Mini Racer: game plan
 
-Version 0.1, 31 December 2026. Numbers marked `[P]` are starting guesses to be tuned in playtests.
+Version 0.2, 31 December 2026. Numbers marked `[P]` are starting guesses to be tuned in playtests.
 
 ## 1. What the game is
 
@@ -142,11 +142,36 @@ Dry tarmac, wet tarmac, cobbles, kerbs, gravel, dirt, mud, sand, grass, snow, ic
 | Autumn | Low sun, fog, fallen leaves | Slippery leaf patches, mud |
 | Winter | Snow, ice, short days | Low grip, tyre choice matters |
 
+### Vegetation
+
+Trees and plants are grown by code, not placed from a small set of copies. Leaves are flat textured planes ("leaf cards"), the approach used in games like BeamNG.
+
+1. **Skeleton:** a branching algorithm grows the trunk and limbs towards light, with settings per species for height, spread, droop and branch density.
+2. **Wood:** tapered tubes along the skeleton, with bark texture and normal map.
+3. **Leaves:** clusters of crossed cards on the outer twigs, each showing a painted sprig rather than one leaf. Card normals point outward from the crown, so the tree is lit as one soft, rounded shape instead of a pile of flat planes.
+4. **Leaf textures:** also generated: leaf outline, veins and colour variation, arranged into sprigs.
+5. **Shading:** cut-out edges, light glowing through leaves, darker inner crown, and wind sway in the shader.
+
+| Group | Species types |
+| --- | --- |
+| Conifers | Spruce, pine |
+| Broadleaf | Oak-like, birch-like, poplar-like |
+| Low plants | Bushes, ferns, heather, reeds by water |
+| Ground cover | Grass tufts, wildflowers, fallen leaves |
+
+Each species gets 6 to 10 variants `[P]`, then random scale, rotation and tint when placed. Seasons change the same tree: blossom and fresh green, full summer leaf, orange and thinning, bare branches or snow on the upper side.
+
+Placement follows rules: denser away from the road, clearings, undergrowth at forest edges, reeds near water, nothing on the racing line. Trunks are solid; bushes and saplings slow the car and get flattened.
+
+Speed on phones: three detail levels per tree, ending in a flat picture of the tree in the distance; instanced drawing; cut-out rather than blended edges, which are cheaper and need no sorting. Budget: 1,500 triangles near, 300 mid, 4 far `[P]`.
+
+Quality check: every species is rendered from several sides in all four seasons and reviewed before it goes into a track.
+
 ## 7. Graphics
 
 | Feature | Approach |
 | --- | --- |
-| Sky | Sky shader with sun position, clouds and weather per season |
+| Sky | HDR sky images for lighting, with a sky shader for moving clouds and weather |
 | Normal maps | Road surfaces, water and car panels, generated or CC0 textures |
 | Water | Moving normal maps, depth colour, shore foam, spray from tyres |
 | Refraction | Water shader reads the screen and depth textures |
@@ -154,7 +179,32 @@ Dry tarmac, wet tarmac, cobbles, kerbs, gravel, dirt, mud, sand, grass, snow, ic
 | Wet road | Darker, glossier surface with sky reflection; puddles use the water shader |
 | Lighting | One sun with shadows, season colour grading, headlights at dusk |
 
-Planar reflection draws much of the scene twice, so it is tiered:
+### Effects list
+
+The reference scene is a winter evening rally stage through forest beside a frozen lake. It uses all twelve effects, so it doubles as the graphics test track.
+
+| # | Effect | Purpose | Windows (Forward+ renderer) | Phone (Mobile renderer) |
+| --- | --- | --- | --- | --- |
+| 1 | Procedural noise | Turns flat white ground into snow | Noise in the ground shader | Same noise baked to a texture |
+| 2 | Normal maps | Presses tyre tracks into the surface | Tracks drawn into a trail map that dents snow, mud and gravel | Track strips with a normal map behind each wheel |
+| 3 | Roughness map | Separates shiny ice from matte rubber | Yes | Yes |
+| 4 | Ambient occlusion | Shade under trees and cars | Screen-space (SSAO) | Baked into models at generation, plus soft blobs under trees and cars |
+| 5 | HDRI sky | Evening sky lighting | HDR sky image, one per season and time of day | Same image, smaller |
+| 6 | Soft shadows | Forest shadows across the road | Shadows that soften with distance (PCSS) | Filtered shadows at short range |
+| 7 | Planar reflection | Turns lake and ice into a mirror | Mirrored camera, full rate | Low resolution, half rate; sky only on Low |
+| 8 | Subsurface scattering | Makes snow glow slightly in the light | Built-in effect | Imitated in the snow shader with backlight and a soft tint |
+| 9 | Particles | Kicks snow spray off the wheels | GPU particles | Same, fewer |
+| 10 | Volumetric light | Visible headlight beams | Volumetric fog | Transparent beam cones |
+| 11 | Motion blur | Sense of speed | Per-object blur, custom effect | Light radial blur at the screen edges, off on Low |
+| 12 | Colour grade | Film look | Tone mapping and a colour table per season | Same |
+
+Godot's Mobile renderer has no SSAO, subsurface scattering, volumetric fog or directional PCSS, and does not normally produce the motion vectors that per-object blur needs. That is why those rows have phone versions. Motion blur can be turned off on every platform, because it makes some players feel sick.
+
+HDR sky images must be CC0 or rendered from our own sky shader, and their sizes count against the download target.
+
+### Quality settings
+
+Planar reflection draws much of the scene twice, so it is tiered with the other costly effects:
 
 | Setting | Reflections | Refraction | Shadows | Target |
 | --- | --- | --- | --- | --- |
@@ -191,7 +241,7 @@ Rules: touch targets at least 48 dp and larger for driving buttons, readable con
 ## 10. Technical design
 
 - **Engine:** Godot 4.7 with the `godot` Rust crate 0.5.6, which covers Godot API 4.2 to 4.7.
-- **Renderer:** Godot's Mobile renderer on both platforms, with Compatibility as a fallback to test for old phones.
+- **Renderer:** Forward+ on Windows, for the effects phones cannot run, and Mobile on Android. Compatibility is a fallback to test for old phones.
 - **Physics:** a custom raycast-wheel car model in Rust with a fixed time step, rather than Godot's built-in vehicle node, so that drift and surfaces can be tuned directly.
 
 ```
@@ -225,10 +275,10 @@ Saves are a versioned local file. The game needs no internet, account or analyti
 **0. Toolchain proof.** An empty Godot project with one Rust class, exported to Windows and to an Android APK.
 Done when: it launches on your phone and PC, and your controller is detected on both.
 
-**1. Vertical slice.** One car, one generated rally stage in summer, touch, gamepad and keyboard, pace notes, timer, basic damage.
+**1. Vertical slice.** One car, one generated rally stage in summer with the first generated trees (one conifer, one broadleaf) and grass, touch, gamepad and keyboard, pace notes, timer, basic damage.
 Done when: you finish a stage on both platforms and the driving is fun enough to repeat. No content work starts before this.
 
-**2. World.** All surfaces, four seasons, sky, water, reflections, refraction, quality tiers.
+**2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first.
 Done when: the medium tier holds its frame-rate target on your phone.
 
 **3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes.
