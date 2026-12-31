@@ -106,14 +106,6 @@ const RALLY_HATCH: Blueprint = Blueprint {
                 finish: Finish::Black,
             },
         ),
-        (
-            Part::FrontBumper,
-            Detail::Slab {
-                outline: &[(-0.1, 0.235), (0.12, 0.235), (0.12, 0.26), (-0.1, 0.26)],
-                across: (-0.74, 0.74),
-                finish: Finish::Black,
-            },
-        ),
         // Grille and lamps in one black band.
         (
             Part::FrontBumper,
@@ -183,7 +175,7 @@ const RALLY_HATCH: Blueprint = Blueprint {
         (
             Part::Bonnet,
             Detail::Row {
-                count: 4,
+                count: 3,
                 step: [0.0, 0.075, 0.0],
                 of: &Detail::Plate {
                     view: View::Top,
@@ -197,7 +189,7 @@ const RALLY_HATCH: Blueprint = Blueprint {
         (
             Part::Shell,
             Detail::Row {
-                count: 3,
+                count: 2,
                 step: [0.0, 0.05, 0.0],
                 of: &Detail::Plate {
                     view: View::Side,
@@ -205,14 +197,6 @@ const RALLY_HATCH: Blueprint = Blueprint {
                     raise: 0.006,
                     finish: Finish::Black,
                 },
-            },
-        ),
-        (
-            Part::Shell,
-            Detail::Slab {
-                outline: &[(1.24, 0.2), (2.88, 0.2), (2.88, 0.29), (1.24, 0.29)],
-                across: (0.76, 0.86),
-                finish: Finish::Black,
             },
         ),
         // The tail: bumper, lamps, plate and exhaust.
@@ -332,15 +316,6 @@ const RALLY_HATCH: Blueprint = Blueprint {
                     radius: 0.088,
                     finish: Finish::HeadLamp,
                 },
-            },
-        ),
-        (
-            Part::Shell,
-            Detail::Block {
-                at: [0.79, 0.26, 1.22],
-                size: [0.24, 0.26, 0.015],
-                tip: 0.12,
-                finish: Finish::Accent,
             },
         ),
         (
