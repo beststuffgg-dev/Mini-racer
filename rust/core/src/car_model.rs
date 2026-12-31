@@ -5,8 +5,10 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::cabin::{cabin, close_edge, cockpit};
+use crate::blueprint::{Blueprint, follow};
+use crate::cabin::{cabin, close_edge, cockpit, foot_at};
 use crate::car_shape::{BodyShape, Cabin, Grille, HeadLamps, Hood, TailLamps, Wing};
+use crate::details;
 use crate::livery::{LIVERY, NUMBER_AT, NUMBER_SIZE, PLAIN_UV, livery_uv};
 use crate::mesh::{Colour, Mesh, UNIT_SQUARE, WHITE};
 use crate::noise::Noise;
@@ -88,7 +90,10 @@ pub(crate) fn sheet(
         for k in 0..pair[0].len() - 1 {
             let p = [pair[0][k], pair[0][k + 1], pair[1][k + 1], pair[1][k]];
             let uv = p.map(|p| livery_uv(shape, p, from_above));
-            mesh.quad(p, uv, colour, outward);
+            let middle = (p[0] + p[2]) / 2.0;
+            // Sides that turn into an end face it.
+            let lean = Vec3::new(middle.x * 0.02, 0.0, 0.0);
+            mesh.quad(p, uv, colour, outward + lean);
         }
     }
 }
@@ -114,6 +119,15 @@ pub fn body(shape: &BodyShape) -> Vec<CarPart> {
 }
 
 fn panels(shape: &BodyShape) -> Vec<CarPart> {
+    if let Some(plan) = shape.drawing {
+        let mut parts = vec![shell(shape), bonnet(shape)];
+        if plan.mirrors {
+            parts.push(mirror(shape, Part::LeftMirror, -1.0));
+            parts.push(mirror(shape, Part::RightMirror, 1.0));
+        }
+        details::fit(shape, plan, &mut parts);
+        return parts;
+    }
     let mut parts = vec![
         shell(shape),
         bonnet(shape),
@@ -145,11 +159,19 @@ fn shell(shape: &BodyShape) -> CarPart {
     let mut slices: Vec<f32> = (0..=20)
         .map(|i| lerp(shape.front, shape.rear, i as f32 / 20.0))
         .collect();
+    let mut rows_up = SIDE_ROWS.to_vec();
+    if let Some(plan) = shape.drawing {
+        shape.add_knots(
+            &mut slices,
+            &[plan.deck, plan.haunch, plan.plan, plan.under],
+        );
+        rows_up = plan.section.iter().map(|p| p.0).collect();
+    }
     for axle in [shape.front_axle, shape.rear_axle] {
         slices.retain(|z| (z - axle).abs() > shape.arch_radius + 0.19);
         for k in 0..=12 {
             let angle = std::f32::consts::PI * k as f32 / 12.0;
-            slices.push(axle - shape.arch_radius * 0.9999 * angle.cos());
+            slices.push(axle + shape.arch_at(angle).x * 0.9999);
         }
         slices.push(axle - shape.arch_radius - 0.08);
         slices.push(axle - shape.arch_radius - 0.17);
@@ -166,29 +188,39 @@ fn shell(shape: &BodyShape) -> CarPart {
             .iter()
             .map(|&z| {
                 let (low, high) = (shape.skirt(z), shape.shoulder(z));
-                SIDE_ROWS
-                    .into_iter()
+                rows_up
+                    .iter()
                     .map(|v| {
-                        let y = lerp(low, high, v);
-                        place(Vec3::new(shape.side(z, y), y, z))
+                        let y = lerp(low, high, *v);
+                        place(shape.round_off(Vec3::new(shape.side(z, y), y, z)))
                     })
                     .collect()
             })
             .collect();
         sheet(&mut paint, shape, &rows, false, WHITE, out);
 
+        if let Some(plan) = shape.drawing {
+            for (axle, flare) in [shape.front_axle, shape.rear_axle]
+                .into_iter()
+                .zip(plan.flare)
+            {
+                flares(shape, plan, axle, flare, &mut paint, place);
+            }
+        }
         // Dark lining inside each wheel arch.
-        for axle in [shape.front_axle, shape.rear_axle] {
+        let flare = shape.drawing.map_or([0.0; 2], |plan| plan.flare);
+        for (axle, flare) in [shape.front_axle, shape.rear_axle].into_iter().zip(flare) {
             // It must not come up through a low bonnet.
             let low = shape.deck(axle) < shape.wheel_radius + 0.04 + shape.arch_radius;
             let inner = if low { 0.74 * shape.half_width } else { 0.42 };
             let ring: Vec<Vec<Vec3>> = (0..=10)
                 .map(|k| {
                     let angle = std::f32::consts::PI * k as f32 / 10.0;
-                    let z = axle - shape.arch_radius * angle.cos() * 0.999;
-                    let y = shape.wheel_radius + 0.02 + shape.arch_radius * angle.sin();
+                    let edge = shape.arch_at(angle);
+                    let z = axle + edge.x * 0.999;
+                    let y = shape.wheel_radius + 0.02 + edge.y;
                     vec![
-                        place(Vec3::new(shape.side(z, y), y, z)),
+                        place(Vec3::new(shape.side(z, y) + flare, y, z)),
                         place(Vec3::new(inner, y, z)),
                     ]
                 })
@@ -223,14 +255,18 @@ fn shell(shape: &BodyShape) -> CarPart {
         }
 
         // Ledge between the body's top edge and the windows.
-        let ledge: Vec<Vec<Vec3>> = (0..=8)
-            .map(|i| {
-                let z = lerp(shape.screen_base - 0.05, shape.rear, i as f32 / 8.0);
+        let ledge: Vec<Vec<Vec3>> = ledge_places(shape)
+            .into_iter()
+            .map(|z| {
                 let y = shape.shoulder(z);
                 let x = shape.side(z, y);
+                let inner = match shape.drawing {
+                    Some(_) => foot_at(shape, z).x.min(x),
+                    None => x - 0.16,
+                };
                 vec![
                     place(Vec3::new(x, y, z)),
-                    place(Vec3::new(x - 0.16, shape.deck(z) + 0.004, z)),
+                    place(Vec3::new(inner, shape.deck(z) + 0.004, z)),
                 ]
             })
             .collect();
@@ -250,10 +286,11 @@ fn shell(shape: &BodyShape) -> CarPart {
         };
         let plate = |i: usize, k: usize| {
             let (u, v) = (i as f32 / STEPS as f32, k as f32 / STEPS as f32);
-            let (z, y) = (
-                lerp(-0.4, 0.16, u),
-                lerp(shape.on_nose(0.44), shape.on_nose(0.44) + 0.44, v),
-            );
+            let (middle, low) = match shape.drawing.and_then(|plan| plan.number) {
+                Some((_, along, y)) => (shape.front + along, y - 0.22),
+                None => (-0.12, shape.on_nose(0.44)),
+            };
+            let (z, y) = (middle + lerp(-0.28, 0.28, u), lerp(low, low + 0.44, v));
             let point = place(Vec3::new(shape.side(z, y) + 0.006, y, z));
             let across = if flip { u } else { 1.0 - u };
             (
@@ -295,7 +332,9 @@ fn shell(shape: &BodyShape) -> CarPart {
             );
         }
 
-        tail_lamps(shape, &mut tail, &mut dark, flip);
+        if shape.drawing.is_none() {
+            tail_lamps(shape, &mut tail, &mut dark, flip);
+        }
         if shape.style.side_steps {
             let (from, to) = (shape.front_axle, shape.rear_axle);
             let edge = shape.arch_radius + 0.12;
@@ -311,18 +350,156 @@ fn shell(shape: &BodyShape) -> CarPart {
 
     // Floor.
     let (w, y) = (shape.half_width - 0.1, shape.sill);
-    dark.quad(
-        [
-            Vec3::new(-w, y, shape.front + 0.05),
-            Vec3::new(w, y, shape.front + 0.05),
-            Vec3::new(w, y, shape.rear - 0.05),
-            Vec3::new(-w, y, shape.rear - 0.05),
-        ],
-        UNIT_SQUARE,
-        [0.06, 0.06, 0.06, 1.0],
-        Vec3::NEG_Y,
-    );
+    if let Some(plan) = shape.drawing {
+        let mut places = vec![shape.front, shape.rear];
+        shape.add_knots(&mut places, &[plan.under, plan.plan]);
+        let edge = |z: f32| {
+            let y = match plan.under {
+                [] => shape.sill,
+                line => follow(line, z - shape.front),
+            };
+            shape.round_off(Vec3::new(shape.side(z, y), y, z))
+        };
+        for pair in places.windows(2) {
+            let (a, b) = (edge(pair[0]), edge(pair[1]));
+            let strip = [mirrored(a), a, b, mirrored(b)];
+            dark.quad(strip, UNIT_SQUARE, [0.06, 0.06, 0.06, 1.0], Vec3::NEG_Y);
+        }
+    } else {
+        dark.quad(
+            [
+                Vec3::new(-w, y, shape.front + 0.05),
+                Vec3::new(w, y, shape.front + 0.05),
+                Vec3::new(w, y, shape.rear - 0.05),
+                Vec3::new(-w, y, shape.rear - 0.05),
+            ],
+            UNIT_SQUARE,
+            [0.06, 0.06, 0.06, 1.0],
+            Vec3::NEG_Y,
+        );
+    }
 
+    if shape.drawing.is_some() {
+        close_ends(shape, &rows_up, &mut paint);
+    } else {
+        plain_ends(shape, &mut paint, &mut dark, &mut metal);
+    }
+
+    match shape.style.cabin {
+        Cabin::Open => cockpit(shape, &mut paint, &mut glass, &mut dark),
+        _ => cabin(shape, &mut paint, &mut glass, &mut dark),
+    }
+    if shape.style.spare {
+        spare_wheel(shape, &mut dark, &mut metal);
+    }
+
+    CarPart {
+        part: Part::Shell,
+        surfaces: vec![
+            (Material::Paint, paint),
+            (Material::Glass, glass),
+            (Material::Plastic, dark),
+            (Material::TailLamp, tail),
+            (Material::Metal, metal),
+        ],
+    }
+}
+
+/// The rim of a wheel arch on a drawn car, standing out from the side.
+fn flares(
+    shape: &BodyShape,
+    plan: &Blueprint,
+    axle: f32,
+    flare: f32,
+    paint: &mut Mesh,
+    place: impl Fn(Vec3) -> Vec3,
+) {
+    // How far from the arch's edge, and how far out.
+    let profile = if plan.boxy {
+        [(0.0, 1.0), (0.06, 1.0), (0.075, 0.0)]
+    } else {
+        [(0.0, 1.0), (0.045, 0.75), (0.11, 0.0)]
+    };
+    let rings: Vec<Vec<Vec3>> = (0..=12)
+        .map(|k| {
+            let edge = shape.arch_at(std::f32::consts::PI * k as f32 / 12.0);
+            profile
+                .iter()
+                .map(|(away, out)| {
+                    let grown = edge * (1.0 + away / shape.arch_radius);
+                    let z = axle + grown.x;
+                    let y = (shape.wheel_radius + 0.02 + grown.y).min(shape.shoulder(z));
+                    let x = shape.side(z, y) + flare * out + 0.002;
+                    place(Vec3::new(x, y, z))
+                })
+                .collect()
+        })
+        .collect();
+    for pair in rings.windows(2) {
+        for k in 0..profile.len() - 1 {
+            let p = [pair[0][k], pair[0][k + 1], pair[1][k + 1], pair[1][k]];
+            let middle = (p[0] + p[2]) / 2.0;
+            let up = Vec3::new(0.0, middle.y - shape.wheel_radius, middle.z - axle);
+            let out = Vec3::X * middle.x.signum() + up.normalize_or_zero() * 0.3;
+            let uv = p.map(|p| livery_uv(shape, p, false));
+            paint.quad(p, uv, WHITE, out);
+        }
+    }
+}
+
+/// Where the ledge beside the windows bends.
+fn ledge_places(shape: &BodyShape) -> Vec<f32> {
+    let end = match shape.drawing {
+        // The lid of the boot goes all the way across.
+        Some(_) if shape.style.cabin != Cabin::Pickup => shape.window_rear + 0.02,
+        _ => shape.rear,
+    };
+    let mut places: Vec<f32> = (0..=8)
+        .map(|i| lerp(shape.screen_base - 0.05, end, i as f32 / 8.0))
+        .collect();
+    if let Some(plan) = shape.drawing {
+        shape.add_knots(
+            &mut places,
+            &[plan.deck, plan.haunch, plan.waist, plan.plan],
+        );
+    }
+    places
+}
+
+/// The nose and the tail of a drawn car, from the lower edge up to the bonnet
+/// and the lid of the boot.
+fn close_ends(shape: &BodyShape, rows_up: &[f32], paint: &mut Mesh) {
+    for (z, out) in [(shape.front, Vec3::NEG_Z), (shape.rear, Vec3::Z)] {
+        let low = shape.skirt(z);
+        let rows: Vec<Vec<Vec3>> = rows_up
+            .iter()
+            .map(|up| {
+                (-6..=6)
+                    .map(|k| {
+                        let across = k as f32 / 6.0;
+                        let top = if out == Vec3::Z && shape.style.cabin == Cabin::Pickup {
+                            shape.shoulder(z)
+                        } else {
+                            shape.lid_at(z, across).y
+                        };
+                        let y = lerp(low, top, *up);
+                        let edge = lerp(low, shape.shoulder(z), *up);
+                        shape.round_off(Vec3::new(across * shape.side(z, edge), y, z))
+                    })
+                    .collect()
+            })
+            .collect();
+        for pair in rows.windows(2) {
+            for k in 0..12 {
+                let p = [pair[0][k], pair[0][k + 1], pair[1][k + 1], pair[1][k]];
+                paint.quad(p, [PLAIN_UV; 4], WHITE, out);
+            }
+        }
+    }
+}
+
+/// The nose and the tail, with a number plate and an exhaust.
+fn plain_ends(shape: &BodyShape, paint: &mut Mesh, dark: &mut Mesh, metal: &mut Mesh) {
     // Nose and tail panels between the bumper and the top edge.
     for (z, out) in [(shape.front, Vec3::NEG_Z), (shape.rear, Vec3::Z)] {
         let top = shape.shoulder(z);
@@ -373,25 +550,6 @@ fn shell(shape: &BodyShape) -> CarPart {
         Vec2::ONE,
         [0.6, 0.6, 0.6, 1.0],
     );
-
-    match shape.style.cabin {
-        Cabin::Open => cockpit(shape, &mut paint, &mut glass, &mut dark),
-        _ => cabin(shape, &mut paint, &mut glass, &mut dark),
-    }
-    if shape.style.spare {
-        spare_wheel(shape, &mut dark, &mut metal);
-    }
-
-    CarPart {
-        part: Part::Shell,
-        surfaces: vec![
-            (Material::Paint, paint),
-            (Material::Glass, glass),
-            (Material::Plastic, dark),
-            (Material::TailLamp, tail),
-            (Material::Metal, metal),
-        ],
-    }
 }
 
 fn spare_wheel(shape: &BodyShape, dark: &mut Mesh, metal: &mut Mesh) {
@@ -472,7 +630,7 @@ fn tail_lamps(shape: &BodyShape, tail: &mut Mesh, dark: &mut Mesh, flip: bool) {
 }
 
 /// A round pane. It faces forwards when `facing` is -1.
-fn disc(
+pub(crate) fn disc(
     mesh: &mut Mesh,
     centre: Vec3,
     radius: f32,
@@ -515,24 +673,23 @@ fn bonnet(shape: &BodyShape) -> CarPart {
     let mut paint = Mesh::default();
     let mut dark = Mesh::default();
     const ROWS: usize = 9;
-    let rows: Vec<Vec<Vec3>> = (0..=ROWS)
+    let mut places: Vec<f32> = (0..=ROWS)
         .map(|i| {
-            let z = lerp(
+            lerp(
                 shape.front,
                 shape.screen_base + 0.02,
                 i as f32 / ROWS as f32,
-            );
-            let (deck, edge) = (shape.deck(z), shape.shoulder(z));
-            let half = shape.side(z, edge);
+            )
+        })
+        .collect();
+    if let Some(plan) = shape.drawing {
+        shape.add_knots(&mut places, &[plan.deck, plan.haunch, plan.plan]);
+    }
+    let rows: Vec<Vec<Vec3>> = places
+        .into_iter()
+        .map(|z| {
             (-6..=6)
-                .map(|k| {
-                    let across = k as f32 / 6.0;
-                    let y = lerp(deck, edge, smoothstep(0.3, 0.64, across.abs()));
-                    // Raised middle between two creases.
-                    let crown = 0.035 * (1.0 - across * across)
-                        + 0.018 * smoothstep(0.62, 0.45, across.abs());
-                    Vec3::new(across * half, y + crown, z)
-                })
+                .map(|k| shape.round_off(shape.lid_at(z, k as f32 / 6.0)))
                 .collect()
         })
         .collect();
@@ -543,8 +700,10 @@ fn bonnet(shape: &BodyShape) -> CarPart {
         let lips: Vec<Vec<Vec3>> = rows.iter().map(lip).collect();
         sheet(&mut paint, shape, &lips, true, WHITE, out);
     }
-    let top = shape.shoulder(shape.front);
-    close_edge(&mut paint, &rows[0], |_| top, Vec3::NEG_Z);
+    if shape.drawing.is_none() {
+        let top = shape.shoulder(shape.front);
+        close_edge(&mut paint, &rows[0], |_| top, Vec3::NEG_Z);
+    }
     if shape.style.hood == Hood::Intake {
         // Air intake standing up through the bonnet.
         let z = shape.screen_base - 0.62;

@@ -4,6 +4,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::car_model::{CarPart, Material, Part, mirrored, round_lamp};
 use crate::car_shape::{BodyShape, TUB};
+use crate::details;
 use crate::livery::{PLAIN_UV, livery_uv};
 use crate::mesh::{Mesh, UNIT_SQUARE, WHITE};
 
@@ -73,39 +74,56 @@ pub(crate) fn parts(shape: &BodyShape) -> Vec<CarPart> {
     let mut tail = Mesh::default();
     let mut metal = Mesh::default();
 
-    let tub: Vec<Vec<Vec3>> = TUB
-        .iter()
-        .map(|&(z, half, low, high)| section(z, 0.0, half, low, high))
-        .collect();
+    let place = |along: f32| shape.front + along;
+    let tub: Vec<Vec<Vec3>> = match shape.drawing {
+        Some(plan) => plan
+            .tub
+            .iter()
+            .map(|&(along, half, low, high)| section(place(along), 0.0, half, low, high))
+            .collect(),
+        None => TUB
+            .iter()
+            .map(|&(z, half, low, high)| section(z, 0.0, half, low, high))
+            .collect(),
+    };
     skin(&mut paint, shape, &tub);
-    for (ring, out) in [(&tub[0], Vec3::NEG_Z), (&tub[TUB.len() - 1], Vec3::Z)] {
+    for (ring, out) in [(&tub[0], Vec3::NEG_Z), (&tub[tub.len() - 1], Vec3::Z)] {
         for k in 1..ring.len() - 1 {
             dark.triangle([ring[0], ring[k], ring[k + 1]], [Vec2::ZERO; 3], BLACK, out);
         }
     }
 
-    for side in [-1.0, 1.0] {
-        // Pods with an air intake at the front, tapering to the gearbox.
-        let pod: Vec<Vec<Vec3>> = [
+    let pods: Vec<(f32, f32, f32, f32, f32)> = match shape.drawing {
+        Some(plan) => plan
+            .pods
+            .iter()
+            .map(|&(along, middle, half, low, high)| (place(along), middle, half, low, high))
+            .collect(),
+        None => vec![
             (-0.15, 0.48, 0.2, 0.15, 0.46),
             (0.1, 0.5, 0.24, 0.13, 0.5),
             (0.7, 0.46, 0.22, 0.13, 0.47),
             (1.25, 0.28, 0.12, 0.15, 0.34),
-        ]
-        .map(|(z, middle, half, low, high)| section(z, side * middle, half, low, high))
-        .to_vec();
+        ],
+    };
+    for side in [-1.0, 1.0] {
+        // Pods with an air intake at the front, tapering to the gearbox.
+        let pod: Vec<Vec<Vec3>> = pods
+            .iter()
+            .map(|&(z, middle, half, low, high)| section(z, side * middle, half, low, high))
+            .collect();
         skin(&mut paint, shape, &pod);
-        let intake: Vec<Vec3> = pod[0].iter().map(|p| *p + Vec3::Z * 0.02).collect();
-        for k in 1..intake.len() - 1 {
+        let intake: Vec<Vec3> = pod.first().map_or(vec![], |ring| {
+            ring.iter().map(|p| *p + Vec3::Z * 0.02).collect()
+        });
+        for k in 1..intake.len().max(1) - 1 {
             let face = [intake[0], intake[k], intake[k + 1]];
             dark.triangle(face, [Vec2::ZERO; 3], BLACK, Vec3::NEG_Z);
         }
-        round_lamp(
-            &mut dark,
-            &mut lamps,
-            Vec3::new(side * 0.5, 0.31, -0.18),
-            0.06,
-        );
+        if shape.drawing.is_none() {
+            let at = Vec3::new(side * 0.5, 0.31, -0.18);
+            round_lamp(&mut dark, &mut lamps, at, 0.06);
+        }
 
         // Arms that carry the wheels.
         for (axle, inner) in [(shape.front_axle, 0.17), (shape.rear_axle, 0.16)] {
@@ -151,6 +169,26 @@ pub(crate) fn parts(shape: &BodyShape) -> Vec<CarPart> {
     let mut glass = Mesh::default();
     glass.quad(screen, UNIT_SQUARE, WHITE, Vec3::new(0.0, 0.5, -1.0));
 
+    let shell = |paint, glass, dark, lamps, tail, metal| CarPart {
+        part: Part::Shell,
+        surfaces: vec![
+            (Material::Paint, paint),
+            (Material::Glass, glass),
+            (Material::Plastic, dark),
+            (Material::HeadLamp, lamps),
+            (Material::TailLamp, tail),
+            (Material::Metal, metal),
+        ],
+    };
+    if let Some(plan) = shape.drawing {
+        let mut parts = vec![shell(paint, glass, dark, lamps, tail, metal)];
+        if plan.mirrors {
+            parts.extend(mirrors(shape));
+        }
+        details::fit(shape, plan, &mut parts);
+        return parts;
+    }
+
     // Rain lamp and exhaust.
     let lamp = [(-0.07, 0.29), (0.07, 0.29), (0.07, 0.39), (-0.07, 0.39)];
     tail.quad(
@@ -195,10 +233,21 @@ pub(crate) fn parts(shape: &BodyShape) -> Vec<CarPart> {
         part,
         surfaces: vec![(Material::Paint, paint), (Material::Plastic, dark)],
     };
-    let mirror = |part: Part, side: f32| {
+    let mut parts = vec![
+        shell(paint, glass, dark, lamps, tail, metal),
+        wing(Part::FrontBumper, front),
+        wing(Part::Wing, rear),
+    ];
+    parts.extend(mirrors(shape));
+    parts
+}
+
+fn mirrors(shape: &BodyShape) -> [CarPart; 2] {
+    let half = shape.half_width.min(0.42);
+    [(Part::LeftMirror, -1.0), (Part::RightMirror, 1.0)].map(|(part, side)| {
         let mut paint = Mesh::default();
         paint.cuboid(
-            Vec3::new(side * 0.42, 0.7, -0.3),
+            Vec3::new(side * half, 0.7, -0.3),
             Vec3::new(0.15, 0.08, 0.05),
             Quat::IDENTITY,
             WHITE,
@@ -210,23 +259,9 @@ pub(crate) fn parts(shape: &BodyShape) -> Vec<CarPart> {
             Vec3::new(side * 0.4, 0.69, -0.3),
         ];
         dark.tube(&arm.map(|p| (p, 0.01)), 5, Vec2::ONE, BLACK);
-        wing(part, (paint, dark))
-    };
-    vec![
         CarPart {
-            part: Part::Shell,
-            surfaces: vec![
-                (Material::Paint, paint),
-                (Material::Glass, glass),
-                (Material::Plastic, dark),
-                (Material::HeadLamp, lamps),
-                (Material::TailLamp, tail),
-                (Material::Metal, metal),
-            ],
-        },
-        wing(Part::FrontBumper, front),
-        wing(Part::Wing, rear),
-        mirror(Part::LeftMirror, -1.0),
-        mirror(Part::RightMirror, 1.0),
-    ]
+            part,
+            surfaces: vec![(Material::Paint, paint), (Material::Plastic, dark)],
+        }
+    })
 }

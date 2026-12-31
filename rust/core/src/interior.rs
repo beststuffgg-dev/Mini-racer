@@ -532,20 +532,22 @@ fn lining(shape: &BodyShape, fittings: &Fittings, meshes: &mut Meshes) {
         }
     }
     let floor = shape.sill + 0.08;
-    let [front, back] =
-        [shape.screen_base, shape.window_rear].map(|z| foot_at(shape, z).with_y(floor));
     let carpet = if fittings.kind == Kind::Race {
         [0.25, 0.25, 0.26, HARD]
     } else {
         let [r, g, b, _] = fittings.dark;
         [r, g, b, CARPET]
     };
-    meshes.trim.quad(
-        [mirrored(front), front, back, mirrored(back)],
-        UNIT_SQUARE,
-        carpet,
-        Vec3::Y,
-    );
+    // In as many steps as the doors, so that they meet.
+    let edge = |k: i32| {
+        let z = lerp(shape.screen_base, shape.window_rear, k as f32 / 6.0);
+        foot_at(shape, z).with_y(floor)
+    };
+    for k in 0..6 {
+        let (front, back) = (edge(k), edge(k + 1));
+        let strip = [mirrored(front), front, back, mirrored(back)];
+        meshes.trim.quad(strip, UNIT_SQUARE, carpet, Vec3::Y);
+    }
 }
 
 fn seats(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {

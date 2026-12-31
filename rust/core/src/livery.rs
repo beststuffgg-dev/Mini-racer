@@ -2,6 +2,7 @@
 
 use glam::{Vec2, Vec3};
 
+use crate::blueprint::{Decal, View};
 use crate::car_shape::{BodyShape, Stripes};
 use crate::noise::Noise;
 use crate::texture::Image;
@@ -69,6 +70,46 @@ fn draw_number(image: &mut Image, number: u8, x: usize, y: usize, scale: usize, 
     }
 }
 
+/// Paints a shape on the texture.
+fn stick(image: &mut Image, shape: &BodyShape, decal: &Decal) {
+    let from_above = decal.view == View::Top;
+    let both = from_above && decal.outline.iter().all(|p| p.0 > 0.0);
+    for side in if both { &[1.0, -1.0][..] } else { &[1.0] } {
+        let corners: Vec<Vec2> = decal
+            .outline
+            .iter()
+            .map(|&(a, b)| {
+                let p = if from_above {
+                    Vec3::new(a * side, 0.0, shape.front + b)
+                } else {
+                    Vec3::new(0.0, b, shape.front + a)
+                };
+                livery_uv(shape, p, from_above) * LIVERY as f32
+            })
+            .collect();
+        let bound = |f: fn(f32, f32) -> f32, axis: usize| {
+            let edge = corners.iter().map(|p| p[axis]).reduce(f).unwrap_or(0.0);
+            edge.clamp(0.0, LIVERY as f32 - 1.0) as usize
+        };
+        for y in bound(f32::min, 1)..=bound(f32::max, 1) {
+            for x in bound(f32::min, 0)..=bound(f32::max, 0) {
+                if inside(&corners, Vec2::new(x as f32 + 0.5, y as f32 + 0.5)) {
+                    let [r, g, b] = decal.colour;
+                    image.set(x, y, [r, g, b, 1.0]);
+                }
+            }
+        }
+    }
+}
+
+fn inside(outline: &[Vec2], p: Vec2) -> bool {
+    let next = outline.iter().cycle().skip(1);
+    let crossed = outline.iter().zip(next).filter(|(a, b)| {
+        (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+    });
+    crossed.count() % 2 == 1
+}
+
 /// Low-resolution paint texture: stripes, panel gaps, race number and mud.
 pub fn livery(shape: &BodyShape) -> Image {
     const W: usize = LIVERY;
@@ -96,6 +137,7 @@ pub fn livery(shape: &BodyShape) -> Image {
                     shape.accent
                 }
                 Stripes::TwoTone => shape.paint,
+                Stripes::None => shape.paint,
                 Stripes::Line => {
                     let line = lerp(shape.sill, shape.nose_height, 0.8);
                     if (height - line).abs() < 0.018 {
@@ -108,7 +150,10 @@ pub fn livery(shape: &BodyShape) -> Image {
         } else {
             // Top: twin stripes.
             let across = ((y as f32 / H as f32) - TOP_AT) / TOP_SIZE * (shape.half_width + 0.1);
-            let bare = matches!(shape.style.stripes, Stripes::TwoTone | Stripes::Line);
+            let bare = matches!(
+                shape.style.stripes,
+                Stripes::TwoTone | Stripes::Line | Stripes::None
+            );
             match across.abs() {
                 _ if bare => shape.paint,
                 a if (0.07..0.24).contains(&a) => shape.accent,
@@ -119,12 +164,19 @@ pub fn livery(shape: &BodyShape) -> Image {
         [colour[0], colour[1], colour[2], 1.0]
     });
 
+    for decal in shape.drawing.map_or(&[][..], |plan| plan.decals) {
+        stick(&mut image, shape, decal);
+    }
+
     // Door gaps and handles.
     let gap = [0.13, 0.13, 0.13];
     let middle = (shape.cowl_height + shape.tail_height) / 2.0;
     let (top, bottom) = (row(middle + 0.03), row(shape.sill + 0.06));
-    let mut front = column(shape.screen_base + 0.12);
-    for door in shape.doors {
+    let mut front = column(match shape.drawing {
+        Some(plan) => shape.front + plan.doors[0],
+        None => shape.screen_base + 0.12,
+    });
+    for door in shape.door_ends() {
         let rear = column(door + 0.02);
         for x in [front, rear] {
             image.fill_rect(x, top, 2, bottom - top, gap);

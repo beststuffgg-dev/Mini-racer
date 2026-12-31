@@ -1,0 +1,230 @@
+//! Sports cars: low and quick, and nervous when the road is wet.
+
+use super::*;
+
+#[rustfmt::skip]
+pub(super) const CARS: [Car; 10] = [
+    car("swallowtail", "Swallowtail", Class::Sports, SPORTS, SPORTS_DRIVE),
+    // After the Porsche 911 of the 1990s.
+    built("lancet", "Lancet", Class::Sports, &LANCET,
+        Drive { mass: 1370.0, horsepower: 285.0, redline: 6800.0, grip: 1.56, downforce: 0.4, brakes: 15.8, drag: 0.58, top: 270.0, ..SPORTS_DRIVE }),
+    car("cicada", "Cicada", Class::Sports,
+        Look { long: 4.0, wide: 1.74, high: 1.23, paint: WHITE, accent: RED, wheel: 0.31, wheelbase: 2.35, tread: 0.11, nose: 0.62, cowl: 0.82, tail: 0.86, doors: &[0.42], screen: [0.35, 0.46, 0.6, 0.62],
+            style: Style { cabin: Cabin::Open, tail: TailLamps::Round, stripes: Stripes::Line, rims: Rims::Spokes(7), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1040.0, horsepower: 190.0, redline: 7600.0, grip: 1.47, downforce: 0.3, brakes: 14.8, stiff: 1.05, top: 225.0, voice: EngineVoice::FOUR, ..SPORTS_DRIVE }),
+    car("damsel", "Damsel", Class::Sports,
+        Look { long: 4.4, wide: 1.8, high: 1.3, paint: SILVER, accent: MAROON, nose: 0.66, cowl: 0.86, tail: 0.84, screen: [0.42, 0.53, 0.7, 0.92],
+            style: Style { grille: Grille::Slots, head: HeadLamps::Round, tail: TailLamps::Round, rims: Rims::Spokes(12), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1410.0, horsepower: 310.0, redline: 6800.0, pull: Pull::Low, grip: 1.47, downforce: 0.4, brakes: 15.0, slip: 1.8, stiff: 1.05, top: 260.0, ..SPORTS_DRIVE }),
+    car("needle", "Needle", Class::Sports,
+        Look { long: 4.5, wide: 1.94, high: 1.12, wheelbase: 2.62, paint: YELLOW, accent: BLACK, nose: 0.5, cowl: 0.74, tail: 0.88, screen: [0.24, 0.44, 0.58, 0.86], tread: 0.15, overhang: 1.0, wheel: 0.34, doors: &[0.35],
+            style: Style { tail: TailLamps::Bar, hood: Hood::Vents, wing: Wing::Racing, stripes: Stripes::Sills, ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1450.0, horsepower: 520.0, redline: 7950.0, grip: 1.6, downforce: 1.4, brakes: 17.0, stiff: 1.4, top: 310.0, voice: EngineVoice::TWELVE, ..SPORTS_DRIVE }),
+    car("quill", "Quill", Class::Sports,
+        Look { long: 4.05, wide: 1.76, high: 1.29, paint: BLUE, accent: WHITE, nose: 0.66, cowl: 0.86, tail: 0.92, wheelbase: 2.42, tread: 0.12, screen: [0.32, 0.46, 0.72, 0.94],
+            style: Style { grille: Grille::Bars, stripes: Stripes::Top, wing: Wing::Lip, rims: Rims::Spokes(6), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1210.0, horsepower: 235.0, redline: 7400.0, grip: 1.47, downforce: 0.4, brakes: 14.9, slip: 1.6, top: 240.0, voice: EngineVoice::FOUR, ..SPORTS_DRIVE }),
+    car("vesper", "Vesper", Class::Sports,
+        Look { long: 4.65, wide: 1.92, high: 1.29, wheelbase: 2.72, paint: PURPLE, accent: SILVER, nose: 0.68, cowl: 0.88, tail: 0.92, wheel: 0.35, tread: 0.135, screen: [0.36, 0.5, 0.68, 0.92],
+            style: Style { grille: Grille::Bars, tail: TailLamps::Bar, rims: Rims::Spokes(10), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1690.0, horsepower: 540.0, redline: 7000.0, pull: Pull::Even, grip: 1.54, downforce: 0.7, brakes: 16.4, slip: 1.7, top: 305.0, voice: EngineVoice::EIGHT, ..SPORTS_DRIVE }),
+    car("adderley", "Adderley", Class::Sports,
+        Look { long: 4.1, wide: 1.88, high: 1.2, wheelbase: 2.35, paint: NAVY, accent: WHITE, nose: 0.68, cowl: 0.84, tail: 0.8, screen: [0.46, 0.53, 0.6, 0.62], wheel: 0.345, tread: 0.15, flare: 0.08, doors: &[0.62],
+            style: Style { cabin: Cabin::Open, head: HeadLamps::Round, grille: Grille::Bars, hood: Hood::Intake, stripes: Stripes::Top, rims: Rims::Spokes(5), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1130.0, horsepower: 400.0, redline: 6500.0, pull: Pull::Low, grip: 1.52, downforce: 0.3, brakes: 14.8, slip: 2.3, stiff: 1.05, drag: 0.7, top: 265.0, voice: EngineVoice::EIGHT, ..SPORTS_DRIVE }),
+    car("peregrine", "Peregrine", Class::Sports,
+        Look { long: 4.45, wide: 1.9, high: 1.28, wheelbase: 2.46, overhang: 0.92, paint: ORANGE, accent: BLACK, nose: 0.66, cowl: 0.84, tail: 0.86, screen: [0.3, 0.45, 0.62, 0.92], tread: 0.145, flare: 0.07,
+            style: Style { head: HeadLamps::Round, tail: TailLamps::Bar, wing: Wing::Lip, rims: Rims::Spokes(5), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1470.0, horsepower: 480.0, redline: 7800.0, front: 0.3, grip: 1.6, downforce: 1.0, brakes: 17.2, slip: 1.0, stiff: 1.35, top: 280.0, ..SPORTS_DRIVE }),
+    car("flint", "Flint", Class::Sports,
+        Look { long: 4.35, wide: 1.86, high: 1.34, paint: GREY, accent: LIME, nose: 0.7, cowl: 0.89, tail: 0.95, wheelbase: 2.55, screen: [0.32, 0.45, 0.68, 0.88], flare: 0.06,
+            style: Style { grille: Grille::Bars, hood: Hood::Intake, wing: Wing::Racing, tail: TailLamps::Round, stripes: Stripes::Sills, rims: Rims::Spokes(6), ..SPORTS.style }, ..SPORTS },
+        Drive { mass: 1540.0, horsepower: 430.0, redline: 7000.0, pull: Pull::Even, front: 0.4, grip: 1.55, downforce: 1.0, brakes: 16.2, slip: 1.0, top: 280.0, ..SPORTS_DRIVE }),
+];
+
+/// Round lamps on tall wings, and one curve from the roof to the tail.
+const LANCET: Blueprint = Blueprint {
+    long: 4.25,
+    wide: 1.74,
+    high: 1.3,
+    axles: [0.93, 3.2],
+    wheel: [0.32, 0.235],
+    tuck: 0.02,
+    ride: 0.2,
+    deck: &[
+        (0.0, 0.56),
+        (0.2, 0.64),
+        (0.6, 0.73),
+        (1.2, 0.83),
+        (1.5, 0.86),
+        (3.3, 0.89),
+        (3.8, 0.8),
+        (4.1, 0.7),
+        (4.25, 0.62),
+    ],
+    haunch: &[
+        (0.0, 0.02),
+        (0.3, 0.07),
+        (0.8, 0.07),
+        (1.4, 0.03),
+        (2.4, 0.0),
+        (3.0, 0.03),
+        (3.6, 0.03),
+        (4.25, 0.0),
+    ],
+    crown: 0.03,
+    plan: &[
+        (0.0, 0.68),
+        (0.4, 0.78),
+        (0.9, 0.82),
+        (1.6, 0.81),
+        (2.4, 0.81),
+        (3.1, 0.865),
+        (3.7, 0.85),
+        (4.25, 0.72),
+    ],
+    section: &[
+        (0.0, 0.06),
+        (0.2, 0.02),
+        (0.5, 0.0),
+        (0.75, 0.015),
+        (0.92, 0.06),
+        (1.0, 0.11),
+    ],
+    nose: &[(0.2, 0.12), (0.32, 0.02), (0.42, 0.0), (0.6, 0.08)],
+    tail: &[(0.2, 0.12), (0.4, 0.0), (0.6, 0.06)],
+    corners: [0.3, 0.28],
+    arch: 0.365,
+    flare: [0.012, 0.012],
+    screens: [1.4, 3.75],
+    roof: &[
+        (2.02, 1.255),
+        (2.3, 1.295),
+        (2.55, 1.3),
+        (2.9, 1.255),
+        (3.15, 1.18),
+    ],
+    roof_plan: &[(2.0, 0.55), (2.6, 0.54), (3.2, 0.48)],
+    waist: &[(1.3, 0.72), (2.4, 0.72), (3.1, 0.66), (3.8, 0.52)],
+    panes: &[
+        [(1.7, 0.9), (2.62, 0.91), (2.56, 1.23), (2.1, 1.22)],
+        [(2.68, 0.92), (3.2, 0.95), (3.0, 1.15), (2.62, 1.23)],
+    ],
+    frames: [0.04, 0.05],
+    doors: &[1.5, 2.66],
+    rims: Rims::Spokes(5),
+    paint: SILVER,
+    accent: BLACK,
+    lamps: (0.62, 0.64),
+    details: &[
+        (
+            Part::FrontBumper,
+            Detail::Bumper {
+                view: View::Front,
+                profile: &[(0.21, 0.0), (0.26, 0.03), (0.46, 0.035), (0.5, 0.005)],
+                wrap: 0.35,
+                finish: Finish::Paint,
+            },
+        ),
+        (
+            Part::FrontBumper,
+            Detail::Plate {
+                view: View::Front,
+                outline: &[(-0.32, 0.25), (0.32, 0.25), (0.3, 0.32), (-0.3, 0.32)],
+                raise: 0.04,
+                finish: Finish::Black,
+            },
+        ),
+        (
+            Part::FrontBumper,
+            Detail::Plate {
+                view: View::Front,
+                outline: &[(0.4, 0.27), (0.64, 0.29), (0.64, 0.36), (0.4, 0.33)],
+                raise: 0.045,
+                finish: Finish::Black,
+            },
+        ),
+        (
+            Part::FrontBumper,
+            Detail::Plate {
+                view: View::Front,
+                outline: &[(0.4, 0.39), (0.66, 0.4), (0.64, 0.445), (0.4, 0.43)],
+                raise: 0.04,
+                finish: Finish::Plain([0.8, 0.35, 0.04]),
+            },
+        ),
+        (
+            Part::FrontBumper,
+            Detail::Round {
+                view: View::Front,
+                at: (0.56, 0.615),
+                radius: 0.095,
+                raise: 0.02,
+                turned: 0.6,
+                finish: Finish::HeadLamp,
+                rim: Finish::Paint,
+            },
+        ),
+        // Wipers' cowl and the slats over the engine.
+        (
+            Part::Shell,
+            Detail::Plate {
+                view: View::Top,
+                outline: &[(-0.6, 1.33), (0.6, 1.33), (0.62, 1.4), (-0.62, 1.4)],
+                raise: 0.006,
+                finish: Finish::Black,
+            },
+        ),
+        (
+            Part::Shell,
+            Detail::Row {
+                count: 4,
+                step: [0.0, 0.06, 0.0],
+                of: &Detail::Plate {
+                    view: View::Top,
+                    outline: &[(-0.36, 3.82), (0.36, 3.82), (0.36, 3.85), (-0.36, 3.85)],
+                    raise: 0.008,
+                    finish: Finish::Black,
+                },
+            },
+        ),
+        (
+            Part::RearBumper,
+            Detail::Bumper {
+                view: View::Rear,
+                profile: &[(0.21, 0.0), (0.26, 0.03), (0.46, 0.05), (0.5, 0.005)],
+                wrap: 0.4,
+                finish: Finish::Paint,
+            },
+        ),
+        // One lamp from side to side.
+        (
+            Part::Shell,
+            Detail::Plate {
+                view: View::Rear,
+                outline: &[(-0.66, 0.51), (0.66, 0.51), (0.66, 0.585), (-0.66, 0.585)],
+                raise: 0.012,
+                finish: Finish::TailLamp,
+            },
+        ),
+        (
+            Part::RearBumper,
+            Detail::Plate {
+                view: View::Rear,
+                outline: &[(-0.26, 0.34), (0.26, 0.34), (0.26, 0.44), (-0.26, 0.44)],
+                raise: 0.05,
+                finish: Finish::Plain([0.8, 0.8, 0.76]),
+            },
+        ),
+        (
+            Part::Shell,
+            Detail::Drum {
+                from: [0.5, 0.23, 4.0],
+                to: [0.5, 0.23, 4.27],
+                radius: 0.05,
+                finish: Finish::Chrome,
+            },
+        ),
+    ],
+    ..Blueprint::PLAIN
+};

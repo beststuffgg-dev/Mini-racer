@@ -6,6 +6,7 @@ use glam::{Vec2, Vec3};
 /// drawn. More would cut into the car, and less would make far things flicker.
 pub const NEAREST: f32 = 0.05;
 
+use crate::blueprint::{Blueprint, Line, follow};
 use crate::{lerp, smoothstep};
 
 /// Shape of a car. All cars are described by data like this.
@@ -66,6 +67,7 @@ pub enum Hood {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stripes {
+    None,
     /// A band that climbs along the sides, and two stripes on top.
     Sweep,
     /// Along the sills, and two on top.
@@ -173,9 +175,107 @@ pub struct BodyShape {
     /// Where each door on one side ends, along Z.
     pub doors: &'static [f32],
     pub style: Style,
+    /// What the body is drawn from, if not only from the figures above.
+    pub drawing: Option<&'static Blueprint>,
 }
 
 impl BodyShape {
+    pub(crate) fn drawn(plan: &'static Blueprint) -> Self {
+        // The middle between the axles is the origin.
+        let front = -(plan.axles[0] + plan.axles[1]) / 2.0;
+        let half_width = plan.wide / 2.0;
+        let [radius, width] = plan.wheel;
+        let roof = |end: Option<&(f32, f32)>| end.map_or(plan.high, |p| p.0 + front);
+        Self {
+            half_width,
+            front,
+            rear: front + plan.long,
+            front_axle: front + plan.axles[0],
+            rear_axle: front + plan.axles[1],
+            half_track: half_width - plan.tuck - width / 2.0,
+            wheel_radius: radius,
+            arch_radius: plan.arch,
+            flare: plan.flare[0].max(plan.flare[1]),
+            sill: plan.ride,
+            nose_height: follow(plan.deck, 0.0),
+            cowl_height: follow(plan.deck, plan.screens[0]),
+            tail_height: follow(plan.deck, plan.long),
+            roof_height: plan.high,
+            screen_base: front + plan.screens[0],
+            roof_front: roof(plan.roof.first()),
+            roof_rear: roof(plan.roof.last()),
+            window_rear: front + plan.screens[1],
+            roof_half_width: follow(plan.roof_plan, plan.screens[0]),
+            paint: plan.paint,
+            accent: plan.accent,
+            tread: width / 2.0,
+            doors: &[],
+            style: Style {
+                cabin: plan.cabin,
+                rims: plan.rims,
+                chrome: plan.classic,
+                number: plan.number.map(|number| number.0),
+                stripes: Stripes::None,
+                ..Style::PLAIN
+            },
+            drawing: Some(plan),
+        }
+    }
+
+    /// Where each door on one side ends, along Z.
+    pub(crate) fn door_ends(&self) -> Vec<f32> {
+        match self.drawing {
+            Some(plan) => plan.doors[1..].iter().map(|z| self.front + z).collect(),
+            None => self.doors.to_vec(),
+        }
+    }
+
+    /// Moves a point of the body back from the ends, as far as the side view of
+    /// the nose or tail and the rounded corners tell.
+    pub(crate) fn round_off(&self, p: Vec3) -> Vec3 {
+        let Some(plan) = self.drawing else {
+            return p;
+        };
+        let across = (p.x.abs() / self.side(p.z, p.y).max(0.05)).min(1.0);
+        let ends = [
+            (
+                self.front,
+                self.front_axle - plan.arch,
+                plan.nose,
+                plan.corners[0],
+            ),
+            (
+                self.rear,
+                self.rear_axle + plan.arch,
+                plan.tail,
+                plan.corners[1],
+            ),
+        ];
+        let mut z = p.z;
+        for (end, last, line, corner) in ends {
+            let room = (last - end).abs().max(0.05);
+            let share = 1.0 - (p.z - end) / (last - end);
+            if (0.0..=1.0).contains(&share) || (p.z - end) * (last - end) < 0.0 {
+                let back = follow(line, p.y) + corner * across.powi(3);
+                z += back.clamp(-0.3, room * 0.92) * share.min(1.0) * (last - end).signum();
+            }
+        }
+        p.with_z(z)
+    }
+
+    /// The bonnet or the lid of the boot, from the middle (0) to its edges (-1
+    /// and 1).
+    pub(crate) fn lid_at(&self, z: f32, across: f32) -> Vec3 {
+        let (deck, edge) = (self.deck(z), self.shoulder(z));
+        let crown = self.drawing.map_or(0.035, |plan| plan.crown);
+        // With creases beside the raised middle on the plainer cars.
+        let crease = if self.drawing.is_some() { 0.0 } else { 0.018 };
+        let y = lerp(deck, edge, smoothstep(0.3, 0.64, across.abs()))
+            + crown * (1.0 - across * across)
+            + crease * smoothstep(0.62, 0.45, across.abs());
+        Vec3::new(across * self.side(z, edge), y, z)
+    }
+
     pub fn rally_hatch() -> Self {
         Self {
             half_width: 0.86,
@@ -202,6 +302,7 @@ impl BodyShape {
             tread: 0.115,
             doors: &[0.42],
             style: Style::RALLY,
+            drawing: None,
         }
     }
 
@@ -217,6 +318,11 @@ impl BodyShape {
 
     /// Where the headlamps are.
     pub fn lamps(&self) -> [Vec3; 2] {
+        if let Some(plan) = self.drawing {
+            let (x, y) = plan.lamps;
+            let at = self.round_off(Vec3::new(x, y, self.front)) - Vec3::Z * 0.05;
+            return [at.with_x(-x), at];
+        }
         [-1.0, 1.0].map(|side| {
             Vec3::new(
                 side * (self.half_width - 0.26),
@@ -273,12 +379,30 @@ impl BodyShape {
                 stripes: Stripes::Sills,
                 ..Style::PLAIN
             },
+            drawing: None,
         }
+    }
+
+    /// Adds the places where the lines bend, and sorts all of them. Only those
+    /// between the first and the last count.
+    pub(crate) fn add_knots(&self, places: &mut Vec<f32>, lines: &[Line]) {
+        let (first, last) = (places[0], places[places.len() - 1]);
+        let knots = lines.iter().flat_map(|line| line.iter());
+        let knots = knots.map(|(along, _)| self.front + along);
+        let knots: Vec<f32> = knots.filter(|z| *z > first && *z < last).collect();
+        // The even steps make way for a bend close to them.
+        places.retain(|z| {
+            *z == first || *z == last || knots.iter().all(|knot| (z - knot).abs() > 0.05)
+        });
+        places.extend(knots);
+        places.sort_by(f32::total_cmp);
+        places.dedup_by(|a, b| (*a - *b).abs() < 0.004);
     }
 
     /// Height of the sides' top edge. On low cars it rises over the wheels.
     pub(crate) fn shoulder(&self, z: f32) -> f32 {
-        let deck = self.deck(z);
+        let rise = |plan: &Blueprint| follow(plan.haunch, z - self.front);
+        let deck = self.deck(z) + self.drawing.map_or(0.0, rise);
         [self.front_axle, self.rear_axle]
             .into_iter()
             .map(|axle| {
@@ -291,6 +415,9 @@ impl BodyShape {
 
     /// Height of the bonnet, the foot of the windows and the tail.
     pub(crate) fn deck(&self, z: f32) -> f32 {
+        if let Some(plan) = self.drawing {
+            return follow(plan.deck, z - self.front);
+        }
         if z < self.screen_base {
             let t = (z - self.front) / (self.screen_base - self.front);
             lerp(
@@ -307,6 +434,11 @@ impl BodyShape {
     /// The body and its windows as seen from the right, for drawings: metres
     /// ahead of the middle, and above the ground.
     pub fn side_view(&self) -> [Vec<Vec2>; 2] {
+        if let Some(plan) = self.drawing
+            && self.style.cabin != Cabin::Single
+        {
+            return plan.side_view();
+        }
         let steps = |from: f32, to: f32| (0..=6).map(move |i| lerp(from, to, i as f32 / 6.0));
         let top = |z: f32| Vec2::new(-z, self.deck(z));
         if self.style.cabin == Cabin::Single {
@@ -355,22 +487,49 @@ impl BodyShape {
 
     /// Lower edge of the side, cut away around the wheels.
     pub(crate) fn skirt(&self, z: f32) -> f32 {
+        let sill = match self.drawing {
+            Some(plan) if !plan.under.is_empty() => follow(plan.under, z - self.front),
+            _ => self.sill,
+        };
+        let power = self.arch_power();
         [self.front_axle, self.rear_axle]
             .into_iter()
             .map(|axle| {
                 let d = (z - axle) / self.arch_radius;
                 if d.abs() < 1.0 {
-                    self.wheel_radius + 0.02 + self.arch_radius * (1.0 - d * d).sqrt()
+                    let up = (1.0 - d.abs().powf(power)).powf(1.0 / power);
+                    self.wheel_radius + 0.02 + self.arch_radius * up
                 } else {
-                    self.sill
+                    sill
                 }
             })
-            .fold(self.sill, f32::max)
+            .fold(sill, f32::max)
+    }
+
+    /// An arch is a circle at 2, and nearly square at 5.
+    fn arch_power(&self) -> f32 {
+        match self.drawing {
+            Some(plan) if plan.square => 5.0,
+            _ => 2.0,
+        }
+    }
+
+    /// A point on the edge of an arch, back and up from its middle. The angle
+    /// goes from 0 at the front to a half turn.
+    pub(crate) fn arch_at(&self, angle: f32) -> Vec2 {
+        let bend = |share: f32| share.signum() * share.abs().powf(2.0 / self.arch_power());
+        let (sin, cos) = angle.sin_cos();
+        Vec2::new(-bend(cos), bend(sin.max(0.0))) * self.arch_radius
     }
 
     /// Half width of the body: narrower at the ends, pinched towards the
     /// bottom and the window line, and swollen over the wheels.
     pub(crate) fn side(&self, z: f32, y: f32) -> f32 {
+        if let Some(plan) = self.drawing {
+            let (low, high) = (self.sill, self.shoulder(z));
+            let up = ((y - low) / (high - low).max(0.05)).clamp(0.0, 1.0);
+            return follow(plan.plan, z - self.front) - follow(plan.section, up);
+        }
         let plan = 1.0
             - 0.13 * smoothstep(self.front_axle, self.front, z).powi(2)
             - 0.08 * smoothstep(self.rear_axle, self.rear, z).powi(2);

@@ -121,7 +121,7 @@ fn cars_keep_to_their_limits() {
             .chain(wheel::wheel(&shape))
             .collect();
         let count: usize = meshes.iter().map(|(_, mesh)| mesh.triangles()).sum();
-        assert!(count < 4000, "{model:?} has {count} triangles");
+        assert!(count < 5000, "{model:?} has {count} triangles");
         for (kind, mesh) in &meshes {
             let fine = mesh
                 .positions

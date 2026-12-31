@@ -4,6 +4,7 @@
 //! Axes match Godot: Y is up, forward is -Z, right is +X. Units are metres,
 //! seconds, kilograms and radians.
 
+pub mod blueprint;
 mod cabin;
 pub mod car_model;
 pub mod car_shape;
@@ -12,6 +13,7 @@ pub mod circuit;
 pub mod city;
 pub mod city_model;
 pub mod code;
+mod details;
 pub mod drag;
 pub mod driver;
 pub mod feel;

@@ -1,0 +1,40 @@
+//! Racing cars: glued to the road, and lost without one.
+
+use super::*;
+
+#[rustfmt::skip]
+pub(super) const CARS: [Car; 10] = [
+    car("sprint", "Sprint Junior", Class::Racing,
+        Look { paint: WHITE, accent: BLUE, ..SINGLE_SEATER },
+        Drive { mass: 560.0, horsepower: 180.0, grip: 1.68, downforce: 1.2, brakes: 17.4, drag: 0.6, top: 230.0, ..SINGLE_DRIVE }),
+    car("monocle", "Monocle", Class::Racing,
+        Look { paint: RED, accent: WHITE, ..SINGLE_SEATER }, SINGLE_DRIVE),
+    car("javelot", "Javelot", Class::Racing,
+        Look { paint: NAVY, accent: YELLOW, wide: 1.86, tread: 0.18, wheel: 0.335, style: Style { stripes: Stripes::Sills, ..SINGLE_SEATER.style }, ..SINGLE_SEATER },
+        Drive { mass: 720.0, horsepower: 510.0, redline: 7900.0, grip: 1.84, downforce: 3.0, brakes: 20.5, drag: 0.82, top: 295.0, voice: EngineVoice::SIX, ..SINGLE_DRIVE }),
+    car("apex", "Apex One", Class::Racing,
+        Look { paint: ORANGE, accent: BLACK, wide: 1.94, tread: 0.2, wheel: 0.345, wheelbase: 3.0, style: Style { stripes: Stripes::TwoTone, rims: Rims::Spokes(9), ..SINGLE_SEATER.style }, ..SINGLE_SEATER },
+        Drive { mass: 740.0, horsepower: 620.0, redline: 7950.0, grip: 1.94, downforce: 4.0, brakes: 22.0, drag: 0.86, top: 320.0, voice: EngineVoice::TWELVE, ..SINGLE_DRIVE }),
+    car("thistle", "Thistle Cup", Class::Racing,
+        Look { long: 3.95, wide: 1.8, high: 1.36, wheelbase: 2.5, ride: 0.18, wheel: 0.32, nose: 0.68, cowl: 0.9, tail: 0.96, paint: YELLOW, accent: BLUE, screen: [0.29, 0.45, 0.83, 0.96], overhang: 0.76, roof: 0.7,
+            style: Style { head: HeadLamps::Slanted, tail: TailLamps::Blocks, grille: Grille::Bars, number: Some(42), ..GRAND_TOURER.style }, ..GRAND_TOURER },
+        Drive { mass: 970.0, horsepower: 260.0, redline: 7800.0, front: 1.0, slip: 1.0, grip: 1.62, downforce: 1.4, brakes: 16.8, top: 245.0, voice: EngineVoice::FOUR, ..RACING_DRIVE }),
+    car("gale", "Gale GT", Class::Racing,
+        Look { paint: SKY, accent: ORANGE, ..GRAND_TOURER }, RACING_DRIVE),
+    car("falchion", "Falchion GT", Class::Racing,
+        Look { long: 4.7, high: 1.23, wheelbase: 2.72, paint: WHITE, accent: GREEN, screen: [0.4, 0.53, 0.68, 0.88], nose: 0.66, cowl: 0.84,
+            style: Style { grille: Grille::Bars, head: HeadLamps::Round, hood: Hood::Intake, number: Some(91), ..GRAND_TOURER.style }, ..GRAND_TOURER },
+        Drive { mass: 1290.0, horsepower: 530.0, redline: 7000.0, pull: Pull::Even, slip: 1.7, top: 295.0, voice: EngineVoice::EIGHT, ..RACING_DRIVE }),
+    car("torrent", "Torrent Saloon", Class::Racing,
+        Look { long: 4.75, wide: 1.94, high: 1.34, wheelbase: 2.8, ride: 0.17, wheel: 0.345, nose: 0.7, cowl: 0.88, tail: 0.98, paint: RED, accent: YELLOW, screen: [0.31, 0.43, 0.68, 0.84], doors: &[0.12, 0.88], roof: 0.66,
+            style: Style { grille: Grille::Bars, tail: TailLamps::Bar, number: Some(5), ..GRAND_TOURER.style }, ..GRAND_TOURER },
+        Drive { mass: 1310.0, horsepower: 560.0, redline: 7600.0, slip: 1.6, grip: 1.68, downforce: 1.9, drag: 0.72, top: 290.0, voice: EngineVoice::EIGHT, ..RACING_DRIVE }),
+    car("longtail", "Longtail", Class::Racing,
+        Look { long: 4.95, wide: 2.0, high: 1.04, wheelbase: 2.8, overhang: 1.02, paint: BLUE, accent: ORANGE, nose: 0.5, cowl: 0.7, tail: 0.78, screen: [0.28, 0.42, 0.55, 0.8], tread: 0.17, doors: &[0.2], roof: 0.54,
+            style: Style { tail: TailLamps::Bar, hood: Hood::Plain, number: Some(17), ..GRAND_TOURER.style }, ..GRAND_TOURER },
+        Drive { mass: 940.0, horsepower: 640.0, redline: 7900.0, grip: 1.8, downforce: 3.2, brakes: 20.0, drag: 0.66, top: 330.0, voice: EngineVoice::TWELVE, ..RACING_DRIVE }),
+    car("monsoon", "Monsoon", Class::Racing,
+        Look { long: 4.2, wide: 1.92, high: 1.05, wheelbase: 2.55, paint: MAROON, accent: CREAM, nose: 0.56, cowl: 0.74, tail: 0.76, screen: [0.36, 0.43, 0.6, 0.62], tread: 0.16, doors: &[0.35],
+            style: Style { cabin: Cabin::Open, head: HeadLamps::Round, hood: Hood::Plain, tail: TailLamps::Round, number: Some(33), ..GRAND_TOURER.style }, ..GRAND_TOURER },
+        Drive { mass: 830.0, horsepower: 420.0, redline: 7900.0, grip: 1.7, downforce: 2.1, brakes: 18.2, top: 290.0, ..RACING_DRIVE }),
+];
