@@ -1,6 +1,10 @@
 [workspace]
-members = ["game"]
+members = ["core", "game"]
 resolver = "2"
+
+# Generation and physics are too slow to play unoptimised.
+[profile.dev.package.racer_core]
+opt-level = 3
 
 [profile.release]
 strip = true

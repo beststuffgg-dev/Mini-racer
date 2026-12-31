@@ -1,0 +1,10 @@
+[package]
+name = "racer_core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+glam = "0.32"
+# Same results on every platform, so a seed gives the same track everywhere.
+libm = "0.2"

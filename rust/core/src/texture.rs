@@ -1,0 +1,611 @@
+//! Procedural textures, and a small software renderer used to turn whole
+//! trees into flat pictures for the distance.
+
+use glam::{Vec2, Vec3};
+
+use crate::mesh::Mesh;
+use crate::noise::Noise;
+use crate::rng::Rng;
+use crate::{lerp, smoothstep};
+
+#[derive(Clone)]
+pub struct Image {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl Image {
+    pub fn new(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            rgba: vec![0; width * height * 4],
+        }
+    }
+
+    /// Builds an image from a function of pixel position giving red, green,
+    /// blue and alpha in 0 to 1.
+    pub fn paint(width: usize, height: usize, f: impl Fn(usize, usize) -> [f32; 4]) -> Self {
+        let mut image = Self::new(width, height);
+        for y in 0..height {
+            for x in 0..width {
+                image.set(x, y, f(x, y));
+            }
+        }
+        image
+    }
+
+    pub fn set(&mut self, x: usize, y: usize, colour: [f32; 4]) {
+        let i = (y * self.width + x) * 4;
+        self.rgba[i..i + 4]
+            .copy_from_slice(&colour.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
+    }
+
+    pub fn get(&self, x: usize, y: usize) -> [f32; 4] {
+        let i = (y * self.width + x) * 4;
+        [0, 1, 2, 3].map(|k| f32::from(self.rgba[i + k]) / 255.0)
+    }
+
+    pub fn fill_rect(&mut self, x: usize, y: usize, w: usize, h: usize, colour: [f32; 3]) {
+        for py in y..(y + h).min(self.height) {
+            for px in x..(x + w).min(self.width) {
+                self.set(px, py, [colour[0], colour[1], colour[2], 1.0]);
+            }
+        }
+    }
+
+    /// Drops the alpha channel, which ground and bark textures use for height.
+    pub fn opaque(mut self) -> Self {
+        self.rgba
+            .iter_mut()
+            .skip(3)
+            .step_by(4)
+            .for_each(|a| *a = 255);
+        self
+    }
+
+    /// Joins images of the same size side by side.
+    pub fn row(images: &[Image]) -> Self {
+        let (width, height) = (images[0].width, images[0].height);
+        Self::paint(width * images.len(), height, |x, y| {
+            images[x / width].get(x % width, y)
+        })
+    }
+
+    /// Spreads leaf colour into the clear pixels around it, so edges do not
+    /// pick up a dark fringe when the texture is scaled down.
+    fn bleed(&mut self) {
+        let mut sum = [0.0; 3];
+        let mut count = 0.0f32;
+        for pixel in self.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 128) {
+            (0..3).for_each(|k| sum[k] += f32::from(pixel[k]));
+            count += 1.0;
+        }
+        for pixel in self
+            .rgba
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .filter(|p| p[3] < 8)
+        {
+            (0..3).for_each(|k| pixel[k] = (sum[k] / count.max(1.0)) as u8);
+        }
+    }
+
+    /// Halves the size, averaging colour by coverage.
+    fn halve(&self) -> Image {
+        Image::paint(self.width / 2, self.height / 2, |x, y| {
+            let mut out = [0.0; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let p = self.get(x * 2 + dx, y * 2 + dy);
+                (0..3).for_each(|k| out[k] += p[k] * p[3]);
+                out[3] += p[3];
+            }
+            let alpha = out[3].max(1e-4);
+            [out[0] / alpha, out[1] / alpha, out[2] / alpha, out[3] / 4.0]
+        })
+    }
+}
+
+/// Colour (with height in alpha) and normal map of one ground material.
+pub struct GroundTexture {
+    pub colour: Image,
+    pub normal: Image,
+}
+
+const GROUND_SIZE: usize = 512;
+
+fn ground_texture(
+    strength: f32,
+    height: impl Fn(f32, f32) -> f32,
+    colour: impl Fn(f32, f32, f32) -> [f32; 3],
+) -> GroundTexture {
+    let n = GROUND_SIZE;
+    let at = |i: usize| i as f32 / n as f32;
+    let heights: Vec<f32> = (0..n * n)
+        .map(|i| height(at(i % n), at(i / n)).clamp(0.0, 1.0))
+        .collect();
+    let h = |x: usize, y: usize| heights[(y % n) * n + x % n];
+    GroundTexture {
+        colour: Image::paint(n, n, |x, y| {
+            let [r, g, b] = colour(at(x), at(y), h(x, y));
+            [r, g, b, h(x, y)]
+        }),
+        normal: Image::paint(n, n, |x, y| {
+            let dx = h(x + n - 1, y) - h(x + 1, y);
+            let dy = h(x, y + n - 1) - h(x, y + 1);
+            let normal = Vec3::new(dx * strength, dy * strength, 1.0).normalize();
+            [normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z, 1.0]
+        }),
+    }
+}
+
+/// Distance into the nearest pebble (0 at its edge, 1 in the middle) and a
+/// random value for that pebble.
+fn pebbles(cells: Noise, count: i32, u: f32, v: f32) -> (f32, f32) {
+    let (x, y) = (u * count as f32, v * count as f32);
+    let (cx, cy) = (x.floor() as i32, y.floor() as i32);
+    let mut best = (0.0, 0.0);
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            let hash = cells.hash(cx + dx, cy + dy);
+            let part = |shift: u32| ((hash >> shift) & 255) as f32 / 255.0;
+            let centre = Vec2::new(
+                (cx + dx) as f32 + 0.2 + 0.6 * part(0),
+                (cy + dy) as f32 + 0.2 + 0.6 * part(8),
+            );
+            let offset = Vec2::new(x, y) - centre;
+            let turned = Vec2::from_angle(part(16) * 6.3).rotate(offset);
+            let radius = 0.32 + 0.3 * part(24);
+            let inside = 1.0 - (turned * Vec2::new(1.0, 1.35)).length() / radius;
+            if inside > best.0 {
+                best = (inside, part(4));
+            }
+        }
+    }
+    best
+}
+
+pub fn gravel() -> GroundTexture {
+    let (large, small, dust) = (
+        Noise::tiling(11, 22),
+        Noise::tiling(12, 56),
+        Noise::tiling(13, 6),
+    );
+    let stone = move |u: f32, v: f32| {
+        let (a, tint_a) = pebbles(large, 22, u, v);
+        let (b, tint_b) = pebbles(small, 56, u, v);
+        let a = a.powf(0.5) * f32::from(tint_a > 0.45);
+        let b = b.powf(0.5) * 0.6;
+        if a > b { (a, tint_a) } else { (b, tint_b) }
+    };
+    ground_texture(
+        2.6,
+        move |u, v| 0.2 + 0.65 * stone(u, v).0 + 0.12 * dust.fbm(u * 6.0, v * 6.0, 5),
+        move |u, v, h| {
+            let (inside, tint) = stone(u, v);
+            let sand = [0.53, 0.45, 0.35];
+            let shade = 0.62 + 0.55 * tint;
+            let rock = [0.6 * shade, 0.53 * shade, 0.44 * shade];
+            let mix = smoothstep(0.1, 0.4, inside);
+            let light = 0.72 + 0.4 * h + 0.14 * dust.fbm(u * 6.0, v * 6.0, 4);
+            [0, 1, 2].map(|k| lerp(sand[k], rock[k], mix) * light)
+        },
+    )
+}
+
+pub fn tarmac() -> GroundTexture {
+    let (stones, broad) = (Noise::tiling(21, 90), Noise::tiling(22, 5));
+    ground_texture(
+        1.5,
+        move |u, v| {
+            0.35 + 0.45 * pebbles(stones, 90, u, v).0 + 0.1 * broad.fbm(u * 5.0, v * 5.0, 5)
+        },
+        move |u, v, h| {
+            let (_, tint) = pebbles(stones, 90, u, v);
+            let grey = 0.2 + 0.09 * tint + 0.08 * h + 0.06 * broad.fbm(u * 5.0, v * 5.0, 5);
+            [grey, grey * 0.99, grey * 0.97]
+        },
+    )
+}
+
+/// Mown-looking meadow floor: many overlapping blades seen from above.
+pub fn meadow() -> GroundTexture {
+    let n = GROUND_SIZE;
+    let mut rng = Rng::new(31);
+    let mut blades = vec![(0.0f32, 0.0f32); n * n];
+    for i in 0..16000 {
+        let (mut x, mut y) = (rng.range(0.0, n as f32), rng.range(0.0, n as f32));
+        let direction = Vec2::from_angle(rng.range(0.0, std::f32::consts::TAU));
+        let (length, tint) = (rng.range(8.0, 22.0), rng.unit());
+        let level = i as f32 / 16000.0;
+        for step in 0..length as usize {
+            let t = step as f32 / length;
+            let spot = (y as usize % n) * n + x as usize % n;
+            blades[spot] = (0.25 + 0.55 * level * (1.0 - 0.4 * t) + 0.15 * t, tint);
+            blades[(spot + 1) % (n * n)] = blades[spot];
+            x = (x + direction.x).rem_euclid(n as f32);
+            y = (y + direction.y).rem_euclid(n as f32);
+        }
+    }
+    let broad = Noise::tiling(32, 4);
+    let at = move |u: f32, v: f32| {
+        let (x, y) = ((u * n as f32) as usize, (v * n as f32) as usize);
+        blades[(y % n) * n + x % n]
+    };
+    ground_texture(
+        1.6,
+        |u, v| at(u, v).0,
+        |u, v, h| {
+            let tint = at(u, v).1;
+            let dry =
+                smoothstep(0.1, 0.9, 0.5 + broad.fbm(u * 4.0, v * 4.0, 3)) * 0.45 + 0.2 * tint;
+            let light = 0.45 + 0.75 * h;
+            [
+                lerp(0.21, 0.42, dry) * light,
+                lerp(0.33, 0.40, dry) * light,
+                lerp(0.10, 0.18, dry) * light,
+            ]
+        },
+    )
+}
+
+pub fn bark() -> GroundTexture {
+    let (ridges, fine) = (Noise::tiling(41, 8), Noise::tiling(42, 16));
+    let height = move |u: f32, v: f32| {
+        let wander = 0.35 * fine.fbm(u * 16.0, v * 16.0, 2);
+        let ridge = ridges.fbm(u * 24.0 + wander, v * 4.0, 3).abs();
+        0.95 - 1.5 * (0.4 - ridge).max(0.0) + 0.1 * fine.at(u * 48.0, v * 32.0)
+    };
+    ground_texture(3.0, height, move |u, v, h| {
+        let moss = smoothstep(0.1, 0.7, fine.fbm(u * 16.0, v * 16.0, 3)) * 0.35;
+        let light = 0.35 + 0.65 * h;
+        [
+            lerp(0.40, 0.33, moss) * light,
+            lerp(0.33, 0.36, moss) * light,
+            lerp(0.26, 0.2, moss) * light,
+        ]
+    })
+}
+
+/// Draws a line with round ends, keeping whatever is drawn last on top.
+fn stroke(
+    image: &mut Image,
+    from: Vec2,
+    to: Vec2,
+    width: (f32, f32),
+    colour: impl Fn(f32) -> [f32; 3],
+) {
+    let pad = width.0.max(width.1) + 1.0;
+    let low = (from.min(to) - pad).max(Vec2::ZERO).as_uvec2();
+    let high = (from.max(to) + pad).as_uvec2();
+    let line = to - from;
+    for y in low.y as usize..(high.y as usize).min(image.height) {
+        for x in low.x as usize..(high.x as usize).min(image.width) {
+            let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - from;
+            let t = (p.dot(line) / line.length_squared().max(1e-4)).clamp(0.0, 1.0);
+            if (p - line * t).length() < lerp(width.0, width.1, t) {
+                let [r, g, b] = colour(t);
+                image.set(x, y, [r, g, b, 1.0]);
+            }
+        }
+    }
+}
+
+/// One pointed leaf with a raised midrib and side veins.
+fn leaf(image: &mut Image, base: Vec2, direction: Vec2, length: f32, colour: [f32; 3]) {
+    let side = Vec2::new(-direction.y, direction.x);
+    let reach = length as i32 + 2;
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let p = Vec2::new(dx as f32, dy as f32);
+            let (t, across) = (p.dot(direction) / length, p.dot(side) / length);
+            if !(0.0..=1.0).contains(&t) {
+                continue;
+            }
+            let lobes = 1.0 + 0.16 * (t * 21.0).sin();
+            let half =
+                0.34 * (t * std::f32::consts::PI).sin().powf(0.75) * (1.15 - 0.4 * t) * lobes;
+            if across.abs() > half {
+                continue;
+            }
+            let (x, y) = ((base.x + p.x) as i32, (base.y + p.y) as i32);
+            if x < 0 || y < 0 || x as usize >= image.width || y as usize >= image.height {
+                continue;
+            }
+            let vein = ((t - across.abs() * 0.9) * 26.0).sin() > 0.86 || across.abs() < 0.022;
+            // The two halves catch the light differently, like a folded leaf.
+            let fold = if across > 0.0 { 1.1 } else { 0.88 };
+            let light = fold * (0.8 + 0.3 * t) * if vein { 1.16 } else { 1.0 };
+            image.set(
+                x as usize,
+                y as usize,
+                [colour[0] * light, colour[1] * light, colour[2] * light, 1.0],
+            );
+        }
+    }
+}
+
+/// A leafy twig growing from the bottom middle of the picture.
+pub fn oak_sprig() -> Image {
+    const S: f32 = 1024.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(52);
+    let wood = |_| [0.27, 0.21, 0.14];
+    let root = Vec2::new(S * 0.5, S * 0.99);
+    let mut twigs = vec![(root, Vec2::new(S * 0.5, S * 0.3))];
+    for i in 0..9 {
+        let from = root.lerp(Vec2::new(S * 0.5, S * 0.3), 0.18 + 0.09 * i as f32);
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let reach = S * rng.range(0.24, 0.36) * (1.0 - 0.03 * i as f32);
+        let angle = rng.range(0.35, 0.95);
+        twigs.push((
+            from,
+            from + Vec2::new(side * angle.cos(), -angle.sin()) * reach,
+        ));
+    }
+    for &(from, to) in &twigs {
+        stroke(&mut image, from, to, (7.0, 2.5), wood);
+    }
+    // Leaves deeper in the sprig are drawn first and darker.
+    for layer in 0..3 {
+        let light = 0.62 + 0.2 * layer as f32;
+        for &(from, to) in &twigs {
+            for _ in 0..15 {
+                let t = rng.range(0.2, 1.05);
+                let ahead = (to - from).normalize();
+                let turn = rng.range(-1.35, 1.35);
+                let hue = rng.unit();
+                let colour = [
+                    lerp(0.25, 0.42, hue) * light,
+                    lerp(0.42, 0.52, hue) * light,
+                    lerp(0.12, 0.15, hue) * light,
+                ];
+                let direction = Vec2::from_angle(turn).rotate(ahead);
+                leaf(
+                    &mut image,
+                    from.lerp(to, t),
+                    direction,
+                    S * rng.range(0.062, 0.1),
+                    colour,
+                );
+            }
+        }
+    }
+    let mut image = image.halve().halve();
+    image.bleed();
+    image
+}
+
+/// A flat spruce bough with rows of needles, growing up from the bottom.
+pub fn spruce_sprig() -> Image {
+    const S: f32 = 1024.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(61);
+    let (root, tip) = (Vec2::new(S * 0.5, S * 0.995), Vec2::new(S * 0.5, S * 0.02));
+    let mut twigs = Vec::new();
+    for i in 0..24 {
+        let t = 0.05 + 0.88 * i as f32 / 24.0;
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let spread = (S * 0.47 * (1.0 - t).powf(0.7) * smoothstep(-0.15, 0.2, t)).max(S * 0.05);
+        let from = root.lerp(tip, t);
+        let reach = spread * rng.range(0.85, 1.05);
+        twigs.push((
+            from,
+            from + Vec2::new(side * reach, -reach * rng.range(0.45, 0.7)),
+        ));
+    }
+    twigs.push((root, tip));
+    for &(from, to) in &twigs {
+        stroke(&mut image, from, to, (6.0, 3.0), |_| [0.24, 0.17, 0.11]);
+        let ahead = (to - from).normalize();
+        let count = (from.distance(to) / 3.6) as usize;
+        for k in 0..count {
+            let t = k as f32 / count as f32;
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let direction = Vec2::from_angle(side * rng.range(0.5, 1.0)).rotate(ahead);
+            let start = from.lerp(to, t);
+            let length = S * 0.043 * rng.range(0.75, 1.1) * (1.1 - 0.4 * t);
+            let shade = rng.range(0.7, 1.1) * (0.8 + 0.35 * t);
+            stroke(
+                &mut image,
+                start,
+                start + direction * length,
+                (3.4, 1.6),
+                |n| {
+                    let light = shade * (0.75 + 0.45 * n);
+                    [0.17 * light, 0.33 * light, 0.18 * light]
+                },
+            );
+        }
+    }
+    let mut image = image.halve().halve();
+    image.bleed();
+    image
+}
+
+/// A clump of blades with a few seed heads.
+pub fn grass_tuft() -> Image {
+    const S: f32 = 512.0;
+    let mut image = Image::new(S as usize, S as usize);
+    let mut rng = Rng::new(71);
+    for i in 0..85 {
+        let depth = i as f32 / 85.0;
+        let x = S * (0.5 + rng.range(-0.3, 0.3));
+        let height = S * rng.range(0.4, 0.95) * (1.1 - 0.35 * depth);
+        let lean = (x / S - 0.5) * rng.range(0.4, 1.3) * S * 0.75 + rng.range(-30.0, 30.0);
+        let (hue, light) = (rng.unit(), 0.6 + 0.5 * depth);
+        let mut last = Vec2::new(x, S);
+        for k in 1..=7 {
+            let t = k as f32 / 7.0;
+            let next = Vec2::new(x + lean * t * t, S - height * (t - 0.12 * t * t));
+            let width = |t: f32| 5.0 * (1.0 - t).powf(0.6) + 0.8;
+            stroke(
+                &mut image,
+                last,
+                next,
+                (width(t - 1.0 / 7.0), width(t)),
+                |u| {
+                    let up = light * (0.5 + 0.6 * (t + (u - 1.0) / 7.0));
+                    [
+                        lerp(0.30, 0.52, hue) * up,
+                        lerp(0.44, 0.50, hue) * up,
+                        lerp(0.14, 0.22, hue) * up,
+                    ]
+                },
+            );
+            last = next;
+        }
+        if hue > 0.86 {
+            stroke(
+                &mut image,
+                last,
+                last + Vec2::new(lean * 0.05, -26.0),
+                (6.0, 2.0),
+                |_| [0.62, 0.53, 0.32],
+            );
+        }
+    }
+    let mut image = image.halve();
+    image.bleed();
+    image
+}
+
+/// Four unrelated repeating noises, one per channel, for shaders.
+pub fn noise_map() -> Image {
+    let layers = [1, 2, 3, 4].map(|seed| Noise::tiling(seed, 6));
+    Image::paint(256, 256, |x, y| {
+        let (u, v) = (x as f32 / 256.0 * 6.0, y as f32 / 256.0 * 6.0);
+        layers.map(|noise| 0.5 + 0.62 * noise.fbm(u, v, 5))
+    })
+}
+
+/// Black arrows on yellow for corner signs, pointing right.
+pub fn arrow_board() -> Image {
+    Image::paint(96, 48, |x, y| {
+        let border = x < 3 || y < 3 || x > 92 || y > 44;
+        let across = (y as f32 - 23.5).abs();
+        let along = (x as f32 + across + 4.0) % 32.0;
+        if border || along < 14.0 {
+            [0.05, 0.05, 0.05, 1.0]
+        } else {
+            [0.98, 0.78, 0.1, 1.0]
+        }
+    })
+}
+
+/// Soft round puff for dust.
+pub fn puff() -> Image {
+    let noise = Noise::new(81);
+    Image::paint(64, 64, |x, y| {
+        let p = Vec2::new(x as f32 - 31.5, y as f32 - 31.5) / 32.0;
+        let lumps = 0.28 * noise.fbm(x as f32 / 14.0, y as f32 / 14.0, 3);
+        let alpha = smoothstep(1.0, 0.1, p.length() + lumps) * smoothstep(1.0, 0.8, p.length());
+        [1.0, 1.0, 1.0, alpha * 0.75]
+    })
+}
+
+/// Spider-web cracks for broken glass.
+pub fn cracks() -> Image {
+    let mut image = Image::paint(128, 128, |_, _| [0.09, 0.11, 0.13, 1.0]);
+    let mut rng = Rng::new(91);
+    let centre = Vec2::new(70.0, 58.0);
+    let rays: Vec<f32> = (0..15)
+        .map(|i| i as f32 * 0.419 + rng.range(-0.14, 0.14))
+        .collect();
+    let white = |_| [0.72, 0.77, 0.8];
+    for (i, &angle) in rays.iter().enumerate() {
+        let mut last = centre;
+        for k in 1..7 {
+            let radius = k as f32 * 15.0;
+            let bent = angle + rng.range(-0.06, 0.06);
+            let next = centre + Vec2::from_angle(bent) * radius;
+            stroke(&mut image, last, next, (0.75, 0.75), white);
+            if k < 5 && rng.chance(0.7) {
+                let other = centre + Vec2::from_angle(rays[(i + 1) % rays.len()]) * radius * 0.96;
+                stroke(&mut image, next, other, (0.6, 0.6), white);
+            }
+            last = next;
+        }
+    }
+    image
+}
+
+/// Pictures of a mesh from the front and from the side, next to each other.
+/// Used as the far-away version of a tree.
+///
+/// `extent` is the half width and height that each picture covers.
+pub fn picture(parts: &[(&Mesh, &Image)], extent: Vec2, width: usize, height: usize) -> Image {
+    let mut image = Image::new(width * 2, height);
+    for view in 0..2 {
+        let mut depths = vec![f32::MAX; width * height];
+        let place = |p: Vec3| {
+            let (across, depth) = if view == 0 { (p.x, -p.z) } else { (-p.z, -p.x) };
+            Vec3::new(
+                (across / extent.x * 0.5 + 0.5) * width as f32,
+                (1.0 - p.y / extent.y) * height as f32,
+                depth,
+            )
+        };
+        for (mesh, skin) in parts {
+            for face in mesh.indices.as_chunks::<3>().0 {
+                let ids = [0, 1, 2].map(|k| face[k] as usize);
+                let p = ids.map(|i| place(mesh.positions[i]));
+                draw_triangle(&p, width, height, |x, y, w| {
+                    let blend = |f: &dyn Fn(usize) -> f32| -> f32 {
+                        (0..3).map(|k| f(ids[k]) * w[k]).sum()
+                    };
+                    let depth: f32 = (0..3).map(|k| p[k].z * w[k]).sum();
+                    let spot = y * width + x;
+                    if depth >= depths[spot] {
+                        return;
+                    }
+                    let wrap =
+                        |v: f32, n: usize| ((v.rem_euclid(1.0) * n as f32) as usize).min(n - 1);
+                    let texel = skin.get(
+                        wrap(blend(&|i| mesh.uvs[i].x), skin.width),
+                        wrap(blend(&|i| mesh.uvs[i].y.min(0.9999)), skin.height),
+                    );
+                    if texel[3] < 0.4 {
+                        return;
+                    }
+                    depths[spot] = depth;
+                    let shade = [0, 1, 2].map(|c| texel[c] * blend(&|i| mesh.colours[i][c]));
+                    image.set(view * width + x, y, [shade[0], shade[1], shade[2], 1.0]);
+                });
+            }
+        }
+    }
+    image.bleed();
+    image
+}
+
+/// Calls `f` with each covered pixel and its weights towards the corners.
+fn draw_triangle(
+    p: &[Vec3; 3],
+    width: usize,
+    height: usize,
+    mut f: impl FnMut(usize, usize, [f32; 3]),
+) {
+    let edge = |a: Vec3, b: Vec3, x: f32, y: f32| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    let area = edge(p[0], p[1], p[2].x, p[2].y);
+    if area.abs() < 1e-3 {
+        return;
+    }
+    let low = p[0].min(p[1]).min(p[2]).max(Vec3::ZERO);
+    let high = p[0].max(p[1]).max(p[2]);
+    for y in low.y as usize..(high.y.max(0.0) as usize + 1).min(height) {
+        for x in low.x as usize..(high.x.max(0.0) as usize + 1).min(width) {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let w = [
+                edge(p[1], p[2], px, py) / area,
+                edge(p[2], p[0], px, py) / area,
+                edge(p[0], p[1], px, py) / area,
+            ];
+            if w.iter().all(|w| *w >= 0.0) {
+                f(x, y, w);
+            }
+        }
+    }
+}

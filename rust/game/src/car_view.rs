@@ -1,0 +1,454 @@
+//! The visible, audible car: body panels, crumpling, loose parts and dust.
+
+use godot::classes::base_material_3d::{
+    BillboardMode, Feature, Flags, ShadingMode, TextureParam, Transparency,
+};
+use godot::classes::{
+    ArrayMesh, AudioStreamPlayer, Curve, CurveTexture, GpuParticles3D, Material as GodotMaterial,
+    MeshInstance3D, ParticleProcessMaterial, QuadMesh, StandardMaterial3D,
+};
+use godot::prelude::*;
+use racer_core::car_model::{self, BodyShape, Material, Part};
+use racer_core::glam::Vec3;
+use racer_core::mesh::Mesh;
+use racer_core::track::Track;
+use racer_core::vehicle::{Car, Impact};
+use racer_core::{lerp, smoothstep, sound, texture};
+
+use crate::convert::{self, add_surface, quaternion, vector};
+
+const LOOSE_LIFETIME: f32 = 12.0;
+
+struct PartSurface {
+    original: Mesh,
+    current: Mesh,
+    material: Gd<GodotMaterial>,
+    kind: Material,
+}
+
+struct PartView {
+    part: Part,
+    node: Gd<MeshInstance3D>,
+    mesh: Gd<ArrayMesh>,
+    surfaces: Vec<PartSurface>,
+    centre: Vec3,
+    wear: f32,
+}
+
+impl PartView {
+    fn refresh(&mut self) {
+        self.mesh.clear_surfaces();
+        for surface in &self.surfaces {
+            add_surface(&mut self.mesh, &surface.current, &surface.material);
+        }
+    }
+}
+
+/// Something tumbling free: a bumper, or a sign that was hit.
+struct Loose {
+    pivot: Gd<Node3D>,
+    velocity: Vec3,
+    spin: Vector3,
+    age: f32,
+}
+
+struct Sounds {
+    engine: Gd<AudioStreamPlayer>,
+    gravel: Gd<AudioStreamPlayer>,
+    squeal: Gd<AudioStreamPlayer>,
+    crash: Gd<AudioStreamPlayer>,
+}
+
+pub struct CarView {
+    pub root: Gd<Node3D>,
+    /// Holds parts that have come off.
+    debris: Gd<Node3D>,
+    parts: Vec<PartView>,
+    /// Outer node steers and moves with the suspension, inner one spins.
+    wheels: Vec<(Gd<Node3D>, Gd<Node3D>)>,
+    dust: Vec<Gd<GpuParticles3D>>,
+    loose: Vec<Loose>,
+    glass: Gd<StandardMaterial3D>,
+    broken_lamp: Gd<StandardMaterial3D>,
+    tail_lamp: Gd<StandardMaterial3D>,
+    sounds: Sounds,
+}
+
+impl CarView {
+    pub fn build(shape: &BodyShape) -> CarView {
+        let mut paint = convert::material(Some(&car_model::livery(shape)), 0.32, 0.0);
+        paint.set_feature(Feature::CLEARCOAT, true);
+        paint.set_clearcoat(0.7);
+        paint.set_clearcoat_roughness(0.15);
+        let mut glass = convert::material(None, 0.06, 0.4);
+        glass.set_albedo(Color::from_rgb(0.05, 0.07, 0.09));
+        let plastic = convert::material(None, 0.75, 0.0);
+        let metal = convert::material(None, 0.35, 0.55);
+        let mut head_lamp = convert::material(None, 0.1, 0.0);
+        head_lamp.set_feature(Feature::EMISSION, true);
+        head_lamp.set_emission(Color::from_rgb(1.0, 0.95, 0.8));
+        head_lamp.set_albedo(Color::from_rgb(0.7, 0.72, 0.7));
+        head_lamp.set_emission_energy_multiplier(0.2);
+        let mut tail_lamp = convert::material(None, 0.2, 0.0);
+        tail_lamp.set_albedo(Color::from_rgb(0.5, 0.03, 0.02));
+        tail_lamp.set_feature(Feature::EMISSION, true);
+        tail_lamp.set_emission(Color::from_rgb(1.0, 0.06, 0.03));
+        let mut broken_lamp = convert::material(None, 0.6, 0.0);
+        broken_lamp.set_albedo(Color::from_rgb(0.12, 0.12, 0.12));
+
+        let pick = |kind: Material| -> Gd<GodotMaterial> {
+            match kind {
+                Material::Paint => paint.clone().upcast(),
+                Material::Glass => glass.clone().upcast(),
+                Material::Plastic => plastic.clone().upcast(),
+                Material::Metal => metal.clone().upcast(),
+                Material::HeadLamp => head_lamp.clone().upcast(),
+                Material::TailLamp => tail_lamp.clone().upcast(),
+            }
+        };
+
+        let mut root = Node3D::new_alloc();
+        root.set_name("Car");
+        let parts = car_model::body(shape)
+            .into_iter()
+            .map(|part| {
+                let centre = part.centre();
+                let surfaces = part
+                    .surfaces
+                    .into_iter()
+                    .map(|(kind, mesh)| PartSurface {
+                        original: mesh.clone(),
+                        current: mesh,
+                        material: pick(kind),
+                        kind,
+                    })
+                    .collect();
+                let mesh = ArrayMesh::new_gd();
+                let mut node = MeshInstance3D::new_alloc();
+                node.set_mesh(&mesh);
+                root.add_child(&node);
+                let mut view = PartView {
+                    part: part.part,
+                    node,
+                    mesh,
+                    surfaces,
+                    centre,
+                    wear: 0.0,
+                };
+                view.refresh();
+                view
+            })
+            .collect();
+
+        let mut wheel_mesh = ArrayMesh::new_gd();
+        for (kind, mesh) in car_model::wheel(shape) {
+            add_surface(&mut wheel_mesh, &mesh, &pick(kind));
+        }
+        let wheels = (0..4)
+            .map(|i| {
+                let mut holder = Node3D::new_alloc();
+                let mut spinner = Node3D::new_alloc();
+                let mut tyre = MeshInstance3D::new_alloc();
+                tyre.set_mesh(&wheel_mesh);
+                if i % 2 == 0 {
+                    // The mesh's outer face points right; turn it for the left.
+                    tyre.set_rotation(Vector3::new(0.0, std::f32::consts::PI, 0.0));
+                }
+                spinner.add_child(&tyre);
+                holder.add_child(&spinner);
+                root.add_child(&holder);
+                (holder, spinner)
+            })
+            .collect();
+
+        let dust = (0..2)
+            .map(|_| {
+                let node = dust_cloud();
+                root.add_child(&node);
+                node
+            })
+            .collect();
+
+        let mut player = |samples: &[i16], repeat: bool| {
+            let mut player = AudioStreamPlayer::new_alloc();
+            player.set_stream(&convert::sound(samples, repeat));
+            player.set_volume_db(-60.0);
+            player.set_autoplay(repeat);
+            root.add_child(&player);
+            player
+        };
+        let sounds = Sounds {
+            engine: player(&sound::engine(), true),
+            gravel: player(&sound::gravel(), true),
+            squeal: player(&sound::squeal(), true),
+            crash: player(&sound::crash(), false),
+        };
+
+        CarView {
+            root,
+            debris: Node3D::new_alloc(),
+            parts,
+            wheels,
+            dust,
+            loose: Vec::new(),
+            glass,
+            broken_lamp,
+            tail_lamp,
+            sounds,
+        }
+    }
+
+    /// Node to add to the scene next to the car.
+    pub fn debris(&self) -> &Gd<Node3D> {
+        &self.debris
+    }
+
+    /// Dents the body around a hit and knocks off weakened parts.
+    pub fn take_hit(&mut self, impact: &Impact, car: &Car) {
+        let severity = impact.severity();
+        self.sounds
+            .crash
+            .set_volume_db(lerp(-16.0, 2.0, severity.sqrt()));
+        self.sounds
+            .crash
+            .set_pitch_scale(lerp(1.35, 0.85, severity));
+        self.sounds.crash.play();
+        if severity <= 0.0 {
+            return;
+        }
+
+        let point = impact.local_point + Vec3::Y * car.spec.com_height;
+        if severity > 0.3 {
+            self.glass.set_albedo(Color::WHITE);
+            self.glass
+                .set_texture(TextureParam::ALBEDO, &convert::texture(&texture::cracks()));
+            self.glass.set_roughness(0.4);
+            self.glass.set_metallic(0.0);
+        }
+
+        let mut i = 0;
+        while i < self.parts.len() {
+            let view = &mut self.parts[i];
+            for surface in &mut view.surfaces {
+                car_model::dent(
+                    &mut surface.current,
+                    &surface.original,
+                    point,
+                    impact.local_push,
+                    severity,
+                );
+            }
+            let away = (view.centre - point) * Vec3::new(1.0, 0.5, 1.0);
+            let share = smoothstep(1.7, 0.4, away.length());
+            view.wear += severity * share;
+            if share * severity > 0.12 {
+                for surface in &mut view.surfaces {
+                    if surface.kind == Material::HeadLamp {
+                        surface.material = self.broken_lamp.clone().upcast();
+                    }
+                }
+            }
+            view.refresh();
+            if view.wear > view.part.strength() {
+                let view = self.parts.remove(i);
+                let kick = car.rot * impact.local_push * impact.speed * 0.25;
+                let velocity = car.vel * 0.75 + kick + Vec3::Y * (2.0 + severity * 3.0);
+                self.throw(view.node.upcast(), view.centre, velocity);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    /// Sends a node tumbling. `centre` is its middle in its own axes.
+    pub fn throw(&mut self, mut node: Gd<Node3D>, centre: Vec3, velocity: Vec3) {
+        let place = node.get_global_transform();
+        if let Some(mut parent) = node.get_parent() {
+            parent.remove_child(&node);
+        }
+        let mut pivot = Node3D::new_alloc();
+        self.debris.add_child(&pivot);
+        pivot.set_global_transform(Transform3D::new(place.basis, place * vector(centre)));
+        node.set_transform(Transform3D::new(Basis::IDENTITY, -vector(centre)));
+        pivot.add_child(&node);
+        self.loose.push(Loose {
+            pivot,
+            velocity,
+            spin: Vector3::new(velocity.z, 2.0, -velocity.x) * 0.45,
+            age: 0.0,
+        });
+    }
+
+    fn move_loose_parts(&mut self, track: &Track, delta: f32) {
+        for part in &mut self.loose {
+            part.age += delta;
+            part.velocity.y -= 9.81 * delta;
+            let mut place = part.pivot.get_global_transform();
+            let turn = part.spin.length() * delta;
+            if turn > 1e-4 {
+                let turned = Basis::from_axis_angle(part.spin.normalized(), turn) * place.basis;
+                place.basis = turned.orthonormalized();
+            }
+            place.origin += vector(part.velocity * delta);
+            let floor = track.height(place.origin.x, place.origin.z) + 0.12;
+            if place.origin.y < floor {
+                place.origin.y = floor;
+                part.velocity.y = part.velocity.y.abs() * 0.3;
+                let grip = (1.0 - 4.0 * delta).max(0.0);
+                part.velocity.x *= grip;
+                part.velocity.z *= grip;
+                part.spin *= grip;
+            }
+            part.pivot.set_global_transform(place);
+        }
+        self.loose.retain_mut(|part| {
+            let keep = part.age < LOOSE_LIFETIME;
+            if !keep {
+                part.pivot.queue_free();
+            }
+            keep
+        });
+    }
+
+    /// Moves everything to match the car. `blend` goes from the previous
+    /// physics step (0) to the latest one (1).
+    pub fn update(
+        &mut self,
+        last: &Car,
+        car: &Car,
+        blend: f32,
+        track: &Track,
+        throttle: f32,
+        braking: bool,
+        delta: f32,
+    ) {
+        let rot = last.rot.slerp(car.rot, blend);
+        let pos = last.pos.lerp(car.pos, blend) - rot * Vec3::Y * car.spec.com_height;
+        self.root.set_transform(Transform3D::new(
+            Basis::from_quaternion(quaternion(rot)),
+            vector(pos),
+        ));
+
+        for (i, (holder, spinner)) in self.wheels.iter_mut().enumerate() {
+            let centre = last.wheel_centre(i).lerp(car.wheel_centre(i), blend);
+            holder.set_position(vector(centre + Vec3::Y * car.spec.com_height));
+            if i < 2 {
+                let steer = lerp(last.steer_angle, car.steer_angle, blend);
+                holder.set_rotation(Vector3::new(0.0, -steer, 0.0));
+            }
+            spinner.set_rotation(Vector3::new(-car.wheels[i].angle, 0.0, 0.0));
+        }
+
+        let speed = car.vel.length();
+        for (side, cloud) in self.dust.iter_mut().enumerate() {
+            let wheel = &car.wheels[2 + side];
+            let effort =
+                smoothstep(4.0, 26.0, speed) * 0.7 + smoothstep(0.8, 3.0, wheel.slip) * 0.6;
+            let amount = wheel.surface.dust * effort.min(1.0) * f32::from(u8::from(wheel.grounded));
+            cloud.set_emitting(amount > 0.04);
+            cloud.set_amount_ratio(amount.clamp(0.05, 1.0));
+            let centre = car.wheel_centre(2 + side);
+            cloud.set_position(Vector3::new(centre.x, 0.12, centre.z + 0.25));
+        }
+        self.tail_lamp
+            .set_emission_energy_multiplier(if braking { 3.0 } else { 0.35 });
+
+        self.play(car, throttle, speed);
+        self.move_loose_parts(track, delta);
+    }
+
+    fn play(&mut self, car: &Car, throttle: f32, speed: f32) {
+        let volume = |level: f32| 20.0 * level.max(0.001).log10();
+        let grounded = car.wheels.iter().filter(|w| w.grounded).count() as f32 / 4.0;
+        let slip = car.wheels.iter().map(|w| w.slip).sum::<f32>() / 4.0;
+        let loose = car
+            .wheels
+            .iter()
+            .map(|w| w.surface.dust.min(1.0))
+            .sum::<f32>()
+            / 4.0;
+        self.sounds
+            .engine
+            .set_pitch_scale((car.rpm / sound::ENGINE_RPM).clamp(0.3, 3.0));
+        self.sounds
+            .engine
+            .set_volume_db(volume(0.28 + 0.3 * throttle));
+        let rattle = smoothstep(1.0, 28.0, speed) * (0.4 + 0.6 * smoothstep(0.6, 2.5, slip));
+        self.sounds
+            .gravel
+            .set_volume_db(volume(rattle * grounded * loose.max(0.12) * 0.75));
+        self.sounds
+            .gravel
+            .set_pitch_scale(0.75 + 0.5 * smoothstep(0.0, 40.0, speed));
+        let squeal = smoothstep(1.3, 3.0, slip) * smoothstep(3.0, 9.0, speed);
+        self.sounds.squeal.set_volume_db(volume(
+            squeal * grounded * (1.0 - loose * 1.4).max(0.0) * 0.35,
+        ));
+    }
+
+    /// Turns the looping sounds off while the game is paused.
+    pub fn mute(&mut self) {
+        for player in [
+            &mut self.sounds.engine,
+            &mut self.sounds.gravel,
+            &mut self.sounds.squeal,
+        ] {
+            player.set_volume_db(-60.0);
+        }
+    }
+}
+
+fn dust_cloud() -> Gd<GpuParticles3D> {
+    let mut look = StandardMaterial3D::new_gd();
+    look.set_transparency(Transparency::ALPHA);
+    look.set_shading_mode(ShadingMode::PER_VERTEX);
+    look.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    look.set_billboard_mode(BillboardMode::PARTICLES);
+    look.set_texture(TextureParam::ALBEDO, &convert::texture(&texture::puff()));
+    let mut quad = QuadMesh::new_gd();
+    quad.set_size(Vector2::new(1.0, 1.0));
+    quad.set_material(&look);
+
+    let curve = |points: &[(f32, f32)]| {
+        let mut curve = Curve::new_gd();
+        curve.set_max_value(4.0);
+        for (x, y) in points {
+            curve.add_point(Vector2::new(*x, *y));
+        }
+        let mut texture = CurveTexture::new_gd();
+        texture.set_curve(&curve);
+        texture
+    };
+    use godot::classes::particle_process_material::Parameter;
+    let mut motion = ParticleProcessMaterial::new_gd();
+    motion.set_direction(Vector3::new(0.0, 0.7, 1.0));
+    motion.set_spread(28.0);
+    motion.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, 1.0);
+    motion.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, 3.2);
+    motion.set_gravity(Vector3::new(0.4, 0.25, 0.0));
+    motion.set_param_min(Parameter::DAMPING, 1.0);
+    motion.set_param_max(Parameter::DAMPING, 2.0);
+    motion.set_param_min(Parameter::ANGLE, 0.0);
+    motion.set_param_max(Parameter::ANGLE, 360.0);
+    motion.set_param_min(Parameter::SCALE, 0.55);
+    motion.set_param_max(Parameter::SCALE, 1.0);
+    motion.set_param_texture(
+        Parameter::SCALE,
+        &curve(&[(0.0, 0.5), (0.3, 1.7), (1.0, 3.6)]),
+    );
+    motion.set_alpha_curve(&curve(&[(0.0, 0.0), (0.06, 0.62), (0.4, 0.3), (1.0, 0.0)]));
+    motion.set_color(Color::from_rgb(0.66, 0.57, 0.45));
+
+    let mut cloud = GpuParticles3D::new_alloc();
+    cloud.set_amount(48);
+    cloud.set_lifetime(1.5);
+    cloud.set_process_material(&motion);
+    cloud.set_draw_pass_mesh(0, &quad);
+    cloud.set_use_local_coordinates(false);
+    cloud.set_visibility_aabb(Aabb::new(
+        Vector3::new(-20.0, -8.0, -20.0),
+        Vector3::new(40.0, 24.0, 90.0),
+    ));
+    cloud.set_emitting(false);
+    cloud
+}

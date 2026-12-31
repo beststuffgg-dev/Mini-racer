@@ -1,0 +1,343 @@
+//! Trees grown by code: a branching skeleton, bark tubes, and flat leaf cards.
+
+use std::f32::consts::{PI, TAU};
+
+use glam::{Quat, Vec2, Vec3};
+
+use crate::mesh::{Colour, Mesh};
+use crate::rng::Rng;
+use crate::scenery::Species;
+use crate::{lerp, smoothstep};
+
+/// How much detail to build. Far trees use a flat picture instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Detail {
+    Near,
+    Middle,
+}
+
+/// Bark and leaves are separate because they use different materials.
+///
+/// Vertex colour is a brightness for shading inside the crown; its alpha is
+/// how far the wind moves that point.
+pub struct TreeMesh {
+    pub wood: Mesh,
+    pub leaves: Mesh,
+}
+
+impl TreeMesh {
+    pub fn grow(species: Species, variant: usize, detail: Detail) -> TreeMesh {
+        let mut rng = Rng::new(1000 * (species as u64 + 1) + variant as u64);
+        match species {
+            Species::Spruce => spruce(&mut rng, detail),
+            Species::Oak => oak(&mut rng, detail),
+        }
+    }
+
+    /// Half width and height, for framing its picture.
+    pub fn extent(&self) -> Vec2 {
+        self.leaves.positions.iter().fold(Vec2::ZERO, |e, p| {
+            e.max(Vec2::new(p.x.abs().max(p.z.abs()), p.y))
+        }) * 1.02
+    }
+}
+
+fn shade(light: f32, sway: f32) -> Colour {
+    [light, light, light, sway]
+}
+
+/// Textured card in two bent halves, from `base` along `ahead`.
+fn card(
+    mesh: &mut Mesh,
+    base: Vec3,
+    ahead: Vec3,
+    side: Vec3,
+    bend: Vec3,
+    normal_at: impl Fn(Vec3) -> Vec3,
+    colour_at: impl Fn(f32) -> Colour,
+) {
+    let mut row = [0; 3];
+    for (k, t) in [0.0, 0.5, 1.0].into_iter().enumerate() {
+        let middle = base + ahead * t + bend * t * t;
+        let place = |s: f32| middle + side * s;
+        let left = mesh.vertex(
+            place(-0.5),
+            normal_at(place(-0.5)),
+            Vec2::new(0.0, 1.0 - t),
+            colour_at(t),
+        );
+        mesh.vertex(
+            place(0.5),
+            normal_at(place(0.5)),
+            Vec2::new(1.0, 1.0 - t),
+            colour_at(t),
+        );
+        row[k] = left;
+    }
+    for pair in row.windows(2) {
+        let (a, b, c, d) = (pair[0], pair[0] + 1, pair[1] + 1, pair[1]);
+        mesh.indices.extend([a, c, b, a, d, c]);
+    }
+}
+
+fn spruce(rng: &mut Rng, detail: Detail) -> TreeMesh {
+    let near = detail == Detail::Near;
+    let height = rng.range(12.5, 17.5);
+    let radius = height * rng.range(0.15, 0.19);
+    let lean = Vec3::new(rng.range(-0.3, 0.3), 0.0, rng.range(-0.3, 0.3));
+    let trunk_at = |t: f32| Vec3::Y * height * t + lean * t * t;
+
+    let mut wood = Mesh::default();
+    let thickness = height * 0.016;
+    let trunk: Vec<_> = [-0.02, 0.02, 0.25, 0.6, 0.97]
+        .into_iter()
+        .map(|t: f32| {
+            let flare = if t < 0.01 { 1.35 } else { 1.0 };
+            (trunk_at(t), thickness * flare * (1.0 - 0.93 * t.max(0.0)))
+        })
+        .collect();
+    wood.tube(
+        &trunk,
+        if near { 8 } else { 4 },
+        Vec2::new(1.0, 0.4),
+        shade(0.8, 0.0),
+    );
+
+    let mut leaves = Mesh::default();
+    let whorls = if near { 21 } else { 14 };
+    let mut turn = rng.range(0.0, TAU);
+    for w in 0..whorls {
+        // Boughs start low, sparse and drooping, and finish as a spike.
+        let t = lerp(0.1, 0.96, (w as f32 / (whorls - 1) as f32).powf(0.9));
+        let shape = (1.0 - t).powf(0.8) * smoothstep(-0.05, 0.22, t);
+        let count = match (near, t > 0.75) {
+            (true, false) => 7,
+            (true, true) => 5,
+            (false, _) => 5,
+        };
+        for b in 0..count {
+            turn += TAU / count as f32;
+            let angle = turn + rng.range(-0.25, 0.25);
+            let out = Vec3::new(angle.cos(), 0.0, angle.sin());
+            let length = (radius * 1.75 * shape + 0.45) * rng.range(0.8, 1.15);
+            let base = trunk_at(t + rng.range(-0.012, 0.012)) + out * 0.05;
+            let rise = lerp(-0.18, 0.75, smoothstep(0.35, 1.0, t));
+            let ahead = (out + Vec3::Y * rise).normalize() * length;
+            let bend = Vec3::NEG_Y * length * lerp(0.3, 0.08, t);
+            let flat = out.cross(Vec3::Y).normalize();
+            let width = length * if near { 0.8 } else { 1.3 } + 0.2;
+            let axis = trunk_at(t);
+            let normal = move |p: Vec3| {
+                let around = (p - axis) * Vec3::new(1.0, 0.0, 1.0);
+                (around / radius * 0.9 + Vec3::Y * 0.75).normalize()
+            };
+            // Dark against the trunk, lighter at the tips and the top.
+            let colour = move |k: f32| {
+                shade(
+                    lerp(0.38, 1.0, k) * lerp(0.78, 1.08, t),
+                    0.25 * k + 0.35 * t * t,
+                )
+            };
+            // Two cards per bough, tipped like a shallow roof, so there is
+            // something to see from every side.
+            let tips: &[f32] = if near && b % 2 == 0 {
+                &[0.45, -0.75]
+            } else {
+                &[0.35]
+            };
+            for &tip in tips {
+                let tip = tip + rng.range(-0.15, 0.15);
+                let side = Quat::from_axis_angle(ahead.normalize(), tip) * flat * width;
+                card(&mut leaves, base, ahead, side, bend, normal, colour);
+            }
+        }
+        turn += 0.6;
+    }
+    // Pointed top.
+    for k in 0..2 {
+        let side = Quat::from_rotation_y(k as f32 * 1.57) * Vec3::X * 0.5;
+        card(
+            &mut leaves,
+            trunk_at(0.93),
+            Vec3::Y * height * 0.09,
+            side,
+            Vec3::ZERO,
+            |_| Vec3::Y,
+            |_| shade(1.05, 0.4),
+        );
+    }
+    TreeMesh { wood, leaves }
+}
+
+/// A limb being grown.
+struct Limb {
+    from: Vec3,
+    direction: Vec3,
+    length: f32,
+    radius: f32,
+    level: u32,
+}
+
+fn oak(rng: &mut Rng, detail: Detail) -> TreeMesh {
+    let near = detail == Detail::Near;
+    let height = rng.range(8.5, 11.5);
+    let mut limbs = vec![Limb {
+        from: Vec3::new(0.0, -0.2, 0.0),
+        direction: Vec3::new(rng.range(-0.08, 0.08), 1.0, rng.range(-0.08, 0.08)).normalize(),
+        length: height * rng.range(0.3, 0.38),
+        radius: height * 0.026,
+        level: 0,
+    }];
+    let mut wood = Mesh::default();
+    let mut tips = Vec::new();
+
+    while let Some(limb) = limbs.pop() {
+        // Walk along the limb, wandering a little and growing towards light.
+        const PIECES: usize = 3;
+        let mut path = vec![(
+            limb.from,
+            limb.radius * if limb.level == 0 { 1.45 } else { 1.0 },
+        )];
+        let mut direction = limb.direction;
+        let mut at = limb.from;
+        for k in 1..=PIECES {
+            let wander = Vec3::new(
+                rng.range(-1.0, 1.0),
+                rng.range(-0.4, 0.9),
+                rng.range(-1.0, 1.0),
+            );
+            direction = (direction + wander * 0.16 + Vec3::Y * 0.05).normalize();
+            at += direction * limb.length / PIECES as f32;
+            path.push((at, limb.radius * (1.0 - 0.45 * k as f32 / PIECES as f32)));
+            if limb.level >= 2 {
+                tips.push((at, direction));
+            }
+        }
+        // The finest twigs are hidden by leaves.
+        if limb.level < if near { 3 } else { 2 } {
+            let sides = [8, 5, 3][limb.level as usize];
+            let sides = if near { sides } else { 3.max(sides / 2) };
+            wood.tube(
+                &path,
+                sides,
+                Vec2::new((3 - limb.level.min(2)) as f32 * 0.5, 0.45),
+                shade(0.85 - 0.12 * limb.level as f32, 0.1 * limb.level as f32),
+            );
+        }
+        if limb.level == 3 {
+            continue;
+        }
+
+        let children = [5, 4, 2][limb.level as usize];
+        let mut turn = rng.range(0.0, TAU);
+        for c in 0..children {
+            turn += 2.4 + rng.range(-0.3, 0.3);
+            // One child carries on upwards; the rest spread out.
+            let spread = if c == 0 { 0.2 } else { rng.range(0.65, 1.1) };
+            let across = direction.any_orthonormal_vector();
+            let around = Quat::from_axis_angle(direction, turn) * across;
+            let heading =
+                (direction * spread.cos() + around * spread.sin() + Vec3::Y * 0.12).normalize();
+            let start = if c < 2 {
+                at
+            } else {
+                path[PIECES - 1].0.lerp(at, rng.range(0.0, 0.9))
+            };
+            limbs.push(Limb {
+                from: start,
+                direction: heading,
+                length: limb.length
+                    * [0.82, 0.66, 0.62][limb.level as usize]
+                    * rng.range(0.85, 1.15),
+                radius: limb.radius * [0.5, 0.48, 0.5][limb.level as usize],
+                level: limb.level + 1,
+            });
+        }
+    }
+
+    // The crown is shaded as one rounded shape around its middle.
+    let count = tips.len() as f32;
+    let centre = tips.iter().map(|(p, _)| *p).sum::<Vec3>() / count - Vec3::Y * height * 0.06;
+    let size = tips
+        .iter()
+        .map(|(p, _)| p.distance(centre))
+        .fold(0.0, f32::max);
+
+    let mut leaves = Mesh::default();
+    let (keep_every, grow) = if near { (1, 0.92) } else { (4, 1.5) };
+    for (at, direction) in tips.into_iter().step_by(keep_every) {
+        let depth = at.distance(centre) / size;
+        let out = (at - centre).normalize_or(Vec3::Y);
+        let length = rng.range(1.35, 1.9) * grow;
+        let light = lerp(0.42, 1.02, smoothstep(0.25, 0.95, depth))
+            * lerp(0.72, 1.05, smoothstep(-0.5, 0.6, out.y));
+        let sway = 0.25 + 0.4 * depth;
+        let turn = rng.range(0.0, PI);
+        for k in 0..2 {
+            let wander = Vec3::new(
+                rng.range(-1.0, 1.0),
+                rng.range(-0.5, 0.7),
+                rng.range(-1.0, 1.0),
+            );
+            let ahead = (direction * 0.6 + out * 0.8 + wander * 0.65).normalize() * length;
+            let around = ahead.normalize().any_orthonormal_vector();
+            let side = Quat::from_axis_angle(ahead.normalize(), turn + k as f32 * 1.57) * around;
+            let base = at - ahead * 0.38;
+            card(
+                &mut leaves,
+                base,
+                ahead,
+                side * length,
+                Vec3::NEG_Y * length * 0.14,
+                |p| ((p - centre) / size + Vec3::Y * 0.25).normalize_or(Vec3::Y),
+                |t| shade(light * lerp(0.82, 1.06, t), sway),
+            );
+        }
+    }
+    TreeMesh { wood, leaves }
+}
+
+/// Crossed cards for one clump of grass, about a metre tall before scaling.
+pub fn grass_clump() -> Mesh {
+    let mut mesh = Mesh::default();
+    for k in 0..2 {
+        let turn = Quat::from_rotation_y(k as f32 * 1.7 + 0.3);
+        let side = turn * Vec3::X * 1.0;
+        let first = mesh.positions.len() as u32;
+        for (y, light, sway) in [(0.0, 0.55, 0.0), (0.62, 1.05, 1.0)] {
+            for s in [-0.5, 0.5] {
+                mesh.vertex(
+                    side * s + Vec3::Y * y,
+                    Vec3::Y,
+                    Vec2::new(s + 0.5, if y == 0.0 { 1.0 } else { 0.0 }),
+                    shade(light, sway),
+                );
+            }
+        }
+        mesh.indices
+            .extend([first, first + 3, first + 1, first, first + 2, first + 3]);
+    }
+    mesh
+}
+
+/// Two crossed upright cards showing the picture of a whole tree.
+pub fn picture_cards(extent: Vec2) -> Mesh {
+    let mut mesh = Mesh::default();
+    for (k, side) in [Vec3::X, Vec3::NEG_Z].into_iter().enumerate() {
+        let first = mesh.positions.len() as u32;
+        for (y, v) in [(0.0, 1.0), (1.0, 0.0)] {
+            for s in [-1.0, 1.0f32] {
+                let out = side * s * extent.x;
+                mesh.vertex(
+                    out + Vec3::Y * y * extent.y,
+                    (side * s * 0.6 + Vec3::Y * 0.7).normalize(),
+                    Vec2::new((k as f32 + s * 0.5 + 0.5) * 0.5, v),
+                    shade(1.0, 0.3 * y),
+                );
+            }
+        }
+        mesh.indices
+            .extend([first, first + 3, first + 1, first, first + 2, first + 3]);
+    }
+    mesh
+}

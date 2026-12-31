@@ -1,0 +1,122 @@
+//! Sound effects made from scratch, as 16-bit mono samples.
+
+use std::f32::consts::TAU;
+
+use crate::rng::Rng;
+use crate::smoothstep;
+
+pub const SAMPLE_RATE: usize = 22_050;
+/// Engine speed at which [`engine`] plays at its natural pitch.
+pub const ENGINE_RPM: f32 = 3000.0;
+
+fn to_samples(wave: Vec<f32>, volume: f32) -> Vec<i16> {
+    let peak = wave.iter().fold(1e-6f32, |m, v| m.max(v.abs()));
+    wave.iter()
+        .map(|v| (v / peak * volume * 32_000.0) as i16)
+        .collect()
+}
+
+/// Blends the end of a sound into its start so it can repeat without a click.
+fn make_loop(mut wave: Vec<f32>, overlap: usize) -> Vec<f32> {
+    let keep = wave.len() - overlap;
+    for i in 0..overlap {
+        let t = i as f32 / overlap as f32;
+        wave[i] = wave[i] * t.sqrt() + wave[keep + i] * (1.0 - t).sqrt();
+    }
+    wave.truncate(keep);
+    wave
+}
+
+/// Four-cylinder engine at [`ENGINE_RPM`]. Repeats seamlessly.
+pub fn engine() -> Vec<i16> {
+    // Each cylinder fires once every two turns, and each sounds a bit
+    // different, which gives the uneven burble.
+    let cycle = SAMPLE_RATE as f32 / (ENGINE_RPM / 120.0);
+    let cycles = 20;
+    let length = (cycle * cycles as f32) as usize;
+    let mut rng = Rng::new(401);
+    let strength: Vec<f32> = (0..cycles * 4)
+        .map(|i| [1.0, 0.8, 0.94, 0.74][i % 4] * rng.range(0.93, 1.07))
+        .collect();
+    let mut wave = vec![0.0; length];
+    for (shot, strength) in strength.iter().enumerate() {
+        let start = shot as f32 * cycle / 4.0;
+        for k in 0..(cycle * 1.5) as usize {
+            let t = k as f32 / SAMPLE_RATE as f32;
+            let boom = (TAU * 92.0 * t).sin() * (-t * 95.0).exp();
+            let rasp = (TAU * 285.0 * t + 1.6 * (TAU * 120.0 * t).sin()).sin() * (-t * 170.0).exp();
+            let crackle = rng.range(-1.0, 1.0) * (-t * 420.0).exp();
+            wave[(start as usize + k) % length] += strength * (boom + 0.55 * rasp + 0.22 * crackle);
+        }
+    }
+    to_samples(wave, 0.8)
+}
+
+/// Stones rattling under the car. Repeats seamlessly.
+pub fn gravel() -> Vec<i16> {
+    let mut rng = Rng::new(402);
+    let overlap = SAMPLE_RATE / 5;
+    let (mut low, mut slow, mut tick) = (0.0, 0.0, 0.0);
+    let wave = (0..SAMPLE_RATE * 2 + overlap)
+        .map(|_| {
+            let white = rng.range(-1.0, 1.0);
+            low += (white - low) * 0.3;
+            slow += (white - slow) * 0.03;
+            if rng.chance(0.004) {
+                tick = rng.range(0.5, 1.6);
+            }
+            tick *= 0.985;
+            (low - slow) * (0.6 + tick) + slow * 1.5
+        })
+        .collect();
+    to_samples(make_loop(wave, overlap), 0.7)
+}
+
+/// Tyres squealing on tarmac. Repeats seamlessly.
+pub fn squeal() -> Vec<i16> {
+    let mut rng = Rng::new(403);
+    let overlap = SAMPLE_RATE / 5;
+    let (mut phase, mut drift) = (0.0, 0.0);
+    let wave = (0..SAMPLE_RATE + overlap)
+        .map(|_| {
+            drift += rng.range(-1.0, 1.0) * 6.0 - drift * 0.004;
+            phase += TAU * (720.0 + drift) / SAMPLE_RATE as f32;
+            phase.sin() + 0.45 * (phase * 2.02).sin() + 0.35 * rng.range(-1.0, 1.0)
+        })
+        .collect();
+    to_samples(make_loop(wave, overlap), 0.5)
+}
+
+/// Metal hitting something hard.
+pub fn crash() -> Vec<i16> {
+    let mut rng = Rng::new(404);
+    let mut low = 0.0;
+    let wave = (0..SAMPLE_RATE * 7 / 10)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            low += (rng.range(-1.0, 1.0) - low) * 0.35;
+            let thump = (TAU * (75.0 - 40.0 * t) * t).sin() * (-t * 13.0).exp();
+            let clang = [410.0, 673.0, 1180.0, 1730.0]
+                .iter()
+                .map(|f| (TAU * f * t).sin())
+                .sum::<f32>()
+                * (-t * 16.0).exp();
+            let rattle = low * (-t * 9.0).exp();
+            thump * 1.4 + clang * 0.16 + rattle * 1.5
+        })
+        .collect();
+    to_samples(wave, 0.95)
+}
+
+/// Countdown beep.
+pub fn beep(pitch: f32, seconds: f32) -> Vec<i16> {
+    let wave = (0..(seconds * SAMPLE_RATE as f32) as usize)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            (TAU * pitch * t).sin()
+                * smoothstep(0.0, 0.01, t)
+                * smoothstep(seconds, seconds - 0.05, t)
+        })
+        .collect();
+    to_samples(wave, 0.45)
+}

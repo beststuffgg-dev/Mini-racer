@@ -202,6 +202,18 @@ Godot's Mobile renderer has no SSAO, subsurface scattering, volumetric fog or di
 
 HDR sky images must be CC0 or rendered from our own sky shader, and their sizes count against the download target.
 
+### Street reference scene (milestone 3)
+
+A wet city street at night, built after the forest scene and used to test street racing.
+
+| # | Effect | Purpose | How |
+| --- | --- | --- | --- |
+| 1 | Procedural instancing | Builds the street from thousands of repeated copies | Building, window, kerb and lamp pieces placed by the generator and drawn in batches, as the forest is now |
+| 2 | PBR textures | Bricks, rust, and scratches on the car | Generated colour, normal, roughness and metal maps; scratches appear where the car has been hit |
+| 3 | Planar reflections | Turns the wet road into a mirror | The mirrored camera from the lake, broken up by puddle shapes and road roughness |
+| 4 | Emissive bloom | Lights up signs and windows | Glowing materials with Godot's glow effect, which both renderers support |
+| 5 | Volumetric light | Makes light beams visible in the air | Volumetric fog on Windows, transparent beam cones on phones |
+
 ### Quality settings
 
 Planar reflection draws much of the scene twice, so it is tiered with the other costly effects:
@@ -281,7 +293,7 @@ Done when: you finish a stage on both platforms and the driving is fun enough to
 **2. World.** All surfaces, four seasons, all vegetation, water, the twelve effects in section 7, quality tiers. The winter forest reference scene comes first.
 Done when: the medium tier holds its frame-rate target on your phone.
 
-**3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes.
+**3. Racing.** The other four disciplines, AI rivals, ghosts, random races with seed codes. The night street reference scene in section 7 comes with street racing.
 
 **4. Garage and career.** Upgrades, credits, saving, the 20 events.
 

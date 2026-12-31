@@ -1,0 +1,28 @@
+//! Game rules with no engine dependency: track generation, car physics,
+//! damage, and procedural meshes and textures.
+//!
+//! Axes match Godot: Y is up, forward is -Z, right is +X. Units are metres,
+//! seconds, kilograms and radians.
+
+pub mod car_model;
+pub mod driver;
+pub mod mesh;
+pub mod noise;
+pub mod rng;
+pub mod scenery;
+pub mod sound;
+pub mod texture;
+pub mod track;
+pub mod tree;
+pub mod vehicle;
+
+pub use glam;
+
+pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
