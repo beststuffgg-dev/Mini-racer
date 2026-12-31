@@ -3,7 +3,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::blueprint::{Blueprint, follow};
+use crate::blueprint::follow;
 use crate::car_model::{mirrored, sheet};
 use crate::car_shape::{BodyShape, Cabin};
 use crate::lerp;
@@ -45,24 +45,18 @@ impl Window {
 
 /// Where the roof is, from the middle (0) to its edges (-1 and 1).
 pub(crate) fn roof_at(shape: &BodyShape, z: f32, across: f32) -> Vec3 {
-    if let Some(plan) = shape.drawing {
-        let along = z - shape.front;
-        let half = follow(plan.roof_plan, along);
-        let y = follow(plan.roof, along) - 0.035 * across * across;
-        return Vec3::new(half * across, y, z);
-    }
-    // Slightly domed.
-    let t = (z - shape.roof_front) / (shape.roof_rear - shape.roof_front);
-    let y = shape.roof_height - 0.05 * (2.0 * t - 0.9).powi(2) - 0.035 * across * across;
-    Vec3::new(shape.roof_half_width * across, y, z)
+    let along = z - shape.front;
+    let half = follow(shape.drawing.roof_plan, along);
+    let y = follow(shape.drawing.roof, along) - 0.035 * across * across;
+    Vec3::new(half * across, y, z)
 }
 
 /// Where the windows stand on the body, on the right.
 pub(crate) fn foot_at(shape: &BodyShape, z: f32) -> Vec3 {
     let y = shape.deck(z);
-    let x = match shape.drawing {
-        Some(plan) if !plan.waist.is_empty() => follow(plan.waist, z - shape.front),
-        _ => shape.side(z, y) - 0.015,
+    let x = match shape.drawing.waist {
+        [] => shape.side(z, y) - 0.015,
+        line => follow(line, z - shape.front),
     };
     Vec3::new(x, y, z)
 }
@@ -89,46 +83,24 @@ pub(crate) fn windows(shape: &BodyShape) -> Vec<Window> {
     let mut all = vec![
         Window {
             corners: [mirrored(a), a, b, mirrored(b)],
-            border: shape.drawing.map_or(0.055, |plan| plan.frames[0]),
+            border: shape.drawing.frames[0],
             outward: Vec3::NEG_Z + up,
             glass: None,
         },
         Window {
             corners: [mirrored(d), d, c, mirrored(c)],
-            border: shape.drawing.map_or(0.075, |plan| plan.frames[1]),
+            border: shape.drawing.frames[1],
             outward: Vec3::Z + up,
             glass: None,
         },
     ];
-    if let Some(plan) = shape.drawing {
-        side_panes(shape, plan, &mut all);
-        return all;
-    }
-    // Side windows, split by a pillar behind each door.
-    let pillars: Vec<(Vec3, Vec3)> = std::iter::once((a, b))
-        .chain(shape.doors.iter().map(|&z| {
-            let top = (z + 0.04).min(shape.roof_rear - 0.02);
-            (foot_at(shape, z), roof_at(shape, top, 1.0))
-        }))
-        .chain([(d, c)])
-        .collect();
-    for flip in [false, true] {
-        let place = |p: Vec3| if flip { mirrored(p) } else { p };
-        for pair in pillars.windows(2) {
-            let [(low, high), (next_low, next_high)] = [pair[0], pair[1]];
-            all.push(Window {
-                corners: [low, next_low, next_high, high].map(place),
-                border: 0.05,
-                outward: place(Vec3::X) + up,
-                glass: None,
-            });
-        }
-    }
+    side_panes(shape, &mut all);
     all
 }
 
-/// The side windows of a drawn car. Their frames meet halfway between them.
-fn side_panes(shape: &BodyShape, plan: &Blueprint, all: &mut Vec<Window>) {
+/// The side windows. Their frames meet halfway between them.
+fn side_panes(shape: &BodyShape, all: &mut Vec<Window>) {
+    let plan = shape.drawing;
     let (first, last) = (
         [shape.screen_base, shape.roof_front],
         [shape.window_rear, shape.roof_rear],
@@ -220,9 +192,8 @@ pub(crate) fn cabin(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark:
     let mut places: Vec<f32> = (0..=5)
         .map(|i| lerp(shape.roof_front, shape.roof_rear, i as f32 / 5.0))
         .collect();
-    if let Some(plan) = shape.drawing {
-        shape.add_knots(&mut places, &[plan.roof, plan.roof_plan]);
-    }
+    let plan = shape.drawing;
+    shape.add_knots(&mut places, &[plan.roof, plan.roof_plan]);
     let rows: Vec<Vec<Vec3>> = places
         .into_iter()
         .map(|z| {
@@ -240,46 +211,9 @@ pub(crate) fn cabin(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark:
 
     if shape.style.cabin == Cabin::Pickup {
         bed(shape, paint, dark);
-    } else if shape.drawing.is_some() {
-        lid(shape, paint, shape.window_rear - 0.02);
     } else {
-        // Deck between the rear window and the tail.
-        let d = foot_at(shape, shape.window_rear);
-        let edge = foot_at(shape, shape.rear) + Vec3::new(0.015, 0.0, 0.025);
-        paint.quad(
-            [mirrored(d), d, edge, mirrored(edge)],
-            [PLAIN_UV; 4],
-            WHITE,
-            Vec3::Y,
-        );
+        lid(shape, paint, shape.window_rear - 0.02);
     }
-    if shape.style.roof_rack {
-        roof_rack(shape, dark);
-    }
-
-    if !shape.style.roof_scoop {
-        return;
-    }
-    // Roof scoop.
-    let z = shape.roof_front + 0.2;
-    let y = shape.roof_height;
-    dark.cuboid(
-        Vec3::new(0.0, y + 0.02, z),
-        Vec3::new(0.34, 0.07, 0.02),
-        Quat::IDENTITY,
-        [0.04, 0.04, 0.04, 1.0],
-    );
-    paint.quad(
-        [
-            Vec3::new(-0.2, y + 0.065, z - 0.01),
-            Vec3::new(0.2, y + 0.065, z - 0.01),
-            Vec3::new(0.14, y - 0.005, z + 0.36),
-            Vec3::new(-0.14, y - 0.005, z + 0.36),
-        ],
-        [PLAIN_UV; 4],
-        WHITE,
-        Vec3::Y,
-    );
 }
 
 /// The lid of the boot, from `front` to the tail.
@@ -287,9 +221,8 @@ fn lid(shape: &BodyShape, paint: &mut Mesh, front: f32) {
     let mut places: Vec<f32> = (0..=4)
         .map(|i| lerp(front, shape.rear, i as f32 / 4.0))
         .collect();
-    if let Some(plan) = shape.drawing {
-        shape.add_knots(&mut places, &[plan.deck, plan.haunch, plan.plan]);
-    }
+    let plan = shape.drawing;
+    shape.add_knots(&mut places, &[plan.deck, plan.haunch, plan.plan]);
     let rows: Vec<Vec<Vec3>> = places
         .into_iter()
         .map(|z| {
@@ -376,35 +309,6 @@ fn bed(shape: &BodyShape, paint: &mut Mesh, dark: &mut Mesh) {
     );
 }
 
-/// Rails along the roof, with a row of lamps at the front.
-fn roof_rack(shape: &BodyShape, dark: &mut Mesh) {
-    let y = shape.roof_height + 0.05;
-    let (from, to) = (shape.roof_front + 0.12, shape.roof_rear - 0.08);
-    let black = [0.05, 0.05, 0.055, 1.0];
-    let half = shape.roof_half_width - 0.06;
-    for side in [-1.0, 1.0] {
-        let at = |z: f32| (Vec3::new(side * half, y, z), 0.018);
-        dark.tube(&[at(from), at(to)], 6, Vec2::ONE, black);
-        for z in [from + 0.05, to - 0.05] {
-            dark.cuboid(
-                Vec3::new(side * half, y - 0.05, z),
-                Vec3::new(0.03, 0.1, 0.05),
-                Quat::IDENTITY,
-                black,
-            );
-        }
-    }
-    for i in 0..4 {
-        let z = lerp(from + 0.06, to - 0.06, i as f32 / 3.0);
-        dark.cuboid(
-            Vec3::new(0.0, y, z),
-            Vec3::new(2.0 * half, 0.02, 0.05),
-            Quat::IDENTITY,
-            black,
-        );
-    }
-}
-
 /// An open car: a windscreen, two seats and a hoop behind them.
 pub(crate) fn cockpit(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dark: &mut Mesh) {
     let edge = |z: f32, inset: f32| {
@@ -463,26 +367,10 @@ pub(crate) fn cockpit(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dar
         trim,
         Vec3::Y,
     );
-    if shape.drawing.is_some() {
-        lid(shape, paint, to);
-    } else {
-        let tail = edge(shape.rear, 0.0) + Vec3::Z * 0.025;
-        let shoulder = edge(to, 0.1);
-        paint.quad(
-            [mirrored(shoulder), shoulder, tail, mirrored(tail)],
-            [PLAIN_UV; 4],
-            WHITE,
-            Vec3::Y,
-        );
-    }
+    lid(shape, paint, to);
+    let [r, g, b] = shape.drawing.inside.seat;
+    let leather = [r, g, b, 1.0];
     for side in [-1.0, 1.0] {
-        let leather = match shape.drawing {
-            Some(plan) => {
-                let [r, g, b] = plan.inside.seat;
-                [r, g, b, 1.0]
-            }
-            None => [0.16, 0.08, 0.05, 1.0],
-        };
         let x = side * 0.34;
         dark.cuboid(
             Vec3::new(x, floor + 0.12, to - 0.5),

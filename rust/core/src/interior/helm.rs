@@ -1,6 +1,6 @@
 //! The steering wheel, and the needles of the dials: all that moves.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 use glam::{Quat, Vec2, Vec3};
 
@@ -29,9 +29,9 @@ pub fn needle(radius: f32) -> Mesh {
 pub fn steering_wheel(shape: &BodyShape) -> Vec<(Material, Mesh)> {
     let (cockpit, fittings) = (Cockpit::of(shape), Fittings::of(shape));
     let radius = cockpit.wheel_radius;
-    let (mut trim, mut metal) = (Mesh::default(), Mesh::default());
     if shape.style.cabin == Cabin::Single {
         // Two grips and a plate between them.
+        let mut trim = Mesh::default();
         trim.cuboid(
             Vec3::ZERO,
             Vec3::new(radius * 1.5, radius * 0.9, 0.02),
@@ -50,70 +50,10 @@ pub fn steering_wheel(shape: &BodyShape) -> Vec<(Material, Mesh)> {
         cover(&mut trim);
         return vec![(Material::Plastic, trim)];
     }
-    if let Some(inside) = fittings.inside {
-        return drawn(&inside.helm, &fittings);
-    }
-    let classic = fittings.kind == Kind::Classic;
-    let (thick, rim) = if classic {
-        (0.0115, fittings.bright)
-    } else {
-        (0.0165, BLACK)
-    };
-    let steps = 24;
-    let round: Vec<(Vec3, f32)> = (0..=steps)
-        .map(|k| {
-            let (sin, cos) = (TAU * k as f32 / steps as f32).sin_cos();
-            (Vec3::new(sin, cos, 0.0) * radius, thick)
-        })
-        .collect();
-    trim.tube(&round, 7, Vec2::ONE, rim);
-    // Three spokes, of which one points down.
-    for angle in [PI, 0.44 * PI, -0.44 * PI] {
-        let turn = Quat::from_rotation_z(angle);
-        let spoke = turn * Vec3::Y * radius * 0.5 - Vec3::Z * 0.012;
-        let wide = if fittings.kind == Kind::Road {
-            0.042
-        } else {
-            0.026
-        };
-        let size = Vec3::new(wide, radius, 0.008);
-        if fittings.kind == Kind::Road {
-            trim.cuboid(spoke, size, turn, fittings.dark);
-        } else {
-            metal.cuboid(spoke, size, turn, STEEL);
-        }
-    }
-    let hub = if fittings.kind == Kind::Road {
-        0.055
-    } else {
-        0.036
-    };
-    let boss = [(-0.1, 0.03), (-0.03, hub), (0.0, hub), (0.006, hub * 0.7)];
-    let boss: Vec<(Vec3, f32)> = boss.map(|(z, r)| (Vec3::Z * z, r)).to_vec();
-    trim.tube(&boss, 10, Vec2::ONE, fittings.dark);
-    let cap: Vec<Vec3> = (0..10)
-        .map(|k| {
-            let (sin, cos) = (TAU * k as f32 / 10.0).sin_cos();
-            Vec3::new(cos * hub * 0.7, sin * hub * 0.7, 0.006)
-        })
-        .collect();
-    fan(&mut trim, &cap, fittings.bright, Vec3::Z);
-    if fittings.kind == Kind::Race {
-        // Tells which way is up in the middle of a slide.
-        let top: Vec<(Vec3, f32)> = (-1..=1)
-            .map(|k| {
-                let (sin, cos) = (0.09 * k as f32).sin_cos();
-                (Vec3::new(sin, cos, 0.0) * radius, thick + 0.0015)
-            })
-            .collect();
-        trim.tube(&top, 7, Vec2::ONE, [0.95, 0.7, 0.1, 1.0]);
-    }
-    cover(&mut trim);
-    vec![(Material::Plastic, trim), (Material::Metal, metal)]
+    round_wheel(&fittings.inside.helm, &fittings)
 }
 
-/// A wheel after a car's drawing.
-fn drawn(helm: &Helm, fittings: &Fittings) -> Vec<(Material, Mesh)> {
+fn round_wheel(helm: &Helm, fittings: &Fittings) -> Vec<(Material, Mesh)> {
     let (mut trim, mut metal) = (Mesh::default(), Mesh::default());
     let radius = helm.radius;
     let [r, g, b] = helm.rim;

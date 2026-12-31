@@ -3,7 +3,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::blueprint::{Decal, View};
-use crate::car_shape::{BodyShape, Stripes};
+use crate::car_shape::BodyShape;
 use crate::noise::Noise;
 use crate::texture::Image;
 use crate::{lerp, smoothstep};
@@ -117,54 +117,10 @@ pub fn livery(shape: &BodyShape) -> Image {
     let length = shape.rear - shape.front;
     let column = |z: f32| ((z - shape.front) / length * W as f32) as usize;
     let row = |y: f32| ((1.0 - y / shape.roof_height) * 0.5 * H as f32) as usize;
-    let second = [0.1, 0.13, 0.22];
 
-    let mut image = Image::paint(W, H, |x, y| {
-        let along = x as f32 / W as f32;
-        let colour = if y < H / 2 {
-            let height = (1.0 - y as f32 / (H / 2) as f32) * shape.roof_height;
-            let band = |from: f32| match height - from {
-                d if (0.0..0.13).contains(&d) => shape.accent,
-                d if (-0.055..-0.02).contains(&d) => second,
-                _ => shape.paint,
-            };
-            let lift = shape.sill - 0.27;
-            match shape.style.stripes {
-                Stripes::Sweep => band(lift + 0.42 + 0.26 * along + 0.1 * (along - 0.4).max(0.0)),
-                Stripes::Sills => band(lift + 0.3),
-                Stripes::Top => shape.paint,
-                Stripes::TwoTone if height < lerp(shape.sill, shape.nose_height, 0.62) => {
-                    shape.accent
-                }
-                Stripes::TwoTone => shape.paint,
-                Stripes::None => shape.paint,
-                Stripes::Line => {
-                    let line = lerp(shape.sill, shape.nose_height, 0.8);
-                    if (height - line).abs() < 0.018 {
-                        shape.accent
-                    } else {
-                        shape.paint
-                    }
-                }
-            }
-        } else {
-            // Top: twin stripes.
-            let across = ((y as f32 / H as f32) - TOP_AT) / TOP_SIZE * (shape.half_width + 0.1);
-            let bare = matches!(
-                shape.style.stripes,
-                Stripes::TwoTone | Stripes::Line | Stripes::None
-            );
-            match across.abs() {
-                _ if bare => shape.paint,
-                a if (0.07..0.24).contains(&a) => shape.accent,
-                a if (0.27..0.3).contains(&a) => second,
-                _ => shape.paint,
-            }
-        };
-        [colour[0], colour[1], colour[2], 1.0]
-    });
-
-    for decal in shape.drawing.map_or(&[][..], |plan| plan.decals) {
+    let [r, g, b] = shape.paint;
+    let mut image = Image::paint(W, H, |_, _| [r, g, b, 1.0]);
+    for decal in shape.drawing.decals {
         stick(&mut image, shape, decal);
     }
 
@@ -172,10 +128,7 @@ pub fn livery(shape: &BodyShape) -> Image {
     let gap = [0.13, 0.13, 0.13];
     let middle = (shape.cowl_height + shape.tail_height) / 2.0;
     let (top, bottom) = (row(middle + 0.03), row(shape.sill + 0.06));
-    let mut front = column(match shape.drawing {
-        Some(plan) => shape.front + plan.doors[0],
-        None => shape.screen_base + 0.12,
-    });
+    let mut front = column(shape.front + shape.drawing.doors[0]);
     for door in shape.door_ends() {
         let rear = column(door + 0.02);
         for x in [front, rear] {

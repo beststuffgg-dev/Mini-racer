@@ -3,7 +3,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::blueprint::{Blueprint, Detail, Finish, Line, View};
+use crate::blueprint::{Detail, Finish, Line, View};
 use crate::cabin::{pane_at, roof_at};
 use crate::car_model::{CarPart, Material, disc, mirrored};
 use crate::car_shape::{BodyShape, Cabin};
@@ -12,8 +12,8 @@ use crate::mesh::{Colour, Mesh, WHITE};
 use crate::smoothstep;
 
 /// Adds every detail to its part. Parts that are not there yet are made.
-pub(crate) fn fit(shape: &BodyShape, plan: &Blueprint, parts: &mut Vec<CarPart>) {
-    for (part, detail) in plan.details {
+pub(crate) fn fit(shape: &BodyShape, parts: &mut Vec<CarPart>) {
+    for (part, detail) in shape.drawing.details {
         let found = parts.iter().position(|other| other.part == *part);
         let place = found.unwrap_or_else(|| {
             parts.push(CarPart {

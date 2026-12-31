@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use racer_core::car_model;
-use racer_core::car_shape::BodyShape;
+use racer_core::garage::Model;
 use racer_core::livery;
 use racer_core::scenery::{Shrub, Species, TREE_VARIANTS};
 use racer_core::texture::{self, Image};
@@ -52,7 +52,7 @@ fn main() {
     }
     save(folder, "ice", &texture::ice_marks());
 
-    let shape = BodyShape::rally_hatch();
+    let shape = Model::RALLY_HATCH.shape();
     save(folder, "livery", &livery::livery(&shape));
     let mut total = 0;
     for part in car_model::body(&shape) {

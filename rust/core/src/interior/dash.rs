@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Quat, Vec2, Vec3};
 
 use super::{BLACK, CREAM, Cockpit, Fittings, Kind, Meshes, RED, STEEL, SWEEP, ball, fan, shaded};
-use crate::blueprint::{Cowl, Inlay, Inside, Lever};
+use crate::blueprint::{Cowl, Inlay, Lever};
 use crate::cabin::foot_at;
 use crate::car_shape::BodyShape;
 use crate::lerp;
@@ -22,7 +22,6 @@ pub(super) fn dashboard(
     let front = shape.screen_base + 0.05;
     let floor = shape.sill + 0.08;
     let inside = fittings.inside;
-    let thin = inside.is_some_and(|inside| inside.thin);
     let shelf = [
         // A lip up to the glass, or the road would show below it.
         (front - 0.03, top + 0.004),
@@ -51,13 +50,9 @@ pub(super) fn dashboard(
     let wide = half.max(foot_at(shape, end).x - 0.004);
     meshes.strip(&face[..2], -wide, wide, dark);
     // The inlay: wood, bare metal or the car's second colour.
-    let inlay = match fittings.kind {
-        _ if inside.is_some() => fittings.band(),
-        Kind::Race => [0.2, 0.2, 0.21, 1.0],
-        Kind::Classic | Kind::Road => fittings.bright,
-    };
+    let inlay = fittings.band();
     meshes.strip(&face[1..3], -wide, wide, inlay);
-    if thin {
+    if inside.thin {
         meshes.strip(&shelf_below[..2], -wide, wide, inlay);
         meshes.strip(&shelf_below[1..], -wide, wide, shaded(dark, 0.6));
     } else {
@@ -65,103 +60,10 @@ pub(super) fn dashboard(
     }
 
     let at = |x: f32, down: f32| Vec3::new(x, top - down, end - 0.012 - 0.1 * (down - 0.075));
-    let black = [0.035, 0.035, 0.04, 1.0];
-    if let Some(inside) = &inside {
-        for inlay in inside.inlays {
-            let ((x, down), _) = place_of(inlay);
-            let limit = half - 0.02;
-            fit_inlay(meshes, inlay, at(x.clamp(-limit, limit), down));
-        }
-        hood(cockpit, fittings, meshes);
-        console(shape, cockpit, fittings, meshes);
-        return;
-    }
-    // Air vents at both ends and in the middle.
-    let middle = [-0.075, 0.075];
-    for x in [-half + 0.1, half - 0.1].into_iter().chain(middle) {
-        if fittings.kind == Kind::Race && x.abs() < 0.2 {
-            continue;
-        }
-        let vent = at(x, 0.112);
-        meshes.block(vent, Vec3::new(0.12, 0.05, 0.02), -0.2, black);
-        for k in [-1.0, 0.0, 1.0] {
-            meshes.block(
-                vent + Vec3::new(0.0, k * 0.014, 0.012),
-                Vec3::new(0.11, 0.004, 0.006),
-                0.4,
-                [0.2, 0.2, 0.21, 1.0],
-            );
-        }
-    }
-    match (fittings.kind, fittings.layout % 3) {
-        (Kind::Race, _) => {
-            // A plate of switches and a master switch.
-            meshes.block(at(0.0, 0.16), Vec3::new(0.26, 0.14, 0.02), -0.2, black);
-            for k in 0..8 {
-                let (x, row) = ((k % 4) as f32 * 0.055 - 0.083, (k / 4) as f32);
-                let switch = at(x, 0.13 + 0.055 * row) + Vec3::Z * 0.016;
-                meshes.metal.cuboid(
-                    switch,
-                    Vec3::new(0.008, 0.022, 0.012),
-                    Quat::from_rotation_x(0.5),
-                    [0.7, 0.7, 0.72, 1.0],
-                );
-                let lamp = if k % 3 == 0 {
-                    [0.9, 0.12, 0.05, 1.0]
-                } else {
-                    [0.2, 0.75, 0.25, 1.0]
-                };
-                meshes.lit.cuboid(
-                    switch + Vec3::Y * 0.019,
-                    Vec3::splat(0.007),
-                    Quat::IDENTITY,
-                    lamp,
-                );
-            }
-        }
-        (Kind::Classic, _) => {
-            // Three small dials in the wood and a glovebox.
-            for k in 0..3 {
-                let place = at((k as f32 - 1.0) * 0.095, 0.195) + Vec3::Z * 0.012;
-                small_dial(meshes, place, 0.034);
-            }
-            meshes.block(
-                at(half * 0.6, 0.195),
-                Vec3::new(0.3, 0.07, 0.012),
-                -0.2,
-                shaded(fittings.bright, 0.8),
-            );
-        }
-        (Kind::Road, layout) => {
-            // A radio or a screen, and knobs below.
-            let (wide, tall) = [(0.17, 0.045), (0.2, 0.08), (0.16, 0.06)][layout];
-            let place = at(0.0, 0.19);
-            meshes.block(
-                place,
-                Vec3::new(wide + 0.03, tall + 0.03, 0.02),
-                -0.2,
-                black,
-            );
-            meshes.lit.cuboid(
-                place + Vec3::Z * 0.01,
-                Vec3::new(wide, tall, 0.004),
-                Quat::from_rotation_x(-0.2),
-                [
-                    [0.05, 0.16, 0.14, 1.0],
-                    [0.05, 0.1, 0.2, 1.0],
-                    [0.2, 0.09, 0.02, 1.0],
-                ][layout],
-            );
-            for x in [-0.06, 0.0, 0.06] {
-                let knob = Vec3::new(x, top - 0.285, end - 0.07);
-                meshes.block(
-                    knob,
-                    Vec3::new(0.03, 0.03, 0.03),
-                    -0.6,
-                    [0.2, 0.2, 0.21, 1.0],
-                );
-            }
-        }
+    for inlay in inside.inlays {
+        let ((x, down), _) = place_of(inlay);
+        let limit = half - 0.02;
+        fit_inlay(meshes, inlay, at(x.clamp(-limit, limit), down));
     }
     hood(cockpit, fittings, meshes);
     console(shape, cockpit, fittings, meshes);
@@ -170,9 +72,7 @@ pub(super) fn dashboard(
 /// The cowl over the main dials.
 fn hood(cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {
     let middle = (cockpit.dials[0] + cockpit.dials[1]) / 2.0;
-    let Some(inside) = fittings.inside else {
-        return housing(cockpit, fittings, meshes, middle, (0.155, 0.075), 0.6);
-    };
+    let inside = &fittings.inside;
     let (radius, apart) = inside.dials;
     let size = (apart / 2.0 + radius + 0.03, radius + 0.02);
     match inside.cowl {
@@ -258,12 +158,8 @@ fn housing(
 fn console(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {
     let floor = shape.sill + 0.08;
     let (from, to) = (cockpit.dash() - 0.12, cockpit.head.z + 0.1);
+    let inside = &fittings.inside;
     let race = fittings.kind == Kind::Race;
-    let inside = fittings.inside.unwrap_or(Inside {
-        tunnel: if race { 0.12 } else { 0.2 },
-        lever: if race { Lever::Long } else { Lever::Short },
-        ..Inside::PLAIN
-    });
     let top = floor + inside.tunnel.max(0.02);
     let long = to - from;
     meshes.block(
@@ -407,7 +303,7 @@ pub(super) fn dials(cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes)
 impl Fittings {
     /// The colour of the band across the dashboard.
     fn band(&self) -> Colour {
-        let [r, g, b] = self.inside.unwrap_or(Inside::PLAIN).band;
+        let [r, g, b] = self.inside.band;
         [r, g, b, 1.0]
     }
 }

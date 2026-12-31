@@ -63,7 +63,7 @@ impl Cockpit {
             back,
         );
         let dash = back - 0.55;
-        let inside = shape.drawing.map_or(Inside::PLAIN, |plan| plan.inside);
+        let inside = shape.drawing.inside;
         let (radius, apart) = inside.dials;
         let helm = inside.helm.radius;
         let (middle, down) = match inside.cowl {
@@ -129,84 +129,27 @@ struct Fittings {
     seat: Colour,
     /// Stitching, inlays and the cage.
     bright: Colour,
-    /// Which of a few layouts, so that no class has one dashboard for all.
-    layout: usize,
-    inside: Option<Inside>,
+    inside: Inside,
 }
 
 impl Fittings {
     fn of(shape: &BodyShape) -> Fittings {
-        let plain = Fittings::plain(shape);
-        let Some(plan) = shape.drawing else {
-            return plain;
-        };
-        let inside = plan.inside;
-        let covered = |[r, g, b]: [f32; 3], cover: f32| [r, g, b, cover];
-        Fittings {
-            dark: covered(inside.dash, HARD),
-            lining: covered(inside.lining, CLOTH),
-            seat: covered(inside.seat, if inside.leather { LEATHER } else { CLOTH }),
-            bright: covered(inside.bright, HARD),
-            inside: Some(inside),
-            ..plain
-        }
-    }
-
-    fn plain(shape: &BodyShape) -> Fittings {
-        let style = &shape.style;
-        let kind = if style.number.is_some() {
+        let kind = if shape.style.number.is_some() {
             Kind::Race
-        } else if style.chrome {
+        } else if shape.style.classic {
             Kind::Classic
         } else {
             Kind::Road
         };
-        let layout = (shape.half_width * 1000.0 + shape.roof_height * 700.0 - shape.front * 300.0)
-            .round() as usize;
-        let [r, g, b] = shape.accent;
-        // Neither black on black nor glaring in the sun.
-        let most = r.max(g).max(b).max(0.05);
-        let bright = [r, g, b].map(|c| (c / most * 0.62 + 0.12).min(0.72));
-        let bright = [bright[0], bright[1], bright[2], 1.0];
-        let leathers = [
-            [0.45, 0.26, 0.14, LEATHER],
-            [0.48, 0.13, 0.1, LEATHER],
-            [0.6, 0.51, 0.38, LEATHER],
-            [0.2, 0.26, 0.33, LEATHER],
-        ];
-        let cloths = [
-            [0.28, 0.28, 0.31, CLOTH],
-            [0.38, 0.35, 0.31, CLOTH],
-            [0.22, 0.28, 0.36, CLOTH],
-        ];
-        match kind {
-            Kind::Race => Fittings {
-                kind,
-                dark: [0.2, 0.2, 0.215, 1.0],
-                lining: [0.42, 0.43, 0.45, CLOTH],
-                seat: [0.17, 0.17, 0.18, CLOTH],
-                bright,
-                layout,
-                inside: None,
-            },
-            Kind::Classic => Fittings {
-                kind,
-                dark: [0.25, 0.2, 0.165, 1.0],
-                lining: [0.62, 0.57, 0.48, CLOTH],
-                seat: leathers[layout % leathers.len()],
-                bright: [0.5, 0.27, 0.13, 1.0],
-                layout,
-                inside: None,
-            },
-            Kind::Road => Fittings {
-                kind,
-                dark: [0.22, 0.22, 0.235, 1.0],
-                lining: [0.5, 0.49, 0.47, CLOTH],
-                seat: cloths[layout % cloths.len()],
-                bright,
-                layout,
-                inside: None,
-            },
+        let inside = shape.drawing.inside;
+        let covered = |[r, g, b]: [f32; 3], cover: f32| [r, g, b, cover];
+        Fittings {
+            kind,
+            dark: covered(inside.dash, HARD),
+            lining: covered(inside.lining, CLOTH),
+            seat: covered(inside.seat, if inside.leather { LEATHER } else { CLOTH }),
+            bright: covered(inside.bright, HARD),
+            inside,
         }
     }
 }
@@ -391,7 +334,7 @@ fn seats(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut
     let race = fittings.kind == Kind::Race;
     let z = cockpit.head.z;
     let bench = (cockpit.head.y - 0.68).max(floor + 0.1);
-    let kind = fittings.inside.map_or(Seats::High, |inside| inside.seats);
+    let kind = fittings.inside.seats;
     let low = matches!(kind, Seats::Low | Seats::Bench);
     let shell = race || kind == Seats::Shell;
     if kind == Seats::Bench {
