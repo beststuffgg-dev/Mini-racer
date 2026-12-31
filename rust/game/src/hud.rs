@@ -23,7 +23,7 @@ const GOOD: Color = Color::from_rgb(0.42, 0.86, 0.5);
 
 pub fn font() -> Option<Gd<Font>> {
     ResourceLoader::singleton()
-        .load("res://fonts/BarlowCondensed-SemiBold.woff2")?
+        .load("res://fonts/Righteous-Regular.ttf")?
         .try_cast::<Font>()
         .ok()
 }
@@ -196,7 +196,7 @@ impl Hud {
 
     fn draw_clock(&mut self, state: &HudState) {
         let left = 28.0 + state.inset;
-        self.panel(Vector2::new(left, 24.0), Vector2::new(196.0, 100.0));
+        self.panel(Vector2::new(left, 24.0), Vector2::new(214.0, 100.0));
         self.text(
             &format_time(state.time),
             Vector2::new(left + 16.0, 78.0),
@@ -207,16 +207,16 @@ impl Hud {
         let best = state.best.map_or("No best time yet".into(), |t| {
             format!("Best {}", format_time(t))
         });
-        self.text(&best, Vector2::new(left + 16.0, 111.0), 26, FAINT, LEFT);
+        self.text(&best, Vector2::new(left + 16.0, 110.0), 22, FAINT, LEFT);
         if let Some(split) = state.split {
             let (colour, sign) = if split <= 0.0 {
                 (GOOD, "-")
             } else {
                 (DANGER, "+")
             };
-            self.panel(Vector2::new(left, 128.0), Vector2::new(196.0, 50.0));
+            self.panel(Vector2::new(left, 128.0), Vector2::new(214.0, 50.0));
             let text = format!("Split {sign}{:.1}", split.abs());
-            self.text(&text, Vector2::new(left + 16.0, 165.0), 36, colour, LEFT);
+            self.text(&text, Vector2::new(left + 16.0, 164.0), 32, colour, LEFT);
         }
     }
 
@@ -338,7 +338,7 @@ impl Hud {
         self.panel(at, Vector2::new(width, height));
         let speed = format!("{:.0}", state.speed_kmh.abs());
         self.text(&speed, at + Vector2::new(122.0, 66.0), 66, INK, RIGHT);
-        self.text("km/h", at + Vector2::new(130.0, 66.0), 24, FAINT, LEFT);
+        self.text("km/h", at + Vector2::new(130.0, 66.0), 20, FAINT, LEFT);
         let gear = if state.gear < 0 {
             "R".into()
         } else {
@@ -492,7 +492,7 @@ impl Hud {
             TouchButton::Reset => "Reset",
             TouchButton::Camera => "View",
         };
-        let size = if r < 40.0 { 24 } else { 36 };
+        let size = if r < 40.0 { 20 } else { 34 };
         self.text(
             word,
             centre + Vector2::new(0.0, size as f32 * 0.34),

@@ -1,6 +1,6 @@
 [gd_scene load_steps=14 format=3]
 
-[ext_resource type="FontFile" path="res://fonts/BarlowCondensed-SemiBold.woff2" id="font"]
+[ext_resource type="FontFile" path="res://fonts/Righteous-Regular.ttf" id="font"]
 [ext_resource type="Texture2D" path="res://logo.svg" id="logo"]
 [ext_resource type="Texture2D" path="res://emblem.svg" id="emblem"]
 
@@ -138,13 +138,14 @@ corner_radius_bottom_left = 12
 
 [sub_resource type="Theme" id="theme"]
 default_font = ExtResource("font")
-default_font_size = 32
+default_font_size = 30
 Button/colors/font_color = Color(0.98, 0.95, 0.88, 1)
 Button/styles/focus = SubResource("button_focus")
 Button/styles/hover = SubResource("button_hover")
 Button/styles/normal = SubResource("button")
 Button/styles/pressed = SubResource("button_pressed")
 Choice/base_type = &"Button"
+Choice/font_sizes/font_size = 26
 Choice/colors/font_hover_pressed_color = Color(1, 0.75, 0.3, 1)
 Choice/colors/font_pressed_color = Color(1, 0.75, 0.3, 1)
 Choice/styles/hover_pressed = SubResource("choice_picked")
@@ -257,7 +258,7 @@ theme_override_font_sizes/font_size = 56
 [node name="Details" type="Label" parent="UI/Menu/Panel/Items"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 25
 
 [node name="Go" type="Button" parent="UI/Menu/Panel/Items"]
 unique_name_in_owner = true
@@ -306,13 +307,13 @@ theme_override_constants/separation = 8
 [node name="Quality" type="Button" parent="UI/Menu/Panel/Items/Options"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 25
 text = "Graphics"
 
 [node name="Blur" type="Button" parent="UI/Menu/Panel/Items/Options"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 25
 text = "Motion blur"
 
 [node name="MainMenu" type="Button" parent="UI/Menu/Panel/Items"]
