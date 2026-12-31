@@ -30,7 +30,7 @@ impl Driver {
             steer: (angle * 2.6).clamp(-1.0, 1.0),
             throttle: if speed < limit { 1.0 } else { 0.0 },
             brake: ((speed - limit - 0.8) * 0.4).clamp(0.0, 1.0),
-            handbrake: false,
+            ..Controls::default()
         }
     }
 

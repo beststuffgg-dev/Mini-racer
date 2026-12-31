@@ -7,6 +7,8 @@ use glam::{Vec2, Vec3};
 
 use crate::circuit;
 use crate::city::{City, HALF_STREET};
+use crate::drag;
+use crate::field::RIVALS;
 pub use crate::ground::{Ground, Paving, Season};
 use crate::noise::Noise;
 use crate::rng::Rng;
@@ -102,20 +104,36 @@ pub enum Course {
     Offroad,
     /// Round the blocks of a city, on a wet night.
     Street,
+    /// A quarter of a mile straight on, against one other.
+    Drag,
 }
 
 impl Course {
-    pub const ALL: [Course; 4] = [
+    pub const ALL: [Course; 5] = [
         Course::Stage,
         Course::Circuit,
         Course::Offroad,
         Course::Street,
+        Course::Drag,
     ];
 
-    /// Whether it comes back to where it began, to be driven in laps against
-    /// others.
+    /// Whether it comes back to where it began, to be driven in laps.
     pub fn goes_round(self) -> bool {
-        self != Course::Stage
+        !matches!(self, Course::Stage | Course::Drag)
+    }
+
+    /// How high the hills are, as a share of the usual.
+    fn relief(self) -> f32 {
+        if self == Course::Drag { 0.2 } else { 1.0 }
+    }
+
+    /// How many others there are to race against.
+    pub fn rivals(self) -> usize {
+        match self {
+            Course::Stage => 0,
+            Course::Drag => 1,
+            Course::Circuit | Course::Offroad | Course::Street => RIVALS,
+        }
     }
 }
 
@@ -216,10 +234,27 @@ impl Track {
     pub fn of(event: Event) -> Track {
         match event.course {
             Course::Stage => Track::generate(event.seed, event.season),
+            Course::Drag => Track::strip(event.seed, event.season),
             Course::Circuit | Course::Offroad | Course::Street => {
                 Track::circuit(event.course, event.seed, event.season)
             }
         }
+    }
+
+    /// A straight road for a drag race.
+    pub fn strip(seed: u32, season: Season) -> Track {
+        // It takes a while to stop from full speed.
+        const SLOWING_DOWN: f32 = 380.0;
+        let mut rng = Rng::stream(seed, CIRCUIT_LAYOUT + Course::Drag as u32);
+        let hills = Noise::new(rng.next_u64() as u32);
+        let count = ((START_S + drag::LENGTH + SLOWING_DOWN) / STEP) as usize;
+        let layout = Layout {
+            curvature: vec![0.0; count],
+            notes: Vec::new(),
+            bumps: Vec::new(),
+        };
+        let path = trace_path(&layout.curvature);
+        Track::build(Course::Drag, seed, season, hills, layout, path, &mut rng)
     }
 
     /// Generates a closed loop, for a kind of race that goes round.
@@ -276,9 +311,13 @@ impl Track {
         let count = path.len();
         let natural: Vec<f32> = path
             .iter()
-            .map(|(p, _)| hill_height(&hills, p.x, p.y))
+            .map(|(p, _)| course.relief() * hill_height(&hills, p.x, p.y))
             .collect();
         let mut heights = blur(&blur(&natural, 14), 10);
+        if course == Course::Drag {
+            // As good as flat, so that times can be compared.
+            heights = blur(&blur(&heights, 120), 120);
+        }
         for &(centre, height, half_length) in &layout.bumps {
             for (i, h) in heights.iter_mut().enumerate() {
                 let x = (i as f32 * STEP - centre) / half_length;
@@ -290,7 +329,7 @@ impl Track {
 
         let paving = if course == Course::Offroad {
             paint_loose(&path, seed)
-        } else if closed {
+        } else if course != Course::Stage {
             // Under snow, what is sealed is icy; a whole lap of that is no fun.
             let tarmac = if season == Season::Winter { 0.25 } else { 1.0 };
             vec![
@@ -318,11 +357,13 @@ impl Track {
                     pos: Vec3::new(p.x, heights[i], p.y),
                     heading,
                     curvature,
-                    half_width: if closed {
-                        5.6
-                    } else {
-                        4.1 + 0.4 * width_noise.at(i as f32 * 0.03, 0.5)
-                            + (curvature.abs() * 12.0).min(0.8)
+                    half_width: match course {
+                        Course::Stage => {
+                            4.1 + 0.4 * width_noise.at(i as f32 * 0.03, 0.5)
+                                + (curvature.abs() * 12.0).min(0.8)
+                        }
+                        Course::Drag => 6.4,
+                        Course::Circuit | Course::Offroad | Course::Street => 5.6,
                     },
                     bank: (curvature * 1.3).clamp(-0.06, 0.06),
                     paving: paving[i],
@@ -341,6 +382,8 @@ impl Track {
         let (start, finish) = if closed {
             let laps = (count as u32 * LAPS) as f32 * STEP;
             (circuit::TO_LINE, circuit::TO_LINE + laps)
+        } else if course == Course::Drag {
+            (START_S, START_S + drag::LENGTH)
         } else {
             (START_S, (count - 1) as f32 * STEP - RUN_OFF)
         };
@@ -599,7 +642,7 @@ impl Track {
                 city: true,
             };
         }
-        let hill = hill_height(&self.hills, x, z);
+        let hill = self.course.relief() * hill_height(&self.hills, x, z);
         let wild = Ground {
             height: hill + self.undergrowth(x, z),
             distance: ROAD_REACH,

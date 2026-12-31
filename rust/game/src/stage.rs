@@ -1,12 +1,13 @@
 //! One drive along one road: what is on the road, and the rules of the race.
 
 use godot::prelude::*;
+use racer_core::drag::Gearbox;
 use racer_core::field::{Field, grid_place};
 use racer_core::garage::Model;
 use racer_core::ghost::Ghost;
 use racer_core::glam::Vec3;
 use racer_core::scenery::{Board, ObstacleKind, Scenery};
-use racer_core::track::{Event, Season, Track};
+use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT, Impact};
 
 use crate::car_view::CarView;
@@ -74,13 +75,14 @@ impl Stage {
         let track = Track::of(event);
         let scenery = Scenery::generate(&track);
         let world = World::build(event, &track, &scenery, quality);
-        let field = event.course.goes_round().then(|| Field::line_up(&track));
+        let field = (event.course.rivals() > 0).then(|| Field::line_up(&track, model));
         let (grid, side) = field.as_ref().map_or((track.start, 0.0), |field| {
             grid_place(&track, field.rivals.len())
         });
         let start = start_at.unwrap_or(grid);
         let mut car = Car::on_road(model.spec(), &track, start);
         car.move_aside(&track, side);
+        car.gearbox = (event.course == Course::Drag).then(Gearbox::default);
         let finish = Finish::of(event);
         let view = CarView::build(model, event, &finish, quality);
         let trails = Trails::new(event.season, quality);
@@ -187,6 +189,11 @@ impl Stage {
         if let Some((field, rivals)) = &mut self.field {
             rivals.update(field, 1.0);
         }
+    }
+
+    /// The side of the road that the car started on.
+    pub fn lane(&self) -> f32 {
+        self.start.1
     }
 
     /// Clears up after rehearsing.

@@ -9,6 +9,7 @@ pub mod circuit;
 pub mod city;
 pub mod city_model;
 pub mod code;
+pub mod drag;
 pub mod driver;
 pub mod field;
 pub mod garage;

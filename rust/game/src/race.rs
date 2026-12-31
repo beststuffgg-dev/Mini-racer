@@ -8,6 +8,7 @@ use godot::classes::{
 };
 use godot::prelude::*;
 use racer_core::code;
+use racer_core::drag::Habits;
 use racer_core::driver::Driver;
 use racer_core::rng::Rng;
 use racer_core::sound;
@@ -19,7 +20,7 @@ use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
 use crate::crash::Lookout;
 use crate::effects::MotionBlur;
-use crate::hud::{Hud, HudState, Lamps, Standing};
+use crate::hud::{ByHand, Hud, HudState, Lamps, Standing};
 use crate::menu::{Choice, Menu};
 use crate::pace::{self, Pace, Watch};
 use crate::records::{self, format_time};
@@ -68,6 +69,8 @@ pub struct Race {
     at_title: bool,
     paused: bool,
     seed: u32,
+    /// Asked for the next gear since the last step.
+    shift: bool,
     stage: Option<Stage>,
     input: PlayerInput,
     switches: Switches,
@@ -96,6 +99,7 @@ impl INode3D for Race {
             at_title: true,
             paused: false,
             seed: 1,
+            shift: false,
             stage: None,
             input: PlayerInput::new(),
             switches: Switches::default(),
@@ -153,6 +157,8 @@ impl INode3D for Race {
             self.set_paused(true);
         } else if pressed(controls::CAMERA, TouchButton::Camera) {
             self.rig.next_view();
+        } else if pressed(controls::SHIFT, TouchButton::Shift) {
+            self.shift = true;
         } else if pressed(controls::RESET, TouchButton::Reset) && self.phase == Phase::Racing {
             self.put_back_on_road();
         }
@@ -204,7 +210,8 @@ impl INode3D for Race {
         self.unspent += delta;
         while self.unspent >= DT {
             self.unspent -= DT;
-            self.step(&controls);
+            let shift = controls.shift || std::mem::take(&mut self.shift);
+            self.step(&Controls { shift, ..controls });
         }
         self.show_frame(&controls, delta);
     }
@@ -395,6 +402,7 @@ impl Race {
         if let Some(blur) = &mut self.blur {
             blur.cut();
         }
+        self.shift = false;
         self.phase = if self.switches.start_at.is_some() {
             Phase::Racing
         } else {
@@ -410,7 +418,17 @@ impl Race {
             handbrake: true,
             ..Default::default()
         };
+        let by_hand = stage.car.gearbox.is_some();
         match self.phase {
+            Phase::Racing | Phase::Countdown(_) if self.switches.demo && by_hand => {
+                let since = (self.phase == Phase::Racing).then_some(stage.time);
+                Habits::PERFECT.drive(&stage.car, &stage.track, stage.lane(), since)
+            }
+            // The space bar is for changing gear here.
+            Phase::Racing | Phase::Countdown(_) if by_hand && !self.switches.crash => Controls {
+                handbrake: self.phase != Phase::Racing,
+                ..self.input.read()
+            },
             Phase::Racing if self.switches.crash => Controls {
                 throttle: 1.0,
                 ..Default::default()
@@ -427,7 +445,7 @@ impl Race {
                 brake: 0.5,
                 ..Driver {
                     skill: 0.5,
-                    lane: 0.0,
+                    lane: if by_hand { stage.lane() } else { 0.0 },
                 }
                 .drive(&stage.car, &stage.track)
             },
@@ -636,11 +654,11 @@ impl Race {
     fn show_hud(&mut self) {
         let size = self.hud.get_size();
         let inset = side_inset(size);
-        self.input.arrange(size, inset);
         let menu_open = self.menu().is_open();
         let Some(stage) = &mut self.stage else {
             return;
         };
+        self.input.arrange(size, inset, stage.car.gearbox.is_some());
         let lamps = match self.phase {
             Phase::Countdown(left) => Some(Lamps::Counting(lamps_lit(left))),
             Phase::Racing if stage.time < 1.0 => Some(Lamps::Go),
@@ -671,7 +689,8 @@ impl Race {
             },
             standing: stage.field.as_ref().map(|(field, _)| Standing {
                 place: stage.place,
-                lap: (stage.splits.0.len() as u32 + 1).min(LAPS),
+                lap: (stage.event.course.goes_round())
+                    .then(|| (stage.splits.0.len() as u32 + 1).min(LAPS)),
                 rivals: field.rivals.iter().map(|r| r.progress).collect(),
             }),
             progress: stage.progress,
@@ -683,6 +702,7 @@ impl Race {
             speed_kmh: stage.car.speed() * 3.6,
             gear: stage.car.gear,
             revs: stage.car.rpm / stage.car.spec.redline,
+            by_hand: stage.car.gearbox.as_ref().map(ByHand::of),
             damage: broken_parts(&stage.car.damage),
             lamps,
             message,

@@ -5,6 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use godot::classes::{Control, Font, IControl, ResourceLoader, StyleBoxTexture};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
+use racer_core::drag::{self, Gearbox, Timing};
 use racer_core::glass::Glass;
 use racer_core::track::{LAPS, NoteKind, PaceNote};
 
@@ -24,9 +25,33 @@ pub fn font() -> Option<Gd<Font>> {
 
 pub struct Standing {
     pub place: usize,
-    pub lap: u32,
+    pub lap: Option<u32>,
     /// How far along each rival is.
     pub rivals: Vec<f32>,
+}
+
+/// For a driver who changes gear.
+pub struct ByHand {
+    /// Revs to aim for, as shares of the limit.
+    good: (f32, f32),
+    held: bool,
+    /// How the latest start or gear change went.
+    verdict: Option<Timing>,
+}
+
+impl ByHand {
+    pub fn of(gearbox: &Gearbox) -> ByHand {
+        const SHOWN_FOR: f32 = 1.0;
+        let held = gearbox.is_held();
+        ByHand {
+            good: if held { drag::LAUNCH } else { drag::SHIFT },
+            held,
+            verdict: gearbox
+                .timed
+                .filter(|(_, ago)| *ago < SHOWN_FOR)
+                .map(|(timing, _)| timing),
+        }
+    }
 }
 
 /// What to show this frame.
@@ -51,6 +76,8 @@ pub struct HudState {
     pub revs: f32,
     /// Name and percentage of each broken part.
     pub damage: Vec<(&'static str, f32)>,
+    /// Set in a drag race.
+    pub by_hand: Option<ByHand>,
     pub lamps: Option<Lamps>,
     pub message: String,
     pub buttons: Vec<(ButtonSpot, bool)>,
@@ -130,10 +157,17 @@ impl IControl for Hud {
         } else {
             self.draw_notes(&state, size);
         }
+        if let Some(by_hand) = &state.by_hand {
+            self.draw_revs(by_hand, &state, size);
+        }
         self.draw_speed(&state, size);
         self.draw_progress(&state, size);
         for (spot, held) in &state.buttons {
-            self.draw_button(spot, *held);
+            let good = state.by_hand.as_ref().is_some_and(|by_hand| {
+                !by_hand.held && state.gear < 6 && state.revs > by_hand.good.0
+            });
+            let lit = *held || (good && spot.button == TouchButton::Shift);
+            self.draw_button(spot, lit);
         }
         if let Some([steer, pedal]) = &state.sliders {
             let (steer_bar, pedal_bar) =
@@ -218,8 +252,10 @@ impl Hud {
             self.text(&place, Vector2::new(left + 16.0, base), 50, ACCENT, LEFT);
             let cars = format!("of {}", standing.rivals.len() + 1);
             self.text(&cars, Vector2::new(left + 48.0, base), 24, FAINT, LEFT);
-            let lap = format!("Lap {}/{LAPS}", standing.lap);
-            self.text(&lap, Vector2::new(left + 110.0, base), 25, INK, LEFT);
+            if let Some(lap) = standing.lap {
+                let lap = format!("Lap {lap}/{LAPS}");
+                self.text(&lap, Vector2::new(left + 110.0, base), 25, INK, LEFT);
+            }
             top += 68.0;
         }
         if let Some(split) = state.split {
@@ -375,6 +411,59 @@ impl Hud {
             &number.to_string(),
             at,
             (54.0 * scale) as i32,
+            colour,
+            CENTRE,
+        );
+    }
+
+    /// A wide bar with the revs, the stretch of them to aim for, and how well
+    /// that went.
+    fn draw_revs(&mut self, by_hand: &ByHand, state: &HudState, size: Vector2) {
+        const LONG: f32 = 440.0;
+        const LOWEST: f32 = 0.12;
+        const HIGH: f32 = 20.0;
+        let (left, top) = ((size.x - LONG) / 2.0, 176.0);
+        self.panel(
+            Vector2::new(left - 24.0, top - 22.0),
+            Vector2::new(LONG + 48.0, 92.0),
+        );
+        // A little is left past the limit.
+        let along = |revs: f32| ((revs - LOWEST) / (1.03 - LOWEST)).clamp(0.0, 1.0) * LONG;
+        let mut bar = |from: f32, to: f32, grow: f32, colour: Color| {
+            let at = Vector2::new(left + along(from), top - grow);
+            let long = Vector2::new(along(to) - along(from), HIGH + 2.0 * grow);
+            self.base_mut().draw_rect(Rect2::new(at, long), colour);
+        };
+        let (low, high) = by_hand.good;
+        let now = state.revs;
+        let good = now >= low && now <= high;
+        bar(0.0, 2.0, 0.0, Color { a: 0.16, ..INK });
+        bar(low, high, 0.0, Color { a: 0.45, ..GOOD });
+        let colour = if good {
+            GOOD
+        } else if now > high {
+            DANGER
+        } else {
+            ACCENT
+        };
+        bar(0.0, now, -5.0, colour);
+        bar(now - 0.006, now + 0.006, 6.0, INK);
+
+        let (words, colour) = match by_hand.verdict {
+            Some(Timing::GoodStart) => ("Good start", GOOD),
+            Some(Timing::SlowStart) => ("Too few revs", ACCENT),
+            Some(Timing::Wheelspin) => ("Wheelspin", DANGER),
+            Some(Timing::GoodShift) => ("Good shift", GOOD),
+            Some(Timing::EarlyShift) => ("Early", ACCENT),
+            Some(Timing::LateShift) => ("Late", DANGER),
+            None if by_hand.held => ("Hold the revs in the green", INK),
+            None if good && state.gear < 6 => ("Shift now", GOOD),
+            None => ("Shift in the green", FAINT),
+        };
+        self.text(
+            words,
+            Vector2::new(size.x / 2.0, top + 54.0),
+            28,
             colour,
             CENTRE,
         );
@@ -566,6 +655,7 @@ impl Hud {
                 return;
             }
             TouchButton::Drift => "Drift",
+            TouchButton::Shift => "Shift",
             TouchButton::Reset => "Reset",
             TouchButton::Camera => "View",
         };

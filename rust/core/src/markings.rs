@@ -4,10 +4,10 @@
 use glam::{Vec2, Vec3};
 
 use crate::city::{City, HALF_STREET};
-use crate::field::{RIVALS, grid_place};
+use crate::field::grid_place;
 use crate::ground::KERB_WIDTH;
 use crate::mesh::{Colour, Mesh};
-use crate::track::{STEP, Track};
+use crate::track::{Course, STEP, Track};
 
 const RED: Colour = [0.66, 0.07, 0.05, 1.0];
 const WHITE: Colour = [0.82, 0.81, 0.77, 1.0];
@@ -21,11 +21,12 @@ const KERB_HEIGHT: f32 = 0.055;
 pub fn lay(track: &Track) -> Vec<Mesh> {
     const PIECE: usize = 40;
     let count = track.points.len();
+    let parted = matches!(track.course, Course::Street | Course::Drag);
     let mut pieces: Vec<Mesh> = (0..count.div_ceil(PIECE))
         .map(|piece| {
             let mut mesh = Mesh::default();
             for i in piece * PIECE..((piece + 1) * PIECE).min(count) {
-                if track.city.is_some() && (i / 2) % 3 == 0 {
+                if parted && (i / 2) % 3 == 0 {
                     // Dashes down the middle.
                     let s = i as f32 * STEP;
                     let along = (s, s + STEP);
@@ -90,7 +91,7 @@ fn paint_start(mesh: &mut Mesh, track: &Track) {
         }
     }
     // A box is open at the back.
-    for place in 0..=RIVALS {
+    for place in 0..=track.course.rivals() {
         let (s, middle) = grid_place(track, place);
         let front = s + 2.6;
         let (left, right) = (middle - 1.25, middle + 1.25);

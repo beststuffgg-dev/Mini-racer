@@ -1,14 +1,19 @@
+use racer_core::drag::{Gearbox, Habits};
 use racer_core::field::{Field, grid_place};
 use racer_core::garage::Model;
 use racer_core::scenery::Scenery;
-use racer_core::track::{Course, Season, Track};
+use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::{Car, Controls, DT};
 
 /// A whole race with the player parked at the back.
 fn race(course: Course, seed: u32, season: Season) -> (Vec<Option<f32>>, usize, f32) {
-    let track = Track::circuit(course, seed, season);
+    let track = Track::of(Event {
+        course,
+        seed,
+        season,
+    });
     let scenery = Scenery::generate(&track);
-    let mut field = Field::line_up(&track);
+    let mut field = Field::line_up(&track, Model::RallyHatch);
     let (s, _) = grid_place(&track, field.rivals.len());
     let mut player = Car::on_road(Model::RallyHatch.spec(), &track, s - 8.0);
     player.move_aside(&track, 9.0);
@@ -64,6 +69,75 @@ fn rivals_finish_races_in_every_season() {
             .collect();
         println!("{course:?} {seed} {season:?}: {shown:?} s, {swaps} passes, {furthest:.0} m off");
         assert!(times.iter().all(Option::is_some));
+    }
+}
+
+/// Seconds that a car takes for the quarter mile, driven like this.
+fn sprint(model: Model, season: Season, habits: Habits) -> f32 {
+    let track = Track::strip(3, season);
+    let scenery = Scenery::generate(&track);
+    let (s, side) = grid_place(&track, 1);
+    let mut car = Car::on_road(model.spec(), &track, s);
+    car.move_aside(&track, side);
+    car.gearbox = Some(Gearbox::default());
+    let mut time = -2.0;
+    loop {
+        let since = (time >= 0.0).then_some(time);
+        let controls = habits.drive(&car, &track, side, since);
+        car.step(&controls, &track, &scenery, &mut Vec::new());
+        time += DT;
+        let (s, off) = track.locate(car.pos.x, car.pos.z).unwrap();
+        assert!((off - side).abs() < 1.0, "{off} m off after {time} s");
+        assert!(time < 60.0);
+        if s >= track.finish {
+            println!(
+                "{model:?} {season:?} {habits:?}: {time:.2} s, {:.0} km/h",
+                car.speed() * 3.6
+            );
+            return time;
+        }
+    }
+}
+
+#[test]
+fn good_timing_wins_drag_races() {
+    for model in Model::ALL {
+        for season in [Season::Summer, Season::Winter] {
+            let with = |launch: f32, shift: f32| {
+                let habits = Habits {
+                    launch,
+                    shift,
+                    ..Habits::PERFECT
+                };
+                sprint(model, season, habits)
+            };
+            let best = with(0.6, 0.96);
+            let mut failed = false;
+            for (launch, shift) in [
+                (0.15, 0.96),
+                (0.4, 0.96),
+                (0.8, 0.96),
+                (1.0, 0.96),
+                (0.6, 0.7),
+                (0.6, 1.01),
+            ] {
+                let worse = with(launch, shift);
+                // On snow, a gentle start is no worse.
+                let gentle = season == Season::Winter && launch == 0.4;
+                failed |= worse < best + if gentle { -0.05 } else { 0.03 };
+            }
+            assert!(!failed, "{model:?} {season:?}");
+        }
+    }
+}
+
+#[test]
+fn drag_races_are_close() {
+    for seed in 1..=6 {
+        let (times, _, furthest) = race(Course::Drag, seed, Season::ALL[seed as usize % 4]);
+        println!("drag {seed}: {times:?}");
+        assert!(times.len() == 1 && times[0].is_some());
+        assert!(furthest < 5.0, "{furthest} m off");
     }
 }
 

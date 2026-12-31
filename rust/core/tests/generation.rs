@@ -264,3 +264,26 @@ fn streets_run_between_the_buildings() {
     }
     assert!(corners > 300 * 4, "{corners} corners");
 }
+
+#[test]
+fn drag_strips_are_straight_and_all_but_flat() {
+    for seed in 1..200 {
+        let track = Track::strip(seed, Season::Summer);
+        assert_eq!(track.length(), racer_core::drag::LENGTH);
+        let first = &track.points[0];
+        for pair in track.points.windows(2) {
+            assert_eq!(pair[0].heading, first.heading);
+            let slope = (pair[1].pos.y - pair[0].pos.y).abs() / STEP;
+            assert!(slope < 0.02, "seed {seed}: slope {slope}");
+        }
+        let scenery = Scenery::generate(&track);
+        for point in &track.points {
+            for obstacle in scenery.obstacles_near(point.pos.x, point.pos.z) {
+                let away = obstacle
+                    .centre
+                    .distance(Vec2::new(point.pos.x, point.pos.z));
+                assert!(away - obstacle.radius > point.half_width, "seed {seed}");
+            }
+        }
+    }
+}

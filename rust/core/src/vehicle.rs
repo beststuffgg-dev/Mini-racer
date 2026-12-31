@@ -6,6 +6,7 @@
 
 use glam::{Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 
+use crate::drag::Gearbox;
 use crate::ground::Surface;
 use crate::scenery::{ObstacleKind, Scenery};
 use crate::track::Track;
@@ -30,6 +31,8 @@ pub struct Controls {
     /// Also reverses once the car has stopped.
     pub brake: f32,
     pub handbrake: bool,
+    /// Asks for the next gear, in a car with a gear lever.
+    pub shift: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -260,6 +263,8 @@ pub struct Car {
     pub rpm: f32,
     pub steer_angle: f32,
     pub damage: Damage,
+    /// Set when the driver changes gear, rather than the car.
+    pub gearbox: Option<Gearbox>,
     shift_timer: f32,
     /// Runs from 0 to 1 over and over; a hurt engine misses its start.
     misfire: f32,
@@ -291,6 +296,7 @@ impl Car {
             rpm: 1000.0,
             steer_angle: 0.0,
             damage: Damage::default(),
+            gearbox: None,
             misfire: 0.0,
             shift_timer: 0.0,
             broken: Vec::new(),
@@ -312,6 +318,7 @@ impl Car {
         self.gear = 1;
         self.steer_angle = 0.0;
         self.shift_timer = 0.0;
+        self.gearbox = self.gearbox.as_ref().map(|_| Gearbox::default());
         for wheel in &mut self.wheels {
             wheel.spin = 0.0;
         }
@@ -422,7 +429,7 @@ impl Car {
 
         self.steer(controls.steer, speed);
         self.suspend(track);
-        let drive = self.run_engine(throttle, controls.handbrake);
+        let drive = self.run_engine(throttle, controls.handbrake, controls.shift);
         let force = self.drive_tyres(drive, brake, controls.handbrake);
 
         let mut total = force.0 - Vec3::Y * GRAVITY * self.spec.mass;
@@ -497,7 +504,7 @@ impl Car {
     }
 
     /// Returns the total torque reaching the wheels.
-    fn run_engine(&mut self, throttle: f32, clutch_open: bool) -> f32 {
+    fn run_engine(&mut self, throttle: f32, clutch_open: bool, shift: bool) -> f32 {
         let spec = &self.spec;
         let ratio_of = |gear: i32| {
             spec.final_drive
@@ -514,10 +521,17 @@ impl Car {
         self.shift_timer = (self.shift_timer - DT).max(0.0);
         if self.gear > 0 && self.shift_timer == 0.0 {
             let grounded = self.wheels.iter().any(|w| w.grounded);
-            if self.gear < 6 && road_rpm(self.gear) > spec.redline * 0.93 && grounded {
+            let (up, down) = match &self.gearbox {
+                Some(gearbox) => (shift && !gearbox.is_held(), 0.4),
+                None => (road_rpm(self.gear) > spec.redline * 0.93 && grounded, 0.72),
+            };
+            if self.gear < 6 && up {
+                if let Some(gearbox) = &mut self.gearbox {
+                    gearbox.shifted(self.rpm / spec.redline);
+                }
                 self.gear += 1;
                 self.shift_timer = 0.14;
-            } else if self.gear > 1 && road_rpm(self.gear - 1) < spec.redline * 0.72 {
+            } else if self.gear > 1 && road_rpm(self.gear - 1) < spec.redline * down {
                 self.gear -= 1;
                 self.shift_timer = 0.1;
             }
@@ -527,8 +541,18 @@ impl Car {
         let spin = self.wheels.iter().map(|w| w.spin.abs()).sum::<f32>() / 4.0;
         // The clutch slips at low speed so the engine can pull away.
         let launch = lerp(1000.0, 3400.0, throttle);
-        let target = (spin * ratio * TO_RPM).max(launch).min(spec.redline * 1.02);
-        self.rpm += (target - self.rpm) * (DT * 14.0).min(1.0);
+        let mut target = (spin * ratio * TO_RPM).max(launch).min(spec.redline * 1.02);
+        let mut quickness = 14.0;
+        let mut pull = 1.0;
+        if let Some(gearbox) = &mut self.gearbox {
+            gearbox.step(clutch_open, self.rpm / spec.redline, DT);
+            pull = gearbox.pull();
+            if clutch_open {
+                target = Gearbox::free_revs(throttle, spec.redline);
+                quickness = 3.5;
+            }
+        }
+        self.rpm += (target - self.rpm) * (DT * quickness).min(1.0);
 
         if self.shift_timer > 0.0 || clutch_open || spin * ratio * TO_RPM > spec.redline {
             return 0.0;
@@ -547,13 +571,14 @@ impl Car {
         } else {
             0.0
         };
-        (spec.torque_at(self.rpm) * throttle * power + engine_brake) * ratio * direction
+        (spec.torque_at(self.rpm) * throttle * power * pull + engine_brake) * ratio * direction
     }
 
     /// Spring and tyre forces. Returns the total force and torque on the body.
     fn drive_tyres(&mut self, drive: f32, brake: f32, handbrake: bool) -> (Vec3, Vec3) {
         const WHEEL_INERTIA: f32 = 1.6;
         let spec = self.spec.clone();
+        let let_spin = self.gearbox.as_ref().map_or(0.0, Gearbox::spin);
         let up = self.up();
         let bump_stop = spec.travel;
         let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
@@ -604,11 +629,14 @@ impl Car {
                 let turning = (drift / floor / wheel.surface.peak_slip).abs();
                 let spinning = (wheel.spin * spec.wheel_radius - roll) * drive.signum()
                     / (floor * wheel.surface.peak_slip * 0.7);
-                let allowed = lerp(1.2, 0.35 * spec.wheelspin, smoothstep(0.15, 0.8, turning));
+                let allowed = lerp(1.2, 0.35 * spec.wheelspin, smoothstep(0.15, 0.8, turning))
+                    + 9.0 * let_spin;
                 shaft -= drive * share * smoothstep(allowed * 0.6, allowed * 1.4, spinning);
             }
             let hurt = self.damage.wheels[i];
             let grip = load * wheel.surface.grip * spec.grip * (1.0 - 0.4 * hurt);
+            // Hot, smoking tyres hold badly.
+            let grip = grip * (1.0 - 0.75 * let_spin);
             let peak_long = wheel.surface.peak_slip * 0.7;
 
             let slip_long = (wheel.spin * spec.wheel_radius - roll) / floor / peak_long;

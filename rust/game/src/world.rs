@@ -61,11 +61,18 @@ impl World {
         let shrubs = plants::add_shrubs(&mut root, scenery, season, quality);
         add_gate(&mut root, track, track.start + 4.0, "START");
         match track.course {
-            Course::Stage => add_gate(&mut root, track, track.finish, "FINISH"),
+            Course::Stage | Course::Drag => {
+                add_gate(&mut root, track, track.finish, "FINISH");
+            }
+            Course::Circuit | Course::Offroad | Course::Street => {}
+        }
+        match track.course {
             // Snow lies over the paint.
-            Course::Circuit if season != Season::Winter => add_markings(&mut root, track, &paint),
+            Course::Circuit | Course::Drag if season != Season::Winter => {
+                add_markings(&mut root, track, &paint);
+            }
             Course::Street => add_markings(&mut root, track, &paint),
-            Course::Circuit | Course::Offroad => {}
+            _ => {}
         }
         let signs = add_signs(&mut root, scenery);
         let mirror = track.lake.and_then(|lake| {

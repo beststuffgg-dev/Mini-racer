@@ -312,6 +312,7 @@ impl Menu {
         self.set_text("%PickRace", &format!("{race}, {season}"));
         let rules = match settings.course {
             Course::Stage => "Alone against the clock and your best drive".into(),
+            Course::Drag => "A quarter mile against one rival. You change gear".into(),
             Course::Circuit | Course::Offroad | Course::Street => {
                 format!("{LAPS} laps against {RIVALS} rivals")
             }

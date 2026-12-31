@@ -2,11 +2,12 @@
 
 use glam::Vec3;
 
+use crate::drag::{self, Gearbox, Habits};
 use crate::driver::Driver;
 use crate::garage::Model;
 use crate::rng::Rng;
 use crate::scenery::{ObstacleKind, Scenery};
-use crate::track::Track;
+use crate::track::{Course, Track};
 use crate::vehicle::{Car, Controls, DT, Damage, Impact};
 
 /// Rivals in a circuit race.
@@ -32,12 +33,11 @@ const SOFTNESS: f32 = 0.55;
 /// Where a car starts: distance along the road and metres to the right.
 /// Place 0 is at the front.
 pub fn grid_place(track: &Track, place: usize) -> (f32, f32) {
-    let side = if place.is_multiple_of(2) {
-        -COLUMN
-    } else {
-        COLUMN
-    };
-    (track.start - 5.0 - ROW * place as f32, side)
+    let side = if place.is_multiple_of(2) { -1.0 } else { 1.0 };
+    if track.course == Course::Drag {
+        return (track.start - 3.2, side * drag::LANE);
+    }
+    (track.start - 5.0 - ROW * place as f32, side * COLUMN)
 }
 
 pub struct Rival {
@@ -57,6 +57,8 @@ pub struct Rival {
     /// Seconds from the start to the finish line, once there.
     pub finished: Option<f32>,
     driver: Driver,
+    /// How it times a drag race.
+    habits: Option<Habits>,
     /// The side of the road it likes when nobody is near.
     home: f32,
     stuck_for: f32,
@@ -67,22 +69,34 @@ pub struct Field {
 }
 
 impl Field {
-    /// Lines rivals up in front of the player, who starts last.
-    pub fn line_up(track: &Track) -> Field {
+    /// Lines rivals up in front of the player, who starts last. A drag race is
+    /// between two cars of the `player`'s model.
+    pub fn line_up(track: &Track, player: Model) -> Field {
+        let drag = track.course == Course::Drag;
         let mut rng = Rng::stream(track.seed, 0xF1E1);
-        let rivals = (0..RIVALS)
+        let rivals = (0..track.course.rivals())
             .map(|place| {
                 let (progress, side) = grid_place(track, place);
-                let model = Model::ALL[(place + track.seed as usize) % Model::ALL.len()];
+                let looks = if drag {
+                    track.seed as usize % RIVALS
+                } else {
+                    place
+                };
+                let model = if drag {
+                    player
+                } else {
+                    Model::ALL[(place + track.seed as usize) % Model::ALL.len()]
+                };
                 let mut car = Car::on_road(model.spec(), track, progress);
                 car.move_aside(track, side);
+                car.gearbox = drag.then(Gearbox::default);
                 // The quickest start in front, but not by much.
                 let skill = 0.74 - 0.03 * place as f32 + rng.range(-0.015, 0.015);
                 Rival {
                     model,
-                    name: NAMES[place],
-                    number: NUMBERS[place],
-                    colours: COLOURS[place],
+                    name: NAMES[looks],
+                    number: NUMBERS[looks],
+                    colours: COLOURS[looks],
                     last: car.clone(),
                     car,
                     throttle: 0.0,
@@ -90,6 +104,7 @@ impl Field {
                     progress,
                     finished: None,
                     driver: Driver { skill, lane: side },
+                    habits: drag.then(|| Habits::of_rival(&mut rng)),
                     home: rng.range(-1.4, 1.4),
                     stuck_for: 0.0,
                 }
@@ -185,6 +200,33 @@ impl Rival {
         track: &Track,
         scenery: &Scenery,
     ) {
+        let controls = match self.habits {
+            Some(habits) if self.finished.is_none() => {
+                habits.drive(&self.car, track, self.driver.lane, time)
+            }
+            Some(_) => Controls {
+                throttle: 0.0,
+                brake: 0.5,
+                ..self.driver.drive(&self.car, track)
+            },
+            None => self.race(others, side, time, track),
+        };
+        self.throttle = controls.throttle;
+        self.braking = controls.brake > 0.1;
+        self.car.step(&controls, track, scenery, &mut Vec::new());
+        // Nobody wants to watch rivals break down.
+        self.car.damage = Damage::default();
+        self.keep_going(time, track);
+    }
+
+    /// Finds a way round the others.
+    fn race(
+        &mut self,
+        others: impl Iterator<Item = (f32, f32, f32)>,
+        side: f32,
+        time: Option<f32>,
+        track: &Track,
+    ) -> Controls {
         let speed = self.car.speed();
         // Clip the inside of the corner just ahead.
         let bend = track.at(self.progress + 10.0 + speed * 0.6).curvature;
@@ -226,12 +268,12 @@ impl Rival {
             // An easy lap to cool down.
             controls.throttle = controls.throttle.min(if speed > 14.0 { 0.0 } else { 0.4 });
         }
-        self.throttle = controls.throttle;
-        self.braking = controls.brake > 0.1;
-        self.car.step(&controls, track, scenery, &mut Vec::new());
-        // Nobody wants to watch rivals break down.
-        self.car.damage = Damage::default();
+        controls
+    }
 
+    /// Keeps count of how far it is, and puts it back on the road when stuck.
+    fn keep_going(&mut self, time: Option<f32>, track: &Track) {
+        let speed = self.car.speed();
         let Some(time) = time else {
             return;
         };
@@ -239,7 +281,12 @@ impl Rival {
         let well = place.is_some_and(|(_, side)| side.abs() < 16.0)
             && self.car.up().y > 0.3
             && speed.abs() > 1.5;
-        self.stuck_for = if well { 0.0 } else { self.stuck_for + DT };
+        let parked = self.habits.is_some() && (self.finished.is_some() || time < 3.0);
+        self.stuck_for = if well || parked {
+            0.0
+        } else {
+            self.stuck_for + DT
+        };
         if self.stuck_for > 3.0 {
             self.stuck_for = 0.0;
             self.car.place(track, self.progress);
@@ -270,7 +317,7 @@ mod tests {
     #[test]
     fn orders_everyone_at_the_finish() {
         let track = Track::circuit(Course::Circuit, 1, Season::Summer);
-        let mut field = Field::line_up(&track);
+        let mut field = Field::line_up(&track, Model::RallyHatch);
         for (rival, progress) in field
             .rivals
             .iter_mut()

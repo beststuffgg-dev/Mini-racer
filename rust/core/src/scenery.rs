@@ -327,7 +327,7 @@ impl Scenery {
         // Racing side by side needs somewhere to go wrong.
         let clearance = match track.course {
             Course::Stage => TREE_CLEARANCE,
-            Course::Circuit | Course::Offroad | Course::Street => TREE_CLEARANCE + 4.0,
+            _ => TREE_CLEARANCE + 4.0,
         };
         for (spot, _) in spots_near_road(track, FOREST_DEPTH, TREE_SPACING) {
             let x = spot.x + rng.range(-0.45, 0.45) * TREE_SPACING;

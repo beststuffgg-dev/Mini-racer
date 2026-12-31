@@ -12,6 +12,8 @@ use racer_core::vehicle;
 
 const DEADZONE: f32 = 0.12;
 
+const DRIFT: &str = "race_drift";
+pub const SHIFT: &str = "race_shift";
 pub const RESET: &str = "race_reset";
 pub const CAMERA: &str = "race_camera";
 pub const PAUSE: &str = "race_pause";
@@ -19,6 +21,8 @@ pub const PAUSE: &str = "race_pause";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
     Drift,
+    /// In place of drifting, in a drag race.
+    Shift,
     Reset,
     Camera,
     Pause,
@@ -152,7 +156,8 @@ pub fn register_actions() {
         &[],
         Some((JoyAxis::TRIGGER_LEFT, 1.0)),
     );
-    define("race_drift", &[Key::SPACE], &[JoyButton::A], None);
+    define(DRIFT, &[Key::SPACE], &[JoyButton::A], None);
+    define(SHIFT, &[Key::SPACE, Key::E], &[JoyButton::A], None);
     define(RESET, &[Key::R], &[JoyButton::Y], None);
     define(CAMERA, &[Key::C], &[JoyButton::RIGHT_SHOULDER], None);
     define(PAUSE, &[Key::ESCAPE], &[JoyButton::START], None);
@@ -170,8 +175,9 @@ impl PlayerInput {
     }
 
     /// Places the on-screen controls on a screen of this size, keeping
-    /// `inset` clear at the left and right.
-    pub fn arrange(&mut self, size: Vector2, inset: f32) {
+    /// `inset` clear at the left and right. A driver who changes gear `by_hand`
+    /// gets a large button for it.
+    pub fn arrange(&mut self, size: Vector2, inset: f32, by_hand: bool) {
         let from_right = |x: f32, y: f32| Vector2::new(size.x - inset - x, y);
         let spot = |button, centre, radius| ButtonSpot {
             button,
@@ -179,7 +185,11 @@ impl PlayerInput {
             radius,
         };
         self.layout = vec![
-            spot(TouchButton::Drift, from_right(310.0, size.y - 110.0), 66.0),
+            if by_hand {
+                spot(TouchButton::Shift, from_right(326.0, size.y - 124.0), 84.0)
+            } else {
+                spot(TouchButton::Drift, from_right(310.0, size.y - 110.0), 66.0)
+            },
             spot(TouchButton::Pause, from_right(56.0, 56.0), 34.0),
             spot(TouchButton::Camera, from_right(142.0, 56.0), 34.0),
             spot(TouchButton::Reset, from_right(228.0, 56.0), 34.0),
@@ -287,6 +297,7 @@ impl PlayerInput {
                 throttle: (pedal * 1.35).clamp(0.0, 1.0),
                 brake: (-pedal * 1.2).clamp(0.0, 1.0),
                 handbrake: self.is_touched(TouchButton::Drift),
+                shift: false,
             };
         }
         let input = Input::singleton();
@@ -296,7 +307,8 @@ impl PlayerInput {
             steer: steer.abs().powf(1.4).copysign(steer),
             throttle: input.get_action_strength("race_accelerate"),
             brake: input.get_action_strength("race_brake"),
-            handbrake: input.is_action_pressed("race_drift"),
+            handbrake: input.is_action_pressed(DRIFT),
+            shift: false,
         }
     }
 }

@@ -79,6 +79,7 @@ pub fn course_name(course: Course) -> &'static str {
         Course::Circuit => "Circuit",
         Course::Offroad => "Off-road",
         Course::Street => "Street",
+        Course::Drag => "Drag",
     }
 }
 
@@ -89,6 +90,7 @@ pub fn course_id(course: Course) -> &'static str {
         Course::Circuit => "circuit",
         Course::Offroad => "offroad",
         Course::Street => "street",
+        Course::Drag => "drag",
     }
 }
 
