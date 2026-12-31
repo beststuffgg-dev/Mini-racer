@@ -1,18 +1,19 @@
-//! The main menu, and the menu over a paused or finished stage. They share one
-//! panel and show different rows of it.
+//! The pages shown while nobody drives: the main menu, its settings, and what
+//! covers a paused or finished race.
 
 use godot::classes::control::SizeFlags;
-use godot::classes::{
-    Button, Control, DisplayServer, HBoxContainer, Label, LineEdit, PanelContainer,
-};
+use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit};
+use godot::global::HorizontalAlignment;
 use godot::prelude::*;
+use racer_core::field::RIVALS;
 use racer_core::garage::Model;
-use racer_core::track::{Course, Season};
+use racer_core::track::{Course, LAPS, Season};
 
 use crate::crash::Report;
 use crate::look;
 use crate::race::Race;
-use crate::settings::Settings;
+use crate::results::{Line, Results};
+use crate::settings::{Quality, Settings, course_name, season_name};
 
 /// Something picked from the menu.
 #[derive(Clone, Copy)]
@@ -24,95 +25,136 @@ pub enum Choice {
     Course(Course),
     Car(Model),
     Season(Season),
-    Quality,
-    MotionBlur,
+    /// Open the pages of the race, the car and the settings.
+    PickRace,
+    PickCar,
+    Settings,
+    Quality(Quality),
+    MotionBlur(bool),
+    /// Leave one of those pages.
+    Back,
     CopyReport,
     MainMenu,
     Quit,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Occasion {
-    Title,
+enum Page {
+    Home,
+    Race,
+    Car,
+    Settings,
     Paused,
-    Over,
+    Results,
+}
+
+impl Page {
+    const ALL: [Page; 6] = [
+        Page::Home,
+        Page::Race,
+        Page::Car,
+        Page::Settings,
+        Page::Paused,
+        Page::Results,
+    ];
+
+    /// Its node, and the button to start on.
+    fn nodes(self) -> (&'static str, &'static str) {
+        match self {
+            Page::Home => ("Home", "%Go"),
+            Page::Race => ("Race", "%RaceDone"),
+            Page::Car => ("Car", "%CarDone"),
+            Page::Settings => ("Settings", "%SettingsDone"),
+            Page::Paused => ("Paused", "%Resume"),
+            Page::Results => ("Results", "%Again"),
+        }
+    }
+}
+
+/// Buttons side by side, of which one is chosen.
+type Row<T> = Vec<(T, Gd<Button>)>;
+
+fn mark<T: PartialEq>(row: &mut Row<T>, chosen: &T) {
+    for (value, button) in row {
+        button.set_pressed_no_signal(value == chosen);
+    }
 }
 
 pub struct Menu {
     root: Gd<Control>,
-    panel: Gd<PanelContainer>,
-    logo: Gd<Control>,
-    title: Gd<Label>,
-    details: Gd<Label>,
-    go: Gd<Button>,
-    restart: Gd<Button>,
+    page: Page,
+    /// The page to go back to from one opened on top of it.
+    under: Page,
     code: Gd<LineEdit>,
-    courses: Vec<(Course, Gd<Button>)>,
-    cars: Vec<(Model, Gd<Button>)>,
-    seasons: Vec<(Season, Gd<Button>)>,
-    quality: Gd<Button>,
-    blur: Gd<Button>,
-    /// Copies what is known about a crash.
-    report_button: Gd<Button>,
+    courses: Row<Course>,
+    cars: Row<Model>,
+    seasons: Row<Season>,
+    qualities: Row<Quality>,
+    blur: Row<bool>,
     report: String,
-    main: Gd<Button>,
-    quit: Gd<Button>,
-    /// The button to go back to once a stage has been rebuilt.
+    /// The button to go back to once a road has been rebuilt.
     left_at: Option<Gd<Control>>,
 }
 
 impl Menu {
     pub fn new(root: &Gd<Control>, race: &Gd<Race>) -> Menu {
-        let button = |name: &str, choice: Choice| {
-            let button = root.get_node_as::<Button>(name);
+        let connect = |button: &Gd<Button>, choice: Choice| {
             button
                 .signals()
                 .pressed()
                 .connect_other(race, move |race: &mut Race| race.choose(choice));
-            button
         };
-        button("%NewStage", Choice::NewStage);
-        // The buttons of a row stand in the same order as the choices.
-        let row = |name: &str, choices: Vec<Choice>| -> Vec<Gd<Button>> {
-            let nodes = root.get_node_as::<HBoxContainer>(name).get_children();
-            choices
-                .into_iter()
-                .zip(nodes.iter_shared())
-                .map(|(choice, node)| button(&root.get_path_to(&node).to_string(), choice))
-                .collect()
-        };
+        for (name, choice) in [
+            ("%Go", Choice::Go),
+            ("%NewStage", Choice::NewStage),
+            ("%PickRace", Choice::PickRace),
+            ("%PickCar", Choice::PickCar),
+            ("%RaceDone", Choice::Back),
+            ("%CarDone", Choice::Back),
+            ("%OpenSettings", Choice::Settings),
+            ("%Quit", Choice::Quit),
+            ("%Report", Choice::CopyReport),
+            ("%SettingsDone", Choice::Back),
+            ("%Resume", Choice::Go),
+            ("%Restart", Choice::Restart),
+            ("%PausedSettings", Choice::Settings),
+            ("%Leave", Choice::MainMenu),
+            ("%Again", Choice::Restart),
+            ("%Another", Choice::NewStage),
+            ("%ToMenu", Choice::MainMenu),
+        ] {
+            connect(&root.get_node_as(name), choice);
+        }
         let code = root.get_node_as::<LineEdit>("%Code");
         code.signals()
             .text_submitted()
             .connect_other(race, |race: &mut Race, text| {
                 race.enter_code(&text.to_string());
             });
-        let courses = row("%Courses", Course::ALL.map(Choice::Course).to_vec());
-        let cars = row("%Cars", Model::ALL.map(Choice::Car).to_vec());
-        let seasons = row("%Seasons", Season::ALL.map(Choice::Season).to_vec());
         if let Some(mut theme) = root.get_theme() {
             look::dress(&mut theme);
         }
         Menu {
-            panel: root.get_node_as("Panel"),
-            logo: root.get_node_as("%Logo"),
-            title: root.get_node_as("%Title"),
-            details: root.get_node_as("%Details"),
-            go: button("%Go", Choice::Go),
-            restart: button("%Restart", Choice::Restart),
+            page: Page::Home,
+            under: Page::Home,
             code,
-            courses: Course::ALL.into_iter().zip(courses).collect(),
-            cars: Model::ALL.into_iter().zip(cars).collect(),
-            seasons: Season::ALL.into_iter().zip(seasons).collect(),
-            quality: button("%Quality", Choice::Quality),
-            blur: button("%Blur", Choice::MotionBlur),
-            report_button: button("%Report", Choice::CopyReport),
+            courses: row(root, "%Courses", &Course::ALL, Choice::Course, connect),
+            cars: row(root, "%Cars", &Model::ALL, Choice::Car, connect),
+            seasons: row(root, "%Seasons", &Season::ALL, Choice::Season, connect),
+            qualities: row(root, "%Qualities", &Quality::ALL, Choice::Quality, connect),
+            blur: row(root, "%Blur", &[false, true], Choice::MotionBlur, connect),
             report: String::new(),
-            main: button("%MainMenu", Choice::MainMenu),
-            quit: button("%Quit", Choice::Quit),
             left_at: None,
             root: root.clone(),
         }
+    }
+
+    fn set_text(&self, button: &str, text: &str) {
+        self.root.get_node_as::<Button>(button).set_text(text);
+    }
+
+    fn write(&self, label: &str, text: &str) {
+        self.root.get_node_as::<Label>(label).set_text(text);
     }
 
     pub fn is_open(&self) -> bool {
@@ -127,50 +169,126 @@ impl Menu {
         self.root.set_visible(false);
     }
 
-    pub fn open(&mut self, occasion: Occasion, title: &str, details: &str) {
-        let at_title = occasion == Occasion::Title;
-        self.title.set_text(title);
-        self.details.set_text(details);
-        self.go.set_text(if at_title { "Drive" } else { "Resume" });
-        self.logo.set_visible(at_title);
-        self.report_button.set_visible(false);
-        self.title.set_visible(!at_title);
-        self.go.set_visible(occasion != Occasion::Over);
-        self.restart.set_visible(!at_title);
-        self.main.set_visible(!at_title);
-        self.quit.set_visible(at_title);
-        // Beside the car in the main menu, in the middle otherwise.
-        self.panel.set_h_size_flags(if at_title {
-            SizeFlags::SHRINK_BEGIN
-        } else {
-            SizeFlags::SHRINK_CENTER
-        });
+    fn open(&mut self, page: Page) {
+        self.page = page;
+        for other in Page::ALL {
+            self.root
+                .get_node_as::<Control>(other.nodes().0)
+                .set_visible(other == page);
+        }
         self.root.set_visible(true);
-
-        let first = if occasion == Occasion::Over {
-            &self.restart
-        } else {
-            &self.go
-        };
-        let first = first.clone().upcast::<Control>();
-        self.left_at
-            .take()
-            .filter(|_| at_title)
-            .unwrap_or(first)
+        self.root
+            .get_node_as::<Control>(page.nodes().1)
             .grab_focus();
     }
 
+    /// Whether the page was opened from another.
+    fn is_on_top(&self) -> bool {
+        matches!(self.page, Page::Race | Page::Car | Page::Settings)
+    }
+
+    /// `best` is the best time on this road, if there is one.
+    pub fn open_home(&mut self, name: &str, best: Option<String>) {
+        self.write("%Name", name);
+        self.root
+            .get_node_as::<Control>("%Crash")
+            .set_visible(false);
+        let best = best.map_or("No time set yet".into(), |time| format!("Best {time}"));
+        self.write("%Best", &best);
+        // Most changes build the road again, and end up here.
+        let changing = self.is_on_top() && self.under == Page::Home;
+        let left_at = self.left_at.take();
+        self.open(if changing { self.page } else { Page::Home });
+        if let Some(mut button) = left_at.filter(|button| button.is_visible_in_tree()) {
+            button.grab_focus();
+        }
+    }
+
+    pub fn open_paused(&mut self, name: &str) {
+        self.write("%PausedName", name);
+        self.open(Page::Paused);
+    }
+
+    pub fn open_results(&mut self, results: &Results) {
+        self.write("%ResultsTitle", &results.title);
+        self.write("%Summary", &results.summary);
+        self.fill("%Parts", &results.parts);
+        self.fill("%Order", &results.order);
+        self.open(Page::Results);
+    }
+
+    /// Writes lines into a table of three columns.
+    fn fill(&self, name: &str, lines: &[Line]) {
+        let mut table = self.root.get_node_as::<GridContainer>(name);
+        for mut old in table.get_children().iter_shared() {
+            table.remove_child(&old);
+            old.queue_free();
+        }
+        for line in lines {
+            for (column, cell) in line.cells.iter().enumerate() {
+                let mut label = Label::new_alloc();
+                label.set_text(cell);
+                if column == 2 {
+                    label.set_horizontal_alignment(HorizontalAlignment::RIGHT);
+                }
+                if line.stands_out {
+                    label.add_theme_color_override("font_color", look::ACCENT);
+                }
+                table.add_child(&label);
+            }
+        }
+        table.set_visible(!lines.is_empty());
+    }
+
+    pub fn open_settings(&mut self, note: &str) {
+        self.under = self.page;
+        self.write("%SettingsNote", note);
+        self.root
+            .get_node_as::<Control>("%SettingsNote")
+            .set_visible(!note.is_empty());
+        // Beside the car in the main menu, in the middle otherwise.
+        let (across, down) = if self.under == Page::Home {
+            (SizeFlags::SHRINK_BEGIN, SizeFlags::SHRINK_END)
+        } else {
+            (SizeFlags::SHRINK_CENTER, SizeFlags::SHRINK_CENTER)
+        };
+        let mut page = self.root.get_node_as::<Control>("Settings");
+        page.set_h_size_flags(across);
+        page.set_v_size_flags(down);
+        self.open(Page::Settings);
+    }
+
+    pub fn open_race(&mut self) {
+        self.under = Page::Home;
+        self.open(Page::Race);
+    }
+
+    pub fn open_car(&mut self) {
+        self.under = Page::Home;
+        self.open(Page::Car);
+    }
+
+    /// Leaves a page opened from another. Tells whether there was one.
+    pub fn back(&mut self) -> bool {
+        let there = self.is_on_top();
+        if there {
+            self.open(self.under);
+        }
+        there
+    }
+
     pub fn tell_of_crash(&mut self, crash: Report) {
-        self.details.set_text(&crash.message);
-        self.report_button.set_visible(crash.android.is_some());
+        self.write("%CrashText", &crash.message);
+        self.root
+            .get_node_as::<Control>("%Report")
+            .set_visible(crash.android.is_some());
         self.report = crash.android.unwrap_or_default();
-        // There is no room for everything.
-        self.logo.set_visible(false);
+        self.root.get_node_as::<Control>("%Crash").set_visible(true);
     }
 
     pub fn copy_report(&mut self) {
         DisplayServer::singleton().clipboard_set(&self.report);
-        self.report_button.set_text("Copied, ready to paste");
+        self.set_text("%Report", "Copied, ready to paste");
     }
 
     pub fn show_code(&mut self, code: &str) {
@@ -178,23 +296,61 @@ impl Menu {
     }
 
     pub fn refuse_code(&mut self) {
-        self.details.set_text("No race has that code");
+        self.write("%Best", "No race has that code");
         self.code.select_all();
     }
 
     pub fn show_settings(&mut self, settings: &Settings) {
-        for (course, button) in &mut self.courses {
-            button.set_pressed_no_signal(*course == settings.course);
-        }
-        for (car, button) in &mut self.cars {
-            button.set_pressed_no_signal(*car == settings.car);
-        }
-        for (season, button) in &mut self.seasons {
-            button.set_pressed_no_signal(*season == settings.season);
-        }
-        self.quality
-            .set_text(&format!("Graphics: {}", settings.quality.name()));
-        let blur = if settings.motion_blur { "on" } else { "off" };
-        self.blur.set_text(&format!("Motion blur: {blur}"));
+        mark(&mut self.courses, &settings.course);
+        mark(&mut self.cars, &settings.car);
+        mark(&mut self.seasons, &settings.season);
+        mark(&mut self.qualities, &settings.quality);
+        mark(&mut self.blur, &settings.motion_blur);
+
+        let race = course_name(settings.course);
+        let season = season_name(settings.season);
+        self.set_text("%PickRace", &format!("{race}, {season}"));
+        let rules = match settings.course {
+            Course::Stage => "Alone against the clock and your best drive".into(),
+            Course::Circuit | Course::Offroad => format!("{LAPS} laps against {RIVALS} rivals"),
+        };
+        self.write("%Rules", &rules);
+
+        let car = match settings.car {
+            Model::RallyHatch => "Rally hatch",
+            Model::MuscleCoupe => "Muscle car",
+        };
+        self.set_text("%PickCar", car);
+        self.write("%CarName", car);
+        let spec = settings.car.spec();
+        let drive = if spec.front_drive > 0.0 {
+            "Four-wheel drive"
+        } else {
+            "Rear-wheel drive"
+        };
+        self.write(
+            "%CarFacts",
+            &format!("{drive}, {:.0} hp, {:.0} kg", spec.horsepower(), spec.mass),
+        );
     }
+}
+
+/// Finds the buttons of a row, which stand in the same order as `values`.
+fn row<T: Copy>(
+    root: &Gd<Control>,
+    name: &str,
+    values: &[T],
+    choice: impl Fn(T) -> Choice,
+    connect: impl Fn(&Gd<Button>, Choice),
+) -> Row<T> {
+    let nodes = root.get_node_as::<Control>(name).get_children();
+    values
+        .iter()
+        .zip(nodes.iter_shared())
+        .map(|(value, node)| {
+            let button = node.cast::<Button>();
+            connect(&button, choice(*value));
+            (*value, button)
+        })
+        .collect()
 }

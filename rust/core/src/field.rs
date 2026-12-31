@@ -11,6 +11,7 @@ use crate::vehicle::{Car, Controls, DT, Damage, Impact};
 
 /// Rivals in a circuit race.
 pub const RIVALS: usize = 5;
+const NAMES: [&str; RIVALS] = ["Blue", "Yellow", "Green", "Red", "Grey"];
 /// Body and stripes of each.
 const COLOURS: [([f32; 3], [f32; 3]); RIVALS] = [
     ([0.07, 0.2, 0.5], [0.95, 0.75, 0.15]),
@@ -41,6 +42,8 @@ pub fn grid_place(track: &Track, place: usize) -> (f32, f32) {
 
 pub struct Rival {
     pub model: Model,
+    /// The colour of its body.
+    pub name: &'static str,
     /// On its doors. No two have the same.
     pub number: u8,
     /// Body and stripes.
@@ -77,6 +80,7 @@ impl Field {
                 let skill = 0.74 - 0.03 * place as f32 + rng.range(-0.015, 0.015);
                 Rival {
                     model,
+                    name: NAMES[place],
                     number: NUMBERS[place],
                     colours: COLOURS[place],
                     last: car.clone(),
@@ -154,6 +158,21 @@ impl Field {
     pub fn place(&self, progress: f32) -> usize {
         let ahead = |rival: &&Rival| rival.finished.is_some() || rival.progress > progress;
         1 + self.rivals.iter().filter(ahead).count()
+    }
+
+    /// Everyone from first to last, at the moment that the player reaches the
+    /// finish. The player is `None`.
+    pub fn order(&self) -> Vec<Option<&Rival>> {
+        let mut rivals: Vec<&Rival> = self.rivals.iter().collect();
+        rivals.sort_by(|a, b| {
+            let time = |rival: &Rival| rival.finished.unwrap_or(f32::MAX);
+            let by_time = time(a).total_cmp(&time(b));
+            by_time.then(b.progress.total_cmp(&a.progress))
+        });
+        let home = rivals.iter().filter(|r| r.finished.is_some()).count();
+        let mut order: Vec<Option<&Rival>> = rivals.into_iter().map(Some).collect();
+        order.insert(home, None);
+        order
     }
 }
 
@@ -240,5 +259,33 @@ impl Car {
         self.pos += self.rot * Vec3::X * side;
         let height = track.height(self.pos.x, self.pos.z);
         self.pos.y = height + self.spec.com_height + 0.03;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::track::{Course, Season};
+
+    #[test]
+    fn orders_everyone_at_the_finish() {
+        let track = Track::circuit(Course::Circuit, 1, Season::Summer);
+        let mut field = Field::line_up(&track);
+        for (rival, progress) in field
+            .rivals
+            .iter_mut()
+            .zip([900.0, 800.0, 950.0, 990.0, 700.0])
+        {
+            rival.progress = progress;
+        }
+        field.rivals[1].finished = Some(98.0);
+        field.rivals[4].finished = Some(97.0);
+        let names: Vec<&str> = field
+            .order()
+            .iter()
+            .map(|rival| rival.map_or("You", |rival| rival.name))
+            .collect();
+        assert_eq!(names, ["Grey", "Yellow", "You", "Red", "Green", "Blue"]);
+        assert_eq!(field.place(1000.0), 3);
     }
 }

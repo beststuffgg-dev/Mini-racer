@@ -2,7 +2,7 @@
 
 A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
 
-The project is in milestone 3: rally stages against the clock and your own ghost, and circuit and off-road races against five rivals, on randomly generated roads in all four seasons. Every race has a five-letter code, shown in the menu, that can be shared and typed in. Street and drag racing come next.
+The project is in milestone 3: rally stages against the clock and your own ghost, and circuit and off-road races against five rivals, on randomly generated roads in all four seasons. Every race has a five-letter code, shown under Race in the menu, that can be shared and typed in. Street and drag racing come next.
 
 ## Controls
 

@@ -9,38 +9,27 @@ use godot::classes::{
 use godot::prelude::*;
 use racer_core::code;
 use racer_core::driver::Driver;
-use racer_core::field::{Field, grid_place};
-use racer_core::ghost::Ghost;
-use racer_core::glam::Vec3;
 use racer_core::rng::Rng;
-use racer_core::scenery::{ObstacleKind, Scenery};
 use racer_core::sound;
-use racer_core::track::{Course, Event, LAPS, Season, Track};
-use racer_core::vehicle::{Car, Controls, DT, Damage, Impact};
+use racer_core::track::{Event, LAPS};
+use racer_core::vehicle::{Controls, DT, Damage};
 
 use crate::camera::{Rig, Shot};
-use crate::car_view::CarView;
 use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
 use crate::crash::Lookout;
 use crate::effects::MotionBlur;
-use crate::ghost_view::GhostView;
 use crate::hud::{Hud, HudState, Lamps, Standing};
-use crate::menu::{Choice, Menu, Occasion};
+use crate::menu::{Choice, Menu};
 use crate::pace::{self, Pace, Watch};
-use crate::records::{self, Times, format_time};
-use crate::rivals::RivalViews;
-use crate::settings::{Quality, Settings};
+use crate::records::{self, format_time};
+use crate::results::Results;
+use crate::settings::{Quality, Settings, course_name};
+use crate::stage::{Stage, Turn};
 use crate::switches::Switches;
-use crate::trail::Trails;
-use crate::world::World;
 
 /// A moment to look around, and then three beeps a second apart.
 const COUNTDOWN: f32 = 3.8;
-const SPLITS: usize = 3;
-const SPLIT_SHOWN_FOR: f32 = 4.0;
-/// Jumping further ahead than this means cutting across the stage.
-const LONGEST_CUT: f32 = 70.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
@@ -55,46 +44,6 @@ enum Phase {
     Countdown(f32),
     Racing,
     Finished,
-}
-
-fn ordinal(place: usize) -> String {
-    let ending = match place {
-        1 => "st",
-        2 => "nd",
-        3 => "rd",
-        _ => "th",
-    };
-    format!("{place}{ending}")
-}
-
-/// Everything belonging to the stage being driven.
-struct Stage {
-    track: Track,
-    scenery: Scenery,
-    world: World,
-    car: Car,
-    last_car: Car,
-    view: CarView,
-    trails: Trails,
-    /// The best drive here so far, on show.
-    ghost: Option<GhostView>,
-    /// Those raced against, on circuits.
-    field: Option<(Field, RivalViews)>,
-    /// This drive.
-    recording: Ghost,
-    /// Where the car starts: distance along the road and metres to the right.
-    start: (f32, f32),
-    /// Among the rivals, 1 being first.
-    place: usize,
-    time: f32,
-    /// How long the engine has been broken.
-    dead_for: f32,
-    progress: f32,
-    splits: Times,
-    best: Times,
-    split_shown: Option<(f32, f32)>,
-    /// How long the car has been off the course or on its roof.
-    stuck_for: f32,
 }
 
 #[derive(GodotClass)]
@@ -191,7 +140,7 @@ impl INode3D for Race {
     fn input(&mut self, event: Gd<InputEvent>) {
         let touched = self.input.handle(&event);
         if self.menu().is_open() {
-            if event.is_action_pressed(controls::PAUSE) && self.paused {
+            if event.is_action_pressed(controls::PAUSE) && !self.menu().back() && self.paused {
                 self.set_paused(false);
             }
             return;
@@ -218,7 +167,9 @@ impl INode3D for Race {
             self.lookout.all_well();
         }
         if self.phase == Phase::Title && what == Node3DNotification::WM_GO_BACK_REQUEST {
-            self.choose(Choice::Quit);
+            if !self.menu().back() {
+                self.choose(Choice::Quit);
+            }
         } else if leaving.contains(&what)
             && matches!(self.phase, Phase::Racing | Phase::Countdown(_))
         {
@@ -281,15 +232,30 @@ impl Race {
             Choice::Course(course) => self.change(|settings| settings.course = course),
             Choice::Car(car) => self.change(|settings| settings.car = car),
             Choice::Season(season) => self.change(|settings| settings.season = season),
-            Choice::Quality => {
-                self.settings.quality = self.settings.quality.next();
-                self.pace = Pace::new();
-                self.settings_changed();
-                self.load(self.seed);
+            Choice::PickRace => self.menu().open_race(),
+            Choice::PickCar => self.menu().open_car(),
+            Choice::Settings => {
+                let note = if self.at_title {
+                    String::new()
+                } else {
+                    format!(
+                        "{:.0} fps at {:.0}% resolution. Changing graphics starts the race again.",
+                        self.pace.fps,
+                        self.render_scale() * 100.0
+                    )
+                };
+                self.menu().open_settings(&note);
             }
-            Choice::MotionBlur => {
-                self.settings.motion_blur = !self.settings.motion_blur;
+            Choice::Quality(quality) => {
+                self.pace = Pace::new();
+                self.change(|settings| settings.quality = quality);
+            }
+            Choice::MotionBlur(on) => {
+                self.settings.motion_blur = on;
                 self.settings_changed();
+            }
+            Choice::Back => {
+                self.menu().back();
             }
             Choice::CopyReport => self.menu().copy_report(),
             Choice::MainMenu => {
@@ -342,83 +308,18 @@ impl Race {
         self.hud.set_visible(false);
         self.paused = false;
         if let Some(mut stage) = self.stage.take() {
-            stage.world.root.queue_free();
-            stage.view.root.queue_free();
-            stage.trails.root.queue_free();
-            stage.view.debris().clone().queue_free();
-            if let Some(ghost) = &mut stage.ghost {
-                ghost.root.queue_free();
-            }
-            if let Some((_, rivals)) = &mut stage.field {
-                rivals.root.queue_free();
-            }
+            stage.root.queue_free();
         }
         self.phase = Phase::Loading(3);
     }
 
     fn start_stage(&mut self) {
-        let Settings {
-            car: model,
-            season,
-            quality,
-            ..
-        } = self.settings;
         self.apply_quality();
         let began = std::time::Instant::now();
-        let event = self.event();
-        let track = Track::of(event);
-        let scenery = Scenery::generate(&track);
-        let world = World::build(&track, &scenery, quality);
-        let field = event.course.goes_round().then(|| Field::line_up(&track));
-        let (grid, side) = field.as_ref().map_or((track.start, 0.0), |field| {
-            grid_place(&track, field.rivals.len())
-        });
-        let start = self.switches.start_at.unwrap_or(grid);
-        let mut car = Car::on_road(model.spec(), &track, start);
-        car.move_aside(&track, side);
-        let view = CarView::build(model, season, quality);
-        let trails = Trails::new(season, quality);
-        self.base_mut().add_child(&trails.root);
-        self.base_mut().add_child(&world.root);
-        self.base_mut().add_child(view.debris());
-        self.base_mut().add_child(&view.root);
-
-        let ghost = records::ghost(event, model)
-            .filter(|_| field.is_none())
-            .map(|ghost| GhostView::build(ghost, &model.shape(), &car));
-        if let Some(ghost) = &ghost {
-            self.base_mut().add_child(&ghost.root);
-        }
-        let field = field.map(|field| {
-            let views = RivalViews::build(&field, season);
-            self.base_mut().add_child(&views.root);
-            (field, views)
-        });
-
-        self.rig.heading = car.forward();
-        self.stage = Some(Stage {
-            best: records::best(event, model),
-            progress: start,
-            last_car: car.clone(),
-            track,
-            scenery,
-            world,
-            car,
-            view,
-            trails,
-            ghost,
-            place: field
-                .as_ref()
-                .map_or(1, |(field, _)| field.rivals.len() + 1),
-            field,
-            start: (start, side),
-            recording: Ghost::default(),
-            time: 0.0,
-            dead_for: 0.0,
-            splits: Times::default(),
-            split_shown: None,
-            stuck_for: 0.0,
-        });
+        let stage = Stage::build(self.event(), &self.settings, self.switches.start_at);
+        self.base_mut().add_child(&stage.root);
+        self.rig.heading = stage.car.forward();
+        self.stage = Some(stage);
         if self.switches.stats {
             godot_print!("Stage made in {} ms", began.elapsed().as_millis());
         }
@@ -431,68 +332,17 @@ impl Race {
         let Some(stage) = &mut self.stage else {
             return;
         };
-        let track = &stage.track;
-        let (start, side) = stage.start;
-        let up = Vec3::Y * 2.0;
-        // From where to where to look, for each kind of thing.
-        let behind = |s: f32| (track.at(s - 7.0).pos + up, track.at(s + 6.0).pos);
-        let mut views = vec![behind(start), behind(track.finish - 15.0)];
-        if let Some(sign) = stage.scenery.signs.first() {
-            let front = Vec3::new(sign.turn.sin(), 0.0, sign.turn.cos());
-            views.push((sign.pos + front * 9.0 + up, sign.pos));
-        }
-        if let Some(lake) = track.lake {
-            let centre = Vec3::new(lake.centre.x, lake.level, lake.centre.y);
-            let nearest = track
-                .points
-                .iter()
-                .min_by(|a, b| {
-                    let away = |p: Vec3| p.distance_squared(centre);
-                    away(a.pos).total_cmp(&away(b.pos))
-                })
-                .map_or(centre, |p| p.pos);
-            views.push((nearest + up, centre));
-        }
-        if self.lookout.careful() {
-            views.clear();
-        }
-        let Some((eye, target)) = views.get(frame / FRAMES_EACH).copied() else {
-            stage.car.place(track, start);
-            stage.car.move_aside(track, side);
-            stage.last_car = stage.car.clone();
-            stage.trails.clear();
-            stage.view.rehearse(false);
+        let sights = if self.lookout.careful() {
+            Vec::new()
+        } else {
+            stage.sights()
+        };
+        let Some((eye, target)) = sights.get(frame / FRAMES_EACH).copied() else {
+            stage.line_up();
             self.begin();
             return;
         };
-        // Creeping along leaves tyre tracks to draw. They need the step, which
-        // is what puts the wheels on the ground.
-        let still = Controls::default();
-        stage.car.place(track, start + frame as f32 * 0.6);
-        for _ in 0..12 {
-            stage
-                .car
-                .step(&still, track, &stage.scenery, &mut Vec::new());
-        }
-        stage.last_car = stage.car.clone();
-        stage.view.update(
-            &stage.car,
-            &stage.car,
-            0.0,
-            &stage.track,
-            still.throttle,
-            false,
-            DT,
-        );
-        stage.view.mute();
-        stage.view.rehearse(true);
-        stage.trails.update(&stage.car, &stage.track);
-        if let Some(ghost) = &mut stage.ghost {
-            ghost.rehearse(&stage.car);
-        }
-        if let Some((field, rivals)) = &mut stage.field {
-            rivals.update(field, 1.0);
-        }
+        stage.rehearse(frame);
         self.camera
             .look_at_from_position(vector(eye), vector(target));
         self.update_effects(DT);
@@ -521,11 +371,10 @@ impl Race {
         if self.at_title {
             self.phase = Phase::Title;
             let best = records::best(self.event(), self.settings.car).total();
-            let best = best.map_or(String::new(), |t| format!("   Best {}", format_time(t)));
-            let details = format!("{}{best}", self.name());
+            let name = self.name();
             let crash = self.lookout.report();
             self.lookout.step("showing the menu");
-            self.menu().open(Occasion::Title, "", &details);
+            self.menu().open_home(&name, best.map(format_time));
             if let Some(crash) = crash {
                 self.menu().tell_of_crash(crash);
             }
@@ -535,11 +384,7 @@ impl Race {
     }
 
     fn name(&self) -> String {
-        let kind = match self.settings.course {
-            Course::Stage => "Stage",
-            Course::Circuit => "Circuit",
-            Course::Offroad => "Off-road",
-        };
+        let kind = course_name(self.settings.course);
         format!("{kind} {}", self.seed)
     }
 
@@ -613,147 +458,43 @@ impl Race {
         }
     }
 
-    /// One physics step, plus the rules that depend on it.
+    /// One physics step, plus what comes of it.
     fn step(&mut self, controls: &Controls) {
-        let racing = self.phase == Phase::Racing;
         let Some(stage) = &mut self.stage else {
             return;
         };
-        let mut impacts: Vec<Impact> = Vec::new();
-        stage.last_car = stage.car.clone();
-        stage
-            .car
-            .step(controls, &stage.track, &stage.scenery, &mut impacts);
-        if let Some((field, _)) = &mut stage.field {
-            let under_way = matches!(self.phase, Phase::Racing | Phase::Finished);
-            field.step(
-                &mut stage.car,
-                stage.progress,
-                under_way.then_some(stage.time),
-                &stage.track,
-                &stage.scenery,
-                &mut impacts,
-            );
+        let under_way = matches!(self.phase, Phase::Racing | Phase::Finished);
+        let hit = stage.drive(controls, under_way);
+        self.rig.shake = self.rig.shake.max(hit.sqrt() * 0.5);
+        if self.phase != Phase::Racing {
+            return;
         }
-
-        for impact in &impacts {
-            stage.view.take_hit(impact, &stage.car);
-            self.rig.shake = self.rig.shake.max(impact.severity().sqrt() * 0.5);
-            match impact.struck {
-                ObstacleKind::Solid => {}
-                ObstacleKind::Sign(index) => {
-                    let sign = stage.world.signs[index].clone();
-                    let velocity = stage.car.vel * 0.8 + Vec3::Y * 4.0;
-                    stage.view.throw(sign.upcast(), Vec3::Y * 0.9, velocity);
+        match stage.judge() {
+            None => {}
+            Some(Turn::Lost) => self.put_back_on_road(),
+            Some(Turn::EngineDied) => self.finish(&Results::broken_down()),
+            Some(Turn::Finished) => {
+                let results = Results::of(stage);
+                if stage.best.total().is_none_or(|best| stage.time < best) && !self.switches.demo {
+                    records::save(stage.event, stage.model, &stage.splits, &stage.recording);
                 }
-                ObstacleKind::Bush(index) => stage.world.shrubs.flatten(index),
-            }
-        }
-        if !racing {
-            return;
-        }
-
-        stage.recording.record(stage.time, &stage.car);
-        stage.time += DT;
-        if stage.car.damage.engine_dead() {
-            stage.dead_for += DT;
-            if stage.dead_for > 2.5 {
-                self.phase = Phase::Finished;
-                self.open_menu(Occasion::Over, "Engine failed", "Out of the race");
-                return;
-            }
-        }
-        let car = &stage.car;
-        let place = stage
-            .track
-            .locate(car.pos.x, car.pos.z)
-            .map(|(s, side)| (stage.track.carry_on(stage.progress, s), side));
-        let on_course = place.is_some_and(|(_, side)| side.abs() < 18.0) && car.up().y > 0.25;
-        // Playing on the ice is fine; driving into the water is not.
-        let on_lake = stage
-            .track
-            .lake
-            .is_some_and(|lake| lake.outside(car.pos.x, car.pos.z) < 0.0);
-        let (sunk, on_ice) = match self.settings.season {
-            Season::Spring | Season::Summer | Season::Autumn => {
-                let level = stage.track.lake.map_or(f32::MIN, |lake| lake.level);
-                (on_lake && car.pos.y < level + 0.1, false)
-            }
-            Season::Winter => (false, on_lake && car.up().y > 0.25),
-        };
-        stage.stuck_for = if on_course || on_ice {
-            0.0
-        } else {
-            stage.stuck_for + DT
-        };
-        let cut = place.is_some_and(|(s, _)| s > stage.progress + LONGEST_CUT);
-        if let Some((s, _)) = place.filter(|_| on_course && !cut) {
-            stage.progress = s;
-        }
-        if cut || sunk || stage.stuck_for > 2.5 {
-            self.put_back_on_road();
-            return;
-        }
-
-        if let Some((field, _)) = &stage.field {
-            stage.place = field.place(stage.progress);
-        }
-
-        let done = stage.splits.0.len();
-        let gate = stage.track.start + stage.track.length() * (done + 1) as f32 / SPLITS as f32;
-        if stage.progress >= gate {
-            stage.splits.0.push(stage.time);
-            if let Some(best) = stage.best.0.get(done) {
-                stage.split_shown = Some((stage.time - best, stage.time + SPLIT_SHOWN_FOR));
-            }
-            if done + 1 == SPLITS {
-                self.finish();
+                let time = format_time(stage.time);
+                godot_print!("{} finished in {time}", self.name());
+                self.finish(&results);
             }
         }
     }
 
-    fn finish(&mut self) {
+    fn finish(&mut self, results: &Results) {
         self.phase = Phase::Finished;
-        let Some(stage) = &self.stage else {
-            return;
-        };
-        let (time, best) = (stage.time, stage.best.total());
-        let place = stage
-            .field
-            .as_ref()
-            .map(|(field, _)| (stage.place, field.rivals.len() + 1));
-        godot_print!("{} finished in {}", self.name(), format_time(time));
-        let details = match best {
-            Some(best) if time >= best => {
-                format!("Best {}   +{:.1} s", format_time(best), time - best)
-            }
-            Some(best) => format!("New best, by {:.1} s", best - time),
-            None => "First time here".into(),
-        };
-        if best.is_none_or(|best| time < best) && !self.switches.demo {
-            records::save(
-                self.event(),
-                self.settings.car,
-                &stage.splits,
-                &stage.recording,
-            );
-        }
-        let time = format_time(time);
-        let (title, details) = match place {
-            Some((place, cars)) => (
-                format!("{} of {cars}", ordinal(place)),
-                format!("{time}   {details}"),
-            ),
-            None => (format!("Finish {time}"), details),
-        };
-        self.open_menu(Occasion::Over, &title, &details);
+        self.hud.set_visible(false);
+        self.input.let_go_of_all();
+        self.menu().open_results(results);
     }
 
     fn put_back_on_road(&mut self) {
         if let Some(stage) = &mut self.stage {
-            stage.car.place(&stage.track, stage.progress);
-            stage.last_car = stage.car.clone();
-            stage.stuck_for = 0.0;
+            stage.put_back_on_road();
             self.rig.heading = stage.car.forward();
         }
         if let Some(blur) = &mut self.blur {
@@ -766,26 +507,14 @@ impl Race {
         self.hud.set_visible(!paused);
         if paused {
             if let Some(stage) = &mut self.stage {
-                stage.view.mute();
-                if let Some((_, rivals)) = &mut stage.field {
-                    rivals.mute();
-                }
+                stage.mute();
             }
-            let title = self.name();
-            let details = format!(
-                "Paused   {:.0} fps at {:.0}% resolution",
-                self.pace.fps,
-                self.render_scale() * 100.0
-            );
-            self.open_menu(Occasion::Paused, &title, &details);
+            let name = self.name();
+            self.input.let_go_of_all();
+            self.menu().open_paused(&name);
         } else {
             self.menu().close();
         }
-    }
-
-    fn open_menu(&mut self, occasion: Occasion, title: &str, details: &str) {
-        self.input.let_go_of_all();
-        self.menu().open(occasion, title, details);
     }
 
     fn settings_changed(&mut self) {
@@ -826,33 +555,12 @@ impl Race {
         let Some(stage) = &mut self.stage else {
             return;
         };
-        let braking = if stage.car.gear < 0 {
-            controls.throttle > 0.1
-        } else {
-            controls.brake > 0.1 || controls.handbrake
+        let ghost_time = match self.phase {
+            Phase::Countdown(_) => Some(stage.time),
+            Phase::Racing => Some(stage.time + self.unspent),
+            _ => None,
         };
-        stage.view.update(
-            &stage.last_car,
-            &stage.car,
-            blend,
-            &stage.track,
-            controls.throttle,
-            braking,
-            delta,
-        );
-        stage.trails.update(&stage.car, &stage.track);
-        if let Some((field, rivals)) = &mut stage.field {
-            rivals.update(field, blend);
-        }
-        if let Some(ghost) = &mut stage.ghost {
-            let shown = matches!(self.phase, Phase::Countdown(_) | Phase::Racing);
-            let since = if self.phase == Phase::Racing {
-                self.unspent
-            } else {
-                0.0
-            };
-            ghost.update(stage.time + since, shown);
-        }
+        stage.show(controls, blend, ghost_time, delta);
         self.move_camera(blend, delta);
         self.update_effects(delta);
         if self.phase != Phase::Title {
@@ -933,12 +641,6 @@ impl Race {
         let Some(stage) = &mut self.stage else {
             return;
         };
-        if stage
-            .split_shown
-            .is_some_and(|(_, until)| stage.time > until)
-        {
-            stage.split_shown = None;
-        }
         let lamps = match self.phase {
             Phase::Countdown(left) => Some(Lamps::Counting(lamps_lit(left))),
             Phase::Racing if stage.time < 1.0 => Some(Lamps::Go),
@@ -977,7 +679,7 @@ impl Race {
             finish: stage.track.finish,
             time: stage.time,
             best: stage.best.total(),
-            split: stage.split_shown.map(|(difference, _)| difference),
+            split: stage.split(),
             speed_kmh: stage.car.speed() * 3.6,
             gear: stage.car.gear,
             revs: stage.car.rpm / stage.car.spec.redline,

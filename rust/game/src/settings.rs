@@ -15,7 +15,7 @@ pub enum Quality {
 }
 
 impl Quality {
-    const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
+    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
 
     /// Phones use Godot's lighter renderer, which cannot do everything.
     pub fn desktop_renderer() -> bool {
@@ -36,10 +36,6 @@ impl Quality {
             Quality::Medium => "medium",
             Quality::High => "high",
         }
-    }
-
-    pub fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % Self::ALL.len()]
     }
 
     /// Share of the screen's resolution that the scene is drawn at.
@@ -73,6 +69,15 @@ pub fn season_name(season: Season) -> &'static str {
         Season::Summer => "summer",
         Season::Autumn => "autumn",
         Season::Winter => "winter",
+    }
+}
+
+/// As the player reads it.
+pub fn course_name(course: Course) -> &'static str {
+    match course {
+        Course::Stage => "Rally",
+        Course::Circuit => "Circuit",
+        Course::Offroad => "Off-road",
     }
 }
 

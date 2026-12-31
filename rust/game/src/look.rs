@@ -1,7 +1,7 @@
 //! The smoked glass and gold that every panel and button is made of.
 
 use godot::builtin::Side;
-use godot::classes::{ImageTexture, StyleBoxTexture, Theme};
+use godot::classes::{ImageTexture, StyleBoxEmpty, StyleBoxTexture, Theme};
 use godot::prelude::*;
 use racer_core::glam::Vec2;
 use racer_core::glass::{Glass, MARGIN};
@@ -70,9 +70,15 @@ pub fn style(glass: &Glass, inside: Vector2) -> Gd<StyleBoxTexture> {
     style
 }
 
+/// Above and below the text of a button. Makes for 48 dp or more on a phone.
+const ROOM: f32 = 24.0;
+/// Between the edge of a groove and the choices in it.
+const GROOVE: f32 = 5.0;
+const CHOICE_ROOM: Vector2 = Vector2::new(10.0, ROOM);
+
 /// Gives the menus their glass.
 pub fn dress(theme: &mut Gd<Theme>) {
-    let panel = stretchy(30.0, SMOKE, 0.8);
+    let panel = stretchy(30.0, SMOKE, 0.84);
     theme.set_stylebox(
         "panel",
         "PanelContainer",
@@ -84,6 +90,21 @@ pub fn dress(theme: &mut Gd<Theme>) {
     };
     let warm = [0.3, 0.24, 0.18];
     let button = pill(warm, 0.5);
+    // The groove that a row of choices sits in.
+    let groove = pill([0.03, 0.025, 0.02], 0.7);
+    theme.set_stylebox("panel", "Choices", &style(&groove, Vector2::splat(GROOVE)));
+    let mut empty = StyleBoxEmpty::new_gd();
+    for (side, room) in [
+        (Side::LEFT, CHOICE_ROOM.x),
+        (Side::RIGHT, CHOICE_ROOM.x),
+        (Side::TOP, CHOICE_ROOM.y),
+        (Side::BOTTOM, CHOICE_ROOM.y),
+    ] {
+        empty.set_content_margin(side, room);
+    }
+    for state in ["normal", "hover"] {
+        theme.set_stylebox(state, "Choice", &empty);
+    }
     let ringed = Glass {
         rim: 0.9,
         ..pill([0.34, 0.22, 0.08], 0.7)
@@ -92,15 +113,18 @@ pub fn dress(theme: &mut Gd<Theme>) {
         ("Button", "normal", button),
         ("Button", "hover", pill([0.44, 0.35, 0.25], 0.65)),
         ("Button", "pressed", pill([0.03, 0.025, 0.02], 0.75)),
-        ("Choice", "normal", button),
         ("Choice", "pressed", ringed),
         ("Choice", "hover_pressed", ringed),
         ("Main", "normal", pill(GOLD, 0.95)),
         ("Main", "hover", pill([1.0, 0.75, 0.36], 0.96)),
         ("Main", "pressed", pill([0.78, 0.5, 0.15], 0.96)),
     ] {
-        let sideways = if kind == "Choice" { 8.0 } else { 22.0 };
-        let style = style(&glass, Vector2::new(sideways, 10.0));
+        let inside = if kind == "Choice" {
+            CHOICE_ROOM
+        } else {
+            Vector2::new(24.0, ROOM)
+        };
+        let style = style(&glass, inside);
         theme.set_stylebox(state, kind, &style);
     }
     for (state, rim) in [("normal", 0.0), ("focus", 0.9)] {
@@ -108,7 +132,7 @@ pub fn dress(theme: &mut Gd<Theme>) {
             rim,
             ..pill([0.03, 0.025, 0.02], 0.7)
         };
-        let style = style(&glass, Vector2::new(18.0, 10.0));
+        let style = style(&glass, Vector2::new(18.0, ROOM));
         theme.set_stylebox(state, "LineEdit", &style);
     }
 }

@@ -20,6 +20,16 @@ impl Times {
     pub fn total(&self) -> Option<f32> {
         self.0.last().copied()
     }
+
+    /// How long each part took by itself.
+    pub fn parts(&self) -> Vec<f32> {
+        let starts = std::iter::once(&0.0).chain(&self.0);
+        self.0
+            .iter()
+            .zip(starts)
+            .map(|(end, start)| end - start)
+            .collect()
+    }
 }
 
 /// Times only count for the generator that made the track.

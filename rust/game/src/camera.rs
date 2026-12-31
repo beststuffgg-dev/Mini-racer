@@ -63,8 +63,8 @@ impl Rig {
         };
     }
 
-    /// Looks back at the front of the car, which stands to the right of the
-    /// menu, and sways a little.
+    /// Looks back at the front of the car, which stands above the right half of
+    /// the menu, and sways a little.
     pub fn show_off(&self, camera: &mut Gd<Camera3D>, shot: &Shot) {
         let (pos, rot) = shot.place();
         let clock = Time::singleton().get_ticks_msec() as f32 / 1000.0;
@@ -74,7 +74,7 @@ impl Rig {
         eye.y = eye.y.max(shot.track.height(eye.x, eye.z) + 0.5);
         let beside = Vec3::Y.cross(away).normalize_or_zero();
         camera.set_fov(48.0);
-        camera.look_at_from_position(vector(eye), vector(pos - beside * 1.45 + Vec3::Y * 0.25));
+        camera.look_at_from_position(vector(eye), vector(pos - beside * 1.45 - Vec3::Y * 0.65));
     }
 
     pub fn follow(&mut self, camera: &mut Gd<Camera3D>, shot: &Shot, delta: f32) {

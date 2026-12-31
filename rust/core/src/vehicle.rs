@@ -134,6 +134,19 @@ impl CarSpec {
         }
     }
 
+    /// The most power the engine makes, in horsepower.
+    pub fn horsepower(&self) -> f32 {
+        let watts = |(i, torque): (usize, &f32)| {
+            torque * (1000.0 * (i + 1) as f32).min(self.redline) * std::f32::consts::TAU / 60.0
+        };
+        self.torque
+            .iter()
+            .enumerate()
+            .map(watts)
+            .fold(0.0, f32::max)
+            / 745.7
+    }
+
     fn torque_at(&self, rpm: f32) -> f32 {
         let x = (rpm / 1000.0 - 1.0).clamp(0.0, 7.0);
         let i = (x as usize).min(6);
