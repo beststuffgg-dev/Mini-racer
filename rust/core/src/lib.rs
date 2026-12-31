@@ -25,6 +25,7 @@ pub mod lamplight;
 pub mod livery;
 pub mod markings;
 pub mod mesh;
+pub mod music;
 pub mod neon;
 pub mod noise;
 pub mod parts;

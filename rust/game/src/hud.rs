@@ -11,6 +11,7 @@ use racer_core::track::{LAPS, NoteKind, PaceNote};
 
 use crate::controls::{ButtonSpot, Slider, TouchButton};
 use crate::look::{self, ACCENT, DANGER, DARK, FAINT, GOLD, GOOD, INK, Pane, SMOKE};
+use crate::radio::Playing;
 use crate::records::format_time;
 
 /// Radius of the speedometer.
@@ -80,6 +81,8 @@ pub struct HudState {
     pub by_hand: Option<ByHand>,
     pub lamps: Option<Lamps>,
     pub message: String,
+    /// What came on the radio just now.
+    pub radio: Option<Playing>,
     pub buttons: Vec<(ButtonSpot, bool)>,
     /// Steering and pedal, when touch is in use.
     pub sliders: Option<[Slider; 2]>,
@@ -174,6 +177,9 @@ impl IControl for Hud {
                 (self.glass.steer_bar.clone(), self.glass.pedal_bar.clone());
             self.draw_slider(steer, &steer_bar);
             self.draw_slider(pedal, &pedal_bar);
+        }
+        if let Some(playing) = &state.radio {
+            self.draw_radio(playing, &state, size);
         }
         if !state.message.is_empty() {
             let at = Vector2::new(size.x / 2.0, size.y * 0.42);
@@ -274,6 +280,26 @@ impl Hud {
                 LEFT,
             );
         }
+    }
+
+    /// The station and its song, below what else is at the top.
+    fn draw_radio(&mut self, playing: &Playing, state: &HudState, size: Vector2) {
+        const LONG: f32 = 360.0;
+        let high = if playing.song.is_empty() { 52.0 } else { 88.0 };
+        let middle = size.x / 2.0;
+        let top = if state.by_hand.is_some() {
+            252.0
+        } else {
+            156.0
+        };
+        self.panel(
+            Vector2::new(middle - LONG / 2.0, top),
+            Vector2::new(LONG, high),
+        );
+        let first = Vector2::new(middle, top + 35.0);
+        self.text(&playing.station, first, 24, ACCENT, CENTRE);
+        let second = first + Vector2::new(0.0, 35.0);
+        self.text(&playing.song, second, 30, INK, CENTRE);
     }
 
     fn draw_lamps(&mut self, lamps: Lamps, size: Vector2) {
@@ -654,10 +680,16 @@ impl Hud {
                 }
                 return;
             }
-            TouchButton::Drift => "Drift",
+            TouchButton::Handbrake => {
+                for (word, down) in [("Hand", -4.0), ("brake", 24.0)] {
+                    self.text(word, centre + Vector2::new(0.0, down), 30, ink, CENTRE);
+                }
+                return;
+            }
             TouchButton::Shift => "Shift",
             TouchButton::Reset => "Reset",
             TouchButton::Camera => "View",
+            TouchButton::Radio => "Radio",
         };
         let size = if r < 40.0 { 20 } else { 34 };
         self.text(

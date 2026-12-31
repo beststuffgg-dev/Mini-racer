@@ -2,6 +2,7 @@
 
 use godot::classes::{Camera3D, Time};
 use godot::prelude::*;
+use racer_core::car_shape::NEAREST;
 use racer_core::glam::{Quat, Vec3};
 use racer_core::track::Track;
 use racer_core::vehicle::Car;
@@ -66,6 +67,10 @@ impl Rig {
         self.view = View::Inside;
     }
 
+    pub fn look_over_bonnet(&mut self) {
+        self.view = View::Bonnet;
+    }
+
     pub fn next_view(&mut self) {
         self.view = match self.view {
             View::Chase => View::Far,
@@ -110,8 +115,10 @@ impl Rig {
         let clock = shot.clock * 40.0;
         let shake = Vec3::new(clock.sin(), (clock * 1.3).cos(), 0.0) * self.shake * 0.25;
         camera.set_fov(lerp(64.0, 80.0, fast));
+        let on_car = matches!(self.view, View::Bonnet | View::Inside);
+        camera.set_near(if on_car { NEAREST } else { 0.15 });
 
-        if matches!(self.view, View::Bonnet | View::Inside) {
+        if on_car {
             let inside = self.inside();
             let seat = if inside { shot.driver } else { shot.bonnet };
             let eye = pos + rot * (seat - Vec3::Y * car.spec.com_height + shake * 0.4);

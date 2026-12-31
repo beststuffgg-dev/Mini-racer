@@ -89,7 +89,13 @@ fn holes(model: Model) -> Option<String> {
     if matches!(shape.style.cabin, Cabin::Single | Cabin::Open) {
         return None;
     }
-    let eye = Cockpit::of(&shape).eye;
+    let cockpit = Cockpit::of(&shape);
+    // All around from the seat, and wherever the camera shows.
+    gaps(model, cockpit.head, 180.0).or_else(|| gaps(model, cockpit.eye, 80.0))
+}
+
+fn gaps(model: Model, eye: Vec3, to_side: f32) -> Option<String> {
+    let shape = model.shape();
     // Faces that can be seen from the eye. Glass can from both sides.
     let mut parts = car_model::body(&shape);
     parts.push(interior::interior(&shape));
@@ -109,10 +115,13 @@ fn holes(model: Model) -> Option<String> {
     for row in 0..rows {
         let (up, flat) = ((row as f32 + 0.5) / rows as f32 * PI - PI / 2.0).sin_cos();
         for column in 0..columns {
+            let right = (column as f32 / columns as f32 * 360.0 + 180.0) % 360.0 - 180.0;
+            if right.abs() > to_side {
+                continue;
+            }
             let (x, z) = (column as f32 / columns as f32 * TAU).sin_cos();
             let way = Vec3::new(x * flat, up, -z * flat);
             if !faces.iter().any(|f| crosses(eye, eye + way * 20.0, *f)) {
-                let right = (column as f32 / columns as f32 * 360.0 + 180.0) % 360.0 - 180.0;
                 open.push(format!("{right:.0}/{:.0}", up.asin().to_degrees()));
             }
         }

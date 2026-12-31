@@ -19,6 +19,7 @@ use racer_core::{lerp, sound};
 use crate::city_view::LAMPLIT;
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::finish::{self, Finish};
+use crate::radio;
 
 struct RivalView {
     body: Gd<MeshInstance3D>,
@@ -91,6 +92,7 @@ impl RivalViews {
                 let mut body = MeshInstance3D::new_alloc();
                 body.set_mesh(&mesh);
                 let mut engine = AudioStreamPlayer3D::new_alloc();
+                engine.set_bus(radio::CAR);
                 engine.set_stream(&voice);
                 engine.set_autoplay(true);
                 engine.set_unit_size(5.0);

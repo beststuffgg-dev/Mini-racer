@@ -11,7 +11,7 @@ use racer_core::scenery::{Plant, Scenery, Shrub, Species, TREE_VARIANTS, Tree};
 use racer_core::stock::{self, Woods};
 use racer_core::texture;
 use racer_core::track::Season;
-use racer_core::tree::{self, grass_clump, picture_cards};
+use racer_core::tree::{self, Detail, grass_clump, picture_cards};
 
 use crate::convert::{self, add_surface, vector};
 use crate::effects::UNREFLECTED;
@@ -21,11 +21,19 @@ const TREE_CHUNK: f32 = 48.0;
 const BACKDROP_CHUNK: f32 = 128.0;
 const GRASS_CHUNK: f32 = 24.0;
 const SHRUB_CHUNK: f32 = 40.0;
+/// How much larger the chunks of far low plants are.
+const FAR_CHUNKS: f32 = 3.0;
 /// Where near trees hand over to simpler ones, and those to flat pictures, at
 /// the highest quality.
 const TREE_NEAR: f32 = 62.0;
 const TREE_MIDDLE: f32 = 105.0;
-const GRASS_VISIBLE: f32 = 55.0;
+/// How far tufts are drawn one by one, and how far as fewer, wider ones.
+const GRASS_REACH: (f32, f32) = (55.0, 135.0);
+/// Of so many tufts, one is drawn far away, and this much wider.
+const GRASS_FEWER: usize = 4;
+const GRASS_WIDER: f32 = 2.2;
+/// From here on, a tree's shadow is that of its picture.
+const SHADOWS_NEAR: f32 = 36.0;
 const FROSTED_GLOW: Color = Color::from_rgb(0.05, 0.06, 0.09);
 
 fn placement(plant: &Plant) -> Transform3D {
@@ -85,7 +93,8 @@ impl Batch<'_> {
     }
 }
 
-fn chunk_bounds(plants: impl Iterator<Item = Vec3>, height: f32) -> Aabb {
+/// A box around plants up to this high.
+pub fn bounds(plants: impl Iterator<Item = Vec3>, height: f32) -> Aabb {
     let (low, high) = plants.fold((Vec3::MAX, Vec3::MIN), |(low, high), p| {
         (low.min(p), high.max(p))
     });
@@ -165,7 +174,11 @@ pub fn add_trees(
     let mut far = ArrayMesh::new_gd();
     add_surface(&mut far, &picture_cards(Vec2::ONE), &far_material);
 
-    let add_pictures = |root: &mut Gd<Node3D>, trees: &[(usize, Plant)], from: f32, bounds| {
+    let add_pictures = |root: &mut Gd<Node3D>,
+                        trees: &[(usize, Plant)],
+                        (from, to): (f32, f32),
+                        shadows,
+                        bounds| {
         let (places, picture): (Vec<_>, Vec<_>) = trees
             .iter()
             .map(|(kind, plant)| {
@@ -177,21 +190,21 @@ pub fn add_trees(
         Batch {
             mesh: &far,
             from,
-            to: 0.0,
-            shadows: ShadowCastingSetting::OFF,
+            to,
+            shadows,
             layers: 1,
         }
         .add(root, &places, Some(&picture), bounds);
     };
     for trees in tree_chunks(&scenery.backdrop, BACKDROP_CHUNK).values() {
-        let bounds = chunk_bounds(trees.iter().map(|(_, p)| p.pos), 20.0);
-        add_pictures(root, trees, 0.0, bounds);
+        let bounds = bounds(trees.iter().map(|(_, p)| p.pos), 20.0);
+        add_pictures(root, trees, (0.0, 0.0), ShadowCastingSetting::OFF, bounds);
     }
     let chunks = tree_chunks(&scenery.trees, TREE_CHUNK);
     let near_to = TREE_NEAR * quality.detail_reach();
     let middle_to = TREE_MIDDLE * quality.detail_reach();
     for trees in chunks.values() {
-        let bounds = chunk_bounds(trees.iter().map(|(_, p)| p.pos), 20.0);
+        let bounds = bounds(trees.iter().map(|(_, p)| p.pos), 20.0);
         for kind in 0..near.len() {
             let places: Vec<Transform3D> = trees
                 .iter()
@@ -211,15 +224,29 @@ pub fn add_trees(
                 batch(
                     &middle[kind],
                     0.0,
-                    near_to,
+                    SHADOWS_NEAR,
                     ShadowCastingSetting::SHADOWS_ONLY,
                 ),
-                batch(&middle[kind], near_to, middle_to, ShadowCastingSetting::ON),
+                batch(&middle[kind], near_to, middle_to, ShadowCastingSetting::OFF),
             ] {
                 batch.add(root, &places, None, bounds);
             }
         }
-        add_pictures(root, trees, middle_to, bounds);
+        add_pictures(
+            root,
+            trees,
+            (middle_to, 0.0),
+            ShadowCastingSetting::OFF,
+            bounds,
+        );
+        // Shadows end before a tree further away than this could cast one.
+        add_pictures(
+            root,
+            trees,
+            (SHADOWS_NEAR, quality.shadow_distance() + TREE_CHUNK),
+            ShadowCastingSetting::SHADOWS_ONLY,
+            bounds,
+        );
     }
 }
 
@@ -236,6 +263,8 @@ fn tree_chunks(trees: &[Tree], size: f32) -> HashMap<(i32, i32), Vec<(usize, Pla
 }
 
 pub fn add_grass(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quality: Quality) {
+    let (near, far) = GRASS_REACH;
+    let (near, far) = (near * quality.detail_reach(), far * quality.detail_reach());
     for (plants, image) in [
         (
             &scenery.grass,
@@ -243,9 +272,26 @@ pub fn add_grass(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quali
         ),
         (&scenery.flowers, stock::flower_tuft),
     ] {
-        if !plants.is_empty() {
-            let reach = GRASS_VISIBLE * quality.detail_reach();
-            add_tufts(root, plants, image(), season, reach);
+        let fewer: Vec<Plant> = plants
+            .iter()
+            .step_by(GRASS_FEWER)
+            .map(|plant| Plant {
+                scale: plant.scale * 1.15,
+                ..*plant
+            })
+            .collect();
+        let mut wide = grass_clump();
+        for p in &mut wide.positions {
+            *p *= Vec3::new(GRASS_WIDER, 1.0, GRASS_WIDER);
+        }
+        for (shape, plants, range) in [
+            (grass_clump(), plants, (0.0, near)),
+            (wide, &fewer, (near, far)),
+        ] {
+            let material = low_plant_material(image(), dieback(season), 0.12, range);
+            let mut mesh = ArrayMesh::new_gd();
+            add_surface(&mut mesh, &shape, &material);
+            Spread::growing(&mesh, range, 1.0, GRASS_CHUNK).scatter(root, plants);
         }
     }
 }
@@ -267,35 +313,15 @@ fn low_plant_material(
     image: &texture::Image,
     (tone, faded, glow): (Color, f32, Color),
     wind: f32,
-    reach: f32,
+    (starts, reach): (f32, f32),
 ) -> Gd<Material> {
     let mut material = foliage_material(image, glow, wind);
     material.set_shader_parameter("clear_view", &0.0.to_variant());
     material.set_shader_parameter("tone", &tone.to_variant());
     material.set_shader_parameter("faded", &faded.to_variant());
+    material.set_shader_parameter("starts", &starts.to_variant());
     material.set_shader_parameter("reach", &reach.to_variant());
     material.upcast()
-}
-
-fn add_tufts(
-    root: &mut Gd<Node3D>,
-    plants: &[Plant],
-    image: &texture::Image,
-    season: Season,
-    reach: f32,
-) {
-    let material = low_plant_material(image, dieback(season), 0.12, reach);
-    let mut mesh = ArrayMesh::new_gd();
-    add_surface(&mut mesh, &grass_clump(), &material);
-    scatter(
-        root,
-        &mesh,
-        plants,
-        reach,
-        1.0,
-        GRASS_CHUNK,
-        ShadowCastingSetting::OFF,
-    );
 }
 
 /// Where one plant is drawn, so that it can be changed later.
@@ -304,50 +330,79 @@ pub struct Copy {
     index: i32,
 }
 
-/// Puts copies of a low plant on the map in chunks. Gives back each plant's
-/// copy, in the order of `plants`.
-pub fn scatter(
-    root: &mut Gd<Node3D>,
-    mesh: &Gd<ArrayMesh>,
-    plants: &[Plant],
-    reach: f32,
-    height: f32,
-    size: f32,
-    shadows: ShadowCastingSetting,
-) -> Vec<Copy> {
-    let mut chunks: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-    for (i, plant) in plants.iter().enumerate() {
-        let key = (
-            (plant.pos.x / size).floor() as i32,
-            (plant.pos.z / size).floor() as i32,
-        );
-        chunks.entry(key).or_default().push(i);
-    }
-    let mut copies: Vec<Option<Copy>> = plants.iter().map(|_| None).collect();
-    for members in chunks.values() {
-        let places: Vec<_> = members.iter().map(|&i| placement(&plants[i])).collect();
-        let batch = Batch {
+/// How copies of a low plant are drawn.
+pub struct Spread<'a> {
+    pub mesh: &'a Gd<ArrayMesh>,
+    /// Between these distances from the camera to the middle of a chunk.
+    pub from: f32,
+    pub to: f32,
+    pub height: f32,
+    /// Size of a chunk.
+    pub chunk: f32,
+    pub shadows: ShadowCastingSetting,
+}
+
+impl Spread<'_> {
+    /// For plants whose shader makes each one grow at the ends of a range.
+    fn growing(
+        mesh: &Gd<ArrayMesh>,
+        (from, to): (f32, f32),
+        height: f32,
+        chunk: f32,
+    ) -> Spread<'_> {
+        // Those further away can be drawn more at a time.
+        let chunk = if from > 0.0 {
+            chunk * FAR_CHUNKS
+        } else {
+            chunk
+        };
+        let corner = chunk * 0.71;
+        Spread {
             mesh,
-            from: 0.0,
-            // Measured to the middle of the chunk; the shader does the rest.
-            to: reach + size * 0.71,
-            shadows,
-            layers: UNREFLECTED,
-        }
-        .add(
-            root,
-            &places,
-            None,
-            chunk_bounds(members.iter().map(|&i| plants[i].pos), height),
-        );
-        for (index, &i) in members.iter().enumerate() {
-            copies[i] = batch.clone().map(|batch| Copy {
-                batch,
-                index: index as i32,
-            });
+            from: (from * 0.7 - corner).max(0.0),
+            to: to + corner,
+            height,
+            chunk,
+            shadows: ShadowCastingSetting::OFF,
         }
     }
-    copies.into_iter().flatten().collect()
+
+    /// Puts copies on the map. Gives back each plant's copy, in the order of
+    /// `plants`.
+    pub fn scatter(&self, root: &mut Gd<Node3D>, plants: &[Plant]) -> Vec<Copy> {
+        let mut chunks: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        for (i, plant) in plants.iter().enumerate() {
+            let key = (
+                (plant.pos.x / self.chunk).floor() as i32,
+                (plant.pos.z / self.chunk).floor() as i32,
+            );
+            chunks.entry(key).or_default().push(i);
+        }
+        let mut copies: Vec<Option<Copy>> = plants.iter().map(|_| None).collect();
+        for members in chunks.values() {
+            let places: Vec<_> = members.iter().map(|&i| placement(&plants[i])).collect();
+            let batch = Batch {
+                mesh: self.mesh,
+                from: self.from,
+                to: self.to,
+                shadows: self.shadows,
+                layers: UNREFLECTED,
+            }
+            .add(
+                root,
+                &places,
+                None,
+                bounds(members.iter().map(|&i| plants[i].pos), self.height),
+            );
+            for (index, &i) in members.iter().enumerate() {
+                copies[i] = batch.clone().map(|batch| Copy {
+                    batch,
+                    index: index as i32,
+                });
+            }
+        }
+        copies.into_iter().flatten().collect()
+    }
 }
 
 /// The bushes on show, which a car can flatten.
@@ -399,25 +454,21 @@ pub fn add_shrubs(
             (Shrub::Fern, Season::Autumn) => (rgb(1.9, 1.05, 0.42), 0.8, rgb(0.4, 0.18, 0.04)),
             _ => dieback(season),
         };
-        let (reach, wind) = match kind {
-            Shrub::Bush => (95.0, 0.1),
-            Shrub::Reed => (110.0, 0.2),
-            Shrub::Fern | Shrub::Heather => (50.0, 0.08),
+        // How far they are drawn in full, and how far at all.
+        let (near, far, wind) = match kind {
+            Shrub::Bush => (80.0, 230.0, 0.1),
+            Shrub::Reed => (80.0, 230.0, 0.2),
+            Shrub::Fern | Shrub::Heather => (50.0, 140.0, 0.08),
         };
-        let reach = reach * quality.detail_reach();
+        let (near, far) = (near * quality.detail_reach(), far * quality.detail_reach());
         let picture = tree::shrub_picture(kind, season);
-        let material = low_plant_material(&picture, look, wind, reach);
-        let mut mesh = ArrayMesh::new_gd();
-        add_surface(&mut mesh, &tree::shrub(kind, season), &material);
-        let copies = scatter(
-            root,
-            &mesh,
-            &plants,
-            reach,
-            2.5,
-            SHRUB_CHUNK,
-            ShadowCastingSetting::OFF,
-        );
+        let [copies, _] =
+            [(Detail::Near, (0.0, near)), (Detail::Middle, (near, far))].map(|(detail, range)| {
+                let material = low_plant_material(&picture, look, wind, range);
+                let mut mesh = ArrayMesh::new_gd();
+                add_surface(&mut mesh, &tree::shrub(kind, season, detail), &material);
+                Spread::growing(&mesh, range, 2.5, SHRUB_CHUNK).scatter(root, &plants)
+            });
         if kind == Shrub::Bush {
             bushes.extend(numbers.into_iter().zip(copies));
         }

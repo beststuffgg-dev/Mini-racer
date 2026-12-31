@@ -21,6 +21,7 @@ mod plans;
 mod plants;
 mod profile;
 mod race;
+mod radio;
 mod records;
 mod results;
 mod rivals;

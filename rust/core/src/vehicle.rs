@@ -469,6 +469,14 @@ impl Car {
         // Hold still on slopes when the driver is not touching the pedals.
         let idle = throttle < 0.05 && speed.abs() < 0.8;
         let brake = if idle { brake.max(0.4) } else { brake };
+        // The handbrake locks the rear wheels. Going straight, the others help
+        // to stop; in a corner they roll on, so that the tail comes round.
+        let helped = if controls.handbrake {
+            0.55 * smoothstep(0.5, 0.15, controls.steer.abs())
+        } else {
+            0.0
+        };
+        let brake = brake.max(helped);
 
         self.steer(controls.steer, speed);
         self.suspend(track);

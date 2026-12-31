@@ -317,7 +317,7 @@ pub fn add_light(root: &mut Gd<Node3D>, event: Event, quality: Quality) -> Gd<En
     sun.set_shadow_mode(directional_light_3d::ShadowMode::PARALLEL_2_SPLITS);
     sun.set_param(LightParam::SHADOW_MAX_DISTANCE, quality.shadow_distance());
     sun.set_param(LightParam::SHADOW_FADE_START, SHADOW_FADE);
-    sun.set_param(LightParam::SHADOW_SPLIT_1_OFFSET, 0.28);
+    sun.set_param(LightParam::SHADOW_SPLIT_1_OFFSET, 0.2);
     sun.set_param(LightParam::SHADOW_BLUR, 1.4);
     if above < 20.0 {
         // Light this flat would speckle the ground with its own shadow.

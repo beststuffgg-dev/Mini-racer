@@ -12,19 +12,21 @@ use racer_core::vehicle;
 
 const DEADZONE: f32 = 0.12;
 
-const DRIFT: &str = "race_drift";
+const HANDBRAKE: &str = "race_handbrake";
 pub const SHIFT: &str = "race_shift";
 pub const RESET: &str = "race_reset";
 pub const CAMERA: &str = "race_camera";
+pub const RADIO: &str = "race_radio";
 pub const PAUSE: &str = "race_pause";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TouchButton {
-    Drift,
-    /// In place of drifting, in a drag race.
+    Handbrake,
+    /// In place of the handbrake, in a drag race.
     Shift,
     Reset,
     Camera,
+    Radio,
     Pause,
 }
 
@@ -156,10 +158,11 @@ pub fn register_actions() {
         &[],
         Some((JoyAxis::TRIGGER_LEFT, 1.0)),
     );
-    define(DRIFT, &[Key::SPACE], &[JoyButton::A], None);
+    define(HANDBRAKE, &[Key::SPACE], &[JoyButton::A], None);
     define(SHIFT, &[Key::SPACE, Key::E], &[JoyButton::A], None);
     define(RESET, &[Key::R], &[JoyButton::Y], None);
     define(CAMERA, &[Key::C], &[JoyButton::RIGHT_SHOULDER], None);
+    define(RADIO, &[Key::M], &[JoyButton::LEFT_SHOULDER], None);
     define(PAUSE, &[Key::ESCAPE], &[JoyButton::START], None);
 }
 
@@ -188,11 +191,16 @@ impl PlayerInput {
             if by_hand {
                 spot(TouchButton::Shift, from_right(326.0, size.y - 124.0), 84.0)
             } else {
-                spot(TouchButton::Drift, from_right(310.0, size.y - 110.0), 66.0)
+                spot(
+                    TouchButton::Handbrake,
+                    from_right(310.0, size.y - 110.0),
+                    66.0,
+                )
             },
             spot(TouchButton::Pause, from_right(56.0, 56.0), 34.0),
             spot(TouchButton::Camera, from_right(142.0, 56.0), 34.0),
-            spot(TouchButton::Reset, from_right(228.0, 56.0), 34.0),
+            spot(TouchButton::Radio, from_right(228.0, 56.0), 34.0),
+            spot(TouchButton::Reset, from_right(314.0, 56.0), 34.0),
         ];
         self.steer.centre = Vector2::new(inset + 250.0, size.y - 120.0);
         self.steer.travel = Slider::STEER_TRAVEL;
@@ -239,7 +247,7 @@ impl PlayerInput {
 
     fn take_hold(&mut self, finger: i32, at: Vector2) -> Option<TouchButton> {
         let free = |hold| !self.fingers.values().any(|h| *h == hold);
-        // Buttons first: the drift button sits close to the pedal.
+        // Buttons first: the handbrake sits close to the pedal.
         let hold = if let Some(button) = self.button_at(at) {
             Hold::Button(button)
         } else if self.steer.catches(at) && free(Hold::Steer) {
@@ -296,7 +304,7 @@ impl PlayerInput {
                 // Full power well before the end, so the thumb can relax.
                 throttle: (pedal * 1.35).clamp(0.0, 1.0),
                 brake: (-pedal * 1.2).clamp(0.0, 1.0),
-                handbrake: self.is_touched(TouchButton::Drift),
+                handbrake: self.is_touched(TouchButton::Handbrake),
                 shift: false,
             };
         }
@@ -307,7 +315,7 @@ impl PlayerInput {
             steer: steer.abs().powf(1.4).copysign(steer),
             throttle: input.get_action_strength("race_accelerate"),
             brake: input.get_action_strength("race_brake"),
-            handbrake: input.is_action_pressed(DRIFT),
+            handbrake: input.is_action_pressed(HANDBRAKE),
             shift: false,
         }
     }

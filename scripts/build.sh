@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Builds test versions of the game: scripts/build.sh [windows|android|all]
+# Builds the game: scripts/build.sh [windows|android|all]
 # Needs Godot 4.7.2 as `godot` with its export templates, plus mingw-w64 for
 # Windows, and ANDROID_HOME (SDK and NDK) and Java for Android.
+#
+# The APK is signed with the key that GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER
+# and _PASSWORD name, or with Godot's local debug key.
 set -euo pipefail
 
 target="${1:-all}"
@@ -34,7 +37,7 @@ godot --headless --path godot --import
 
 if [[ $target != android ]]; then
   mkdir -p build/windows
-  godot --headless --path godot --export-debug Windows
+  godot --headless --path godot --export-release Windows
 fi
 
 if [[ $target != windows ]]; then
@@ -44,5 +47,11 @@ if [[ $target != windows ]]; then
     echo "Set export/android/android_sdk_path to $ANDROID_HOME in $settings" >&2
     exit 1
   fi
-  godot --headless --path godot --export-debug Android
+  setting() { sed -n "s|^export/android/$1 = \"\(.*\)\"|\1|p" "$settings"; }
+  if [[ -z ${GODOT_ANDROID_KEYSTORE_RELEASE_PATH:-} ]]; then
+    export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$(setting debug_keystore)"
+    export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+    export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(setting debug_keystore_pass)"
+  fi
+  godot --headless --path godot --export-release Android
 fi

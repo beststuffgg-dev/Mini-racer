@@ -7,9 +7,10 @@ use racer_core::rock::{Rock, VARIANTS, rock};
 use racer_core::scenery::{Plant, Scenery};
 use racer_core::stock;
 use racer_core::track::Season;
+use racer_core::tree::Detail;
 
 use crate::convert::{self, add_surface};
-use crate::plants::scatter;
+use crate::plants::Spread;
 use crate::settings::Quality;
 
 const CHUNK: f32 = 48.0;
@@ -24,15 +25,16 @@ pub fn add_rocks(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quali
     };
     let noise = convert::texture(stock::noise_map());
     for kind in Rock::ALL {
-        let (reach, shadows) = match kind {
-            Rock::Boulder | Rock::Slab => (190.0, ShadowCastingSetting::ON),
-            Rock::Stones => (45.0, ShadowCastingSetting::OFF),
+        // How far they are drawn in full, and how far at all.
+        let (near, far, shadows) = match kind {
+            Rock::Boulder | Rock::Slab => (45.0, 340.0, ShadowCastingSetting::ON),
+            Rock::Stones => (45.0, 45.0, ShadowCastingSetting::OFF),
         };
-        let reach = reach * quality.detail_reach();
+        let (near, far) = (near * quality.detail_reach(), far * quality.detail_reach());
         let mut material = convert::shader_material("res://shaders/rock.gdshader");
         for (name, value) in [
             ("noise_map", noise.to_variant()),
-            ("reach", reach.to_variant()),
+            ("reach", far.to_variant()),
             ("growth", growth.to_variant()),
             ("grown", (grown as f32).to_variant()),
             ("wet", (wet as f32).to_variant()),
@@ -40,6 +42,10 @@ pub fn add_rocks(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quali
             material.set_shader_parameter(name, &value);
         }
         let material: Gd<Material> = material.upcast();
+        let mut levels = vec![(Detail::Near, 0.0, near + CHUNK * 0.71)];
+        if far > near {
+            levels.push((Detail::Middle, near + CHUNK * 0.71, far + CHUNK * 0.71));
+        }
         for variant in 0..VARIANTS {
             let places: Vec<Plant> = scenery
                 .rocks
@@ -47,9 +53,19 @@ pub fn add_rocks(root: &mut Gd<Node3D>, scenery: &Scenery, season: Season, quali
                 .filter(|(k, v, _)| (*k, *v) == (kind, variant))
                 .map(|(_, _, place)| *place)
                 .collect();
-            let mut mesh = ArrayMesh::new_gd();
-            add_surface(&mut mesh, &rock(kind, variant), &material);
-            scatter(root, &mesh, &places, reach, 2.5, CHUNK, shadows);
+            for (detail, from, to) in &levels {
+                let mut mesh = ArrayMesh::new_gd();
+                add_surface(&mut mesh, &rock(kind, variant, *detail), &material);
+                Spread {
+                    mesh: &mesh,
+                    from: *from,
+                    to: *to,
+                    height: 2.5,
+                    chunk: CHUNK,
+                    shadows,
+                }
+                .scatter(root, &places);
+            }
         }
     }
 }

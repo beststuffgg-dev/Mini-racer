@@ -236,6 +236,36 @@ pub fn window_frame() -> Mesh {
     mesh
 }
 
+/// The same from further away: just the side that faces the street.
+pub fn far_window_frame() -> Mesh {
+    let mut mesh = Mesh::default();
+    let stone = [0.46, 0.44, 0.41, 1.0];
+    let half = WINDOW * Vec2::new(BAY, STOREY) / 2.0;
+    let mut bar = |low: Vec2, high: Vec2| {
+        let corners = [
+            low,
+            Vec2::new(high.x, low.y),
+            high,
+            Vec2::new(low.x, high.y),
+        ];
+        let [a, b, c, d] = corners.map(|p| p.extend(0.1));
+        for face in [[a, b, c], [a, c, d]] {
+            mesh.triangle(face, [Vec2::ZERO; 3], stone, Vec3::Z);
+        }
+    };
+    let (wide, high) = (half.x + 0.13, half.y);
+    bar(Vec2::new(-wide, -high - 0.12), Vec2::new(wide, -high));
+    bar(Vec2::new(-wide, high), Vec2::new(wide, high + 0.18));
+    for side in [-1.0, 1.0] {
+        let middle = side * (half.x + 0.05);
+        bar(
+            Vec2::new(middle - 0.05, -high),
+            Vec2::new(middle + 0.05, high),
+        );
+    }
+    mesh
+}
+
 /// Share of its bay and floor that a window fills. The wall shader draws the
 /// glass, and has the same numbers.
 const WINDOW: Vec2 = Vec2::new(0.48, 0.6);
@@ -258,6 +288,25 @@ pub fn lamp() -> Mesh {
         Vec3::new(0.0, LAMP_HEIGHT + 0.05, LAMP_REACH),
         Vec3::new(0.34, 0.16, 0.8),
     );
+    mesh
+}
+
+/// The same from further away: a thicker mast, which stays visible.
+pub fn far_lamp() -> Mesh {
+    let mut mesh = Mesh::default();
+    let iron = [0.13, 0.14, 0.15, 1.0];
+    for (centre, size) in [
+        (
+            Vec3::new(0.0, LAMP_HEIGHT / 2.0, 0.0),
+            Vec3::new(0.17, LAMP_HEIGHT, 0.17),
+        ),
+        (
+            Vec3::new(0.0, LAMP_HEIGHT + 0.06, LAMP_REACH * 0.6),
+            Vec3::new(0.2, 0.14, LAMP_REACH * 1.2),
+        ),
+    ] {
+        mesh.cuboid(centre, size, Quat::IDENTITY, iron);
+    }
     mesh
 }
 

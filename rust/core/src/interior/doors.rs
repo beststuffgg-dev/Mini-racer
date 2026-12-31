@@ -61,7 +61,7 @@ pub(super) fn doors(
             .map(place);
             meshes.trim.quad(ledge, UNIT_SQUARE, fittings.dark, Vec3::Y);
         }
-        let z = cockpit.eye.z - 0.16;
+        let z = cockpit.head.z - 0.16;
         let handle = inner(z - 0.14, 0.2) - Vec3::X * 0.02;
         meshes.metal.cuboid(
             place(handle),

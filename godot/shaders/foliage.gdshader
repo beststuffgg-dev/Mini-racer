@@ -21,6 +21,8 @@ uniform float pictures = 1.0;
 uniform float clear_view = 8.0;
 // Tufts grow out of the ground as they come this close; 0 leaves them be.
 uniform float reach = 0.0;
+// The simpler ones, seen from further away, shrink to nothing up to here.
+uniform float starts = 0.0;
 
 varying vec3 tint;
 varying float to_camera;
@@ -39,7 +41,11 @@ void vertex() {
 	mat3 turned = mat3(MODEL_MATRIX);
 	vec3 stretch = vec3(dot(turned[0], turned[0]), dot(turned[1], turned[1]), dot(turned[2], turned[2]));
 	if (reach > 0.0) {
-		VERTEX *= smoothstep(reach, reach * 0.7, distance(root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz));
+		float away = distance(root, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+		VERTEX *= smoothstep(reach, reach * 0.7, away);
+		if (starts > 0.0) {
+			VERTEX *= smoothstep(starts * 0.7, starts, away);
+		}
 	}
 	VERTEX += (push * wind * COLOR.a) * turned / stretch;
 	NORMAL = normalize(NORMAL / stretch);

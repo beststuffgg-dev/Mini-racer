@@ -172,7 +172,7 @@ Each species gets 6 to 10 variants `[P]`, then random scale, rotation and tint w
 
 Placement follows rules: denser away from the road, clearings, undergrowth at forest edges, reeds near water, nothing on the racing line. Trunks are solid; bushes and saplings slow the car and get flattened.
 
-Speed on phones: three detail levels per tree, ending in a flat picture of the tree in the distance; instanced drawing; cut-out rather than blended edges, which are cheaper and need no sorting. Budget: 1,500 triangles near, 300 mid, 4 far `[P]`.
+Speed on phones: three detail levels per tree, ending in a flat picture of the tree in the distance; two for grass, bushes, rocks, window frames and street lamps; shadows cast by simpler shapes than the ones on show, and painted on the ground beyond that; instanced drawing; cut-out rather than blended edges, which are cheaper and need no sorting. Budget: 1,500 triangles near, 300 mid, 4 far `[P]`.
 
 Quality check: every species is rendered from several sides in all four seasons and reviewed before it goes into a track.
 
@@ -240,9 +240,10 @@ Planar reflection draws much of the scene twice, so it is tiered with the other 
 | Steer | Left puck, slides sideways on its bar | Left stick | A/D or arrows |
 | Accelerate | Right puck, up | Right trigger | W or up |
 | Brake and reverse | Right puck, down | Left trigger | S or down |
-| Drift and handbrake | Drift button | A / Cross | Space |
+| Handbrake | Handbrake button | A / Cross | Space |
 | Reset car | Button | Y / Triangle | R |
 | Camera | Button | Right bumper | C |
+| Next radio station | Button | Left bumper | M |
 | Pause | Button | Start | Esc |
 
 Settings offer a virtual wheel and tilt steering, button size and position, remapping, steering assist and braking assist. On-screen buttons hide when a controller is in use.
@@ -308,10 +309,9 @@ Done when: the medium tier holds its frame-rate target on your phone.
 
 **5. Full roster.** 80 cars. Done: ten cars in each of eight classes, each with its own body, weight, power, gears, grip and driven wheels, and rivals from the class of the player's car. Tests drive every car round a circuit and an off-road loop, try every part on every car, and hold them to a triangle budget. Garage prices follow the rating. Every car also has an interior made to its measurements, with doors, seats, a wheel and dials that move. A test looks every way from each driver's seat for gaps.
 
-**6. Release.** Sound and music, balancing, settings polish, release builds.
+**6. Release.** Sound and music, balancing, settings polish, release builds. Done so far: a radio with six stations whose songs are composed while driving, volume settings for music and car, a handbrake that stops the car as well as sliding it, views that no longer cut into the car, simpler shapes in the distance that let everything be drawn further out, and builds with the release version of the engine. Still to come: balancing, and a signing key of your own.
 
 ## 13. Open questions
 
 - Is the art compromise in section 2 what you meant?
 - Which controller will you test with? (The test phone has a Tensor G6.)
-- Sound: original synthesised engine sounds, or CC0 recordings?

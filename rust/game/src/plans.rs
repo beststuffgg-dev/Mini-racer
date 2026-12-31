@@ -13,7 +13,7 @@ use racer_core::glam::Vec3;
 use racer_core::lamplight::LampLight;
 use racer_core::mesh::Mesh;
 use racer_core::scenery::Scenery;
-use racer_core::shade::ShadeMap;
+use racer_core::shade::{Caster, ShadeMap};
 use racer_core::stock::{self, Woods};
 use racer_core::track::{Course, Event, Season, Track};
 use racer_core::vehicle::CarSpec;
@@ -136,9 +136,13 @@ fn draw_up(brief: &Brief, done: impl Fn()) -> Plans {
         let light = LampLight::cast(city, &scenery.lamps, &fronts);
         CityPlans { fronts, light }
     });
-    let shade = city
-        .is_none()
-        .then(|| ShadeMap::cast(&track, &scenery.trees, &woods.outlines, brief.to_sun));
+    let shade = city.is_none().then(|| {
+        ShadeMap::cast(
+            &track,
+            &Caster::all(&scenery, &woods.outlines),
+            brief.to_sun,
+        )
+    });
     let ground = world::ground_meshes(&track, &scenery);
     done();
     Plans {

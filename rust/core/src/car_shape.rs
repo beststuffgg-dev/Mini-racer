@@ -2,6 +2,10 @@
 
 use glam::{Vec2, Vec3};
 
+/// In the views from on and in a car, nothing closer to the eye than this is
+/// drawn. More would cut into the car, and less would make far things flicker.
+pub const NEAREST: f32 = 0.05;
+
 use crate::{lerp, smoothstep};
 
 /// Shape of a car. All cars are described by data like this.
@@ -207,7 +211,7 @@ impl BodyShape {
         if self.style.cabin == Cabin::Single {
             Vec3::new(0.0, self.roof_height + 0.01, self.roof_front)
         } else {
-            Vec3::new(0.0, self.cowl_height + 0.2, self.screen_base)
+            Vec3::new(0.0, self.cowl_height + 0.32, self.screen_base)
         }
     }
 

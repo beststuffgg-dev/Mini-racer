@@ -20,13 +20,17 @@ use racer_core::{glam::Vec3, smoothstep, stock};
 use crate::convert::{self, add_surface, vector};
 use crate::effects::UNREFLECTED;
 use crate::plans::CityPlans;
+use crate::plants::bounds;
 use crate::settings::Quality;
 
 /// Draw layer that the moving lamp lights fall on. Everything else has its
 /// lamp light worked out beforehand.
 pub const LAMPLIT: u32 = 1 << 2;
-/// Window frames are drawn up to here, at the highest quality.
-const FRAMES_REACH: f32 = 90.0;
+/// How far window frames and lamps are drawn in full, and how far at all, at
+/// the highest quality.
+const FRAMES: (f32, f32) = (50.0, 280.0);
+const LAMPS: (f32, f32) = (90.0, 700.0);
+const BEAMS: f32 = 130.0;
 /// Lamps further from the car than this do not light it.
 const LIGHT_REACH: f32 = 30.0;
 const LIGHTS: usize = 4;
@@ -187,8 +191,14 @@ fn add_walls(
     }
 }
 
-/// Copies of one mesh, all drawn together.
-fn scatter(root: &mut Gd<Node3D>, mesh: &Gd<ArrayMesh>, pieces: &[Piece], reach: f32, layers: u32) {
+/// Copies of one mesh, drawn together and only between two distances.
+fn scatter(
+    root: &mut Gd<Node3D>,
+    mesh: &Gd<ArrayMesh>,
+    pieces: &[Piece],
+    (from, to): (f32, f32),
+    layers: u32,
+) {
     if pieces.is_empty() {
         return;
     }
@@ -203,7 +213,10 @@ fn scatter(root: &mut Gd<Node3D>, mesh: &Gd<ArrayMesh>, pieces: &[Piece], reach:
     let mut node = MultiMeshInstance3D::new_alloc();
     node.set_multimesh(&copies);
     node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-    node.set_visibility_range_end(reach);
+    // The same box for every detail level, so they swap at the same time.
+    node.set_custom_aabb(bounds(pieces.iter().map(|piece| piece.pos), 8.0));
+    node.set_visibility_range_begin(from);
+    node.set_visibility_range_end(to);
     node.set_layer_mask(layers);
     root.add_child(&node);
 }
@@ -214,15 +227,30 @@ fn add_frames(
     stone: Gd<ShaderMaterial>,
     quality: Quality,
 ) {
-    let mut frame = ArrayMesh::new_gd();
-    add_surface(&mut frame, &city_model::window_frame(), &stone.upcast());
-    let reach = FRAMES_REACH * quality.detail_reach();
+    let stone = stone.upcast();
+    let (full, reach) = FRAMES;
+    let (full, reach) = (
+        full * quality.detail_reach(),
+        reach * quality.detail_reach(),
+    );
+    let levels = [
+        (city_model::window_frame(), (0.0, full)),
+        (city_model::far_window_frame(), (full, reach)),
+    ]
+    .map(|(mesh, range)| {
+        let mut frame = ArrayMesh::new_gd();
+        add_surface(&mut frame, &mesh, &stone);
+        (frame, range)
+    });
     for block in fronts {
         // Each side of the block by itself.
         for side in block.chunks(5) {
             // The wall draws the window itself; nobody misses its frame in the
             // reflection.
-            scatter(root, &frame, &city_model::windows(side), reach, UNREFLECTED);
+            let windows = city_model::windows(side);
+            for (frame, range) in &levels {
+                scatter(root, frame, &windows, *range, UNREFLECTED);
+            }
         }
     }
 }
@@ -232,9 +260,18 @@ fn add_lamps(root: &mut Gd<Node3D>, lamps: &[Lamp], quality: Quality) {
     for (warm, tone) in [(true, WARM), (false, COOL)] {
         let mut glass = convert::shader_material("res://shaders/glow.gdshader");
         glass.set_shader_parameter("colour", &vector(tone * 9.0).to_variant());
-        let mut pole = ArrayMesh::new_gd();
-        add_surface(&mut pole, &city_model::lamp(), &iron);
-        add_surface(&mut pole, &city_model::lamp_glass(), &glass.upcast());
+        let glass = glass.upcast();
+        let (full, reach) = LAMPS;
+        let poles = [
+            (city_model::lamp(), (0.0, full)),
+            (city_model::far_lamp(), (full, reach)),
+        ]
+        .map(|(mesh, range)| {
+            let mut pole = ArrayMesh::new_gd();
+            add_surface(&mut pole, &mesh, &iron);
+            add_surface(&mut pole, &city_model::lamp_glass(), &glass);
+            (pole, range)
+        });
         let mut beam = convert::shader_material("res://shaders/beam.gdshader");
         beam.set_shader_parameter("colour", &colour(tone).to_variant());
         beam.set_shader_parameter("strength", &0.075f32.to_variant());
@@ -250,9 +287,11 @@ fn add_lamps(root: &mut Gd<Node3D>, lamps: &[Lamp], quality: Quality) {
             })
             .collect();
         for some in pieces.chunks(12) {
-            scatter(root, &pole, some, 260.0, 1);
+            for (pole, range) in &poles {
+                scatter(root, pole, some, *range, 1);
+            }
             if quality != Quality::Low {
-                scatter(root, &cone, some, 130.0, UNREFLECTED);
+                scatter(root, &cone, some, (0.0, BEAMS), UNREFLECTED);
             }
         }
     }

@@ -21,6 +21,8 @@ pub const SWEEP: f32 = 2.2;
 /// Where the driver sits, and what they hold and read.
 #[derive(Clone, Copy, Debug)]
 pub struct Cockpit {
+    pub head: Vec3,
+    /// Where the camera is while the driver looks out.
     pub eye: Vec3,
     /// Middle of the steering wheel, and how far its top leans away.
     pub wheel: Vec3,
@@ -36,6 +38,7 @@ impl Cockpit {
     pub fn of(shape: &BodyShape) -> Cockpit {
         if shape.style.cabin == Cabin::Single {
             return Cockpit {
+                head: Vec3::new(0.0, 0.86, 0.02),
                 eye: Vec3::new(0.0, 0.86, 0.02),
                 wheel: Vec3::new(0.0, 0.69, -0.36),
                 wheel_lean: 0.3,
@@ -49,14 +52,16 @@ impl Cockpit {
         let headroom = shape.roof_height - cowl;
         let back = (shape.roof_front + 0.24).max(shape.screen_base + 0.72);
         let x = -0.36_f32.min(shape.half_width * 0.42);
-        let eye = Vec3::new(
+        let head = Vec3::new(
             x,
             cowl + (headroom * 0.6).min(headroom - 0.155).min(0.31),
             back,
         );
         let dash = back - 0.55;
         Cockpit {
-            eye,
+            head,
+            // Close to the windscreen, or a low roof would hide the road.
+            eye: head - Vec3::new(0.0, 0.03, 0.2),
             wheel: Vec3::new(x, cowl - 0.1, dash + 0.12),
             wheel_lean: 0.4,
             wheel_radius: 0.18,
@@ -436,7 +441,7 @@ fn hood(cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {
 /// The tunnel between the seats, with the gear lever and the handbrake.
 fn console(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {
     let floor = shape.sill + 0.08;
-    let (from, to) = (cockpit.dash() - 0.12, cockpit.eye.z + 0.1);
+    let (from, to) = (cockpit.dash() - 0.12, cockpit.head.z + 0.1);
     let race = fittings.kind == Kind::Race;
     let top = floor + if race { 0.12 } else { 0.2 };
     let long = to - from;
@@ -546,10 +551,10 @@ fn lining(shape: &BodyShape, fittings: &Fittings, meshes: &mut Meshes) {
 fn seats(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {
     let floor = shape.sill + 0.08;
     let race = fittings.kind == Kind::Race;
-    let z = cockpit.eye.z;
-    let bench = (cockpit.eye.y - 0.68).max(floor + 0.1);
+    let z = cockpit.head.z;
+    let bench = (cockpit.head.y - 0.68).max(floor + 0.1);
     for side in [-1.0, 1.0] {
-        let x = side * cockpit.eye.x.abs();
+        let x = side * cockpit.head.x.abs();
         meshes.block(
             Vec3::new(x, (floor + bench) / 2.0, z - 0.1),
             Vec3::new(0.46, bench - floor, 0.48),
@@ -559,7 +564,7 @@ fn seats(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut
         let lean = -0.18;
         let turn = Quat::from_rotation_x(lean);
         let foot = Vec3::new(x, bench - 0.02, z + 0.16);
-        let tall = (cockpit.eye.y - bench - 0.06).min(0.6);
+        let tall = (cockpit.head.y - bench - 0.06).min(0.6);
         let upright = |along: Vec3| foot + turn * along;
         meshes.block(
             upright(Vec3::new(0.0, tall / 2.0, 0.06)),
@@ -660,7 +665,7 @@ fn overhead(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &
     meshes.block(stem, Vec3::new(0.02, 0.06, 0.02), 0.0, fittings.dark);
     if fittings.kind != Kind::Race {
         for side in [-1.0, 1.0] {
-            let at = Vec3::new(side * cockpit.eye.x.abs(), brow.y - 0.05, brow.z + 0.09);
+            let at = Vec3::new(side * cockpit.head.x.abs(), brow.y - 0.05, brow.z + 0.09);
             meshes.block(at, Vec3::new(0.34, 0.014, 0.13), 0.12, fittings.lining);
         }
     }
@@ -670,7 +675,7 @@ fn overhead(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &
 fn cage(shape: &BodyShape, cockpit: &Cockpit, fittings: &Fittings, meshes: &mut Meshes) {
     const THICK: f32 = 0.019;
     let floor = shape.sill + 0.08;
-    let back = (cockpit.eye.z + 0.33).min(shape.roof_rear - 0.04);
+    let back = (cockpit.head.z + 0.33).min(shape.roof_rear - 0.04);
     let roof = |z: f32, across: f32| roof_at(shape, z, across * 0.93) - Vec3::Y * 0.05;
     let foot = |z: f32| foot_at(shape, z) - Vec3::X * 0.075;
     let mut bar = |path: &[Vec3]| {

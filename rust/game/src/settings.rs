@@ -4,6 +4,7 @@ use godot::classes::{ConfigFile, RenderingServer};
 use godot::prelude::*;
 use racer_core::field::RIVALS;
 use racer_core::garage::Model;
+use racer_core::music::Station;
 use racer_core::track::{Course, LAPS, Season};
 
 const FILE: &str = "user://settings.cfg";
@@ -56,13 +57,56 @@ impl Quality {
 
     /// Beyond this, tree shadows come from a map made while loading.
     pub fn shadow_distance(self) -> f32 {
-        [36.0, 52.0, 90.0][self as usize]
+        [50.0, 80.0, 140.0][self as usize]
     }
 
     pub fn snowflakes(self) -> i32 {
         [0, 260, 700][self as usize]
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loudness {
+    Off,
+    Quiet,
+    Medium,
+    Loud,
+}
+
+impl Loudness {
+    pub const ALL: [Loudness; 4] = [
+        Loudness::Off,
+        Loudness::Quiet,
+        Loudness::Medium,
+        Loudness::Loud,
+    ];
+
+    fn name(self) -> &'static str {
+        ["off", "quiet", "medium", "loud"][self as usize]
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.name() == name)
+    }
+
+    /// Compared to how sounds are made.
+    pub fn decibels(self) -> f32 {
+        [-80.0, -13.0, -7.0, -2.0][self as usize]
+    }
+}
+
+/// The station after this one, or before it; between the last and the first
+/// the radio is off.
+pub fn next_station(station: Option<Station>, by: isize) -> Option<Station> {
+    let count = Station::ALL.len() as isize + 1;
+    let now = station.map_or(count - 1, |station| station as isize);
+    Station::ALL
+        .get((now + by).rem_euclid(count) as usize)
+        .copied()
+}
+
+/// Name in settings of the radio being off.
+const SILENCE: &str = "none";
 
 pub fn season_name(season: Season) -> &'static str {
     match season {
@@ -151,6 +195,11 @@ pub struct Settings {
     pub season: Season,
     pub quality: Quality,
     pub motion_blur: bool,
+    /// What the radio is tuned to, if it is on.
+    pub station: Option<Station>,
+    pub music: Loudness,
+    /// The engine, tyres and everything else.
+    pub effects: Loudness,
 }
 
 impl Settings {
@@ -168,6 +217,7 @@ impl Settings {
         let season = text("season");
         let car = text("car");
         let course = text("course");
+        let station = text("station");
         Self {
             course: Course::ALL
                 .into_iter()
@@ -183,6 +233,14 @@ impl Settings {
                 .find(|q| q.name() == quality)
                 .unwrap_or_else(Quality::suited_to_device),
             motion_blur: text("motion_blur") != "off",
+            station: if station == SILENCE {
+                None
+            } else {
+                let known = Station::ALL.into_iter().find(|s| s.name() == station);
+                Some(known.unwrap_or_default())
+            },
+            music: Loudness::from_name(&text("music")).unwrap_or(Loudness::Medium),
+            effects: Loudness::from_name(&text("effects")).unwrap_or(Loudness::Medium),
         }
     }
 
@@ -195,6 +253,9 @@ impl Settings {
             ("season", season_name(self.season)),
             ("quality", self.quality.name()),
             ("motion_blur", blur),
+            ("station", self.station.map_or(SILENCE, Station::name)),
+            ("music", self.music.name()),
+            ("effects", self.effects.name()),
         ] {
             file.set_value("settings", key, &value.to_variant());
         }

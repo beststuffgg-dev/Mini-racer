@@ -14,8 +14,9 @@ use crate::career_pages::CareerPages;
 use crate::crash::Report;
 use crate::look;
 use crate::race::Race;
+use crate::radio::Playing;
 use crate::results::{Line, Results};
-use crate::settings::{Quality, Settings, conditions, rules};
+use crate::settings::{Loudness, Quality, Settings, conditions, rules};
 
 /// Something picked from the menu.
 #[derive(Clone, Copy)]
@@ -50,6 +51,10 @@ pub enum Choice {
     Settings,
     Quality(Quality),
     MotionBlur(bool),
+    /// Tune the radio to another station, so many places on.
+    StepStation(isize),
+    Music(Loudness),
+    Effects(Loudness),
     /// Leave one of those pages.
     Back,
     CopyReport,
@@ -119,6 +124,9 @@ pub struct Menu {
     seasons: Row<Season>,
     qualities: Row<Quality>,
     blur: Row<bool>,
+    music: Row<Loudness>,
+    effects: Row<Loudness>,
+    playing: Playing,
     pub career: CareerPages,
     report: String,
     /// The button to go back to once a road has been rebuilt.
@@ -154,6 +162,8 @@ impl Menu {
             ("%Quit", Choice::Quit),
             ("%Report", Choice::CopyReport),
             ("%CrashDone", Choice::HideReport),
+            ("%LastStation", Choice::StepStation(-1)),
+            ("%NextStation", Choice::StepStation(1)),
             ("%SettingsDone", Choice::Back),
             ("%Resume", Choice::Go),
             ("%Restart", Choice::Restart),
@@ -182,6 +192,9 @@ impl Menu {
             seasons: row(root, "%Seasons", &Season::ALL, Choice::Season, connect),
             qualities: row(root, "%Qualities", &Quality::ALL, Choice::Quality, connect),
             blur: row(root, "%Blur", &[false, true], Choice::MotionBlur, connect),
+            music: row(root, "%Music", &Loudness::ALL, Choice::Music, connect),
+            effects: row(root, "%Effects", &Loudness::ALL, Choice::Effects, connect),
+            playing: Playing::default(),
             career: CareerPages::new(root, connect),
             report: String::new(),
             left_at: None,
@@ -380,9 +393,20 @@ impl Menu {
         mark(&mut self.seasons, &settings.season);
         mark(&mut self.qualities, &settings.quality);
         mark(&mut self.blur, &settings.motion_blur);
+        mark(&mut self.music, &settings.music);
+        mark(&mut self.effects, &settings.effects);
 
         let about = conditions(settings.course, settings.season);
         self.write("%Rules", &format!("{}\n{about}", rules(settings.course)));
+    }
+
+    /// Shows what the radio plays.
+    pub fn show_radio(&mut self, playing: Playing) {
+        if playing != self.playing {
+            self.write("%Station", &playing.station);
+            self.write("%Song", &playing.song);
+            self.playing = playing;
+        }
     }
 
     /// `best` is the best time on this road, if there is one.

@@ -575,8 +575,9 @@ pub fn grass_clump() -> Mesh {
     mesh
 }
 
-/// A low plant about its real size.
-pub fn shrub(kind: Shrub, season: Season) -> Mesh {
+/// A low plant about its real size. From further away it has fewer, wider
+/// leaves.
+pub fn shrub(kind: Shrub, season: Season, detail: Detail) -> Mesh {
     let mut rng = Rng::new(90 + kind as u64);
     let mut mesh = Mesh::default();
     let (cards, length, width, rise, bend) = match kind {
@@ -585,6 +586,10 @@ pub fn shrub(kind: Shrub, season: Season) -> Mesh {
         Shrub::Fern => (8, 1.15, 0.55, (0.7, 1.05), 0.5),
         Shrub::Heather => (7, 0.6, 0.95, (0.75, 1.35), 0.1),
         Shrub::Reed => (3, 1.7, 1.0, (1.45, 1.55), 0.06),
+    };
+    let (cards, width) = match detail {
+        Detail::Near => (cards, width),
+        Detail::Middle => (3, width * 1.6),
     };
     for k in 0..cards {
         let angle = k as f32 / cards as f32 * TAU + rng.range(-0.25, 0.25);

@@ -1,10 +1,12 @@
 //! Runs a rally stage from countdown to finish.
 
+mod readout;
+
 use godot::classes::notify::Node3DNotification;
 use godot::classes::viewport::{Msaa, ScreenSpaceAa};
 use godot::classes::{
-    AudioStreamPlayer, AudioStreamWav, Camera3D, Control, DisplayServer, Engine, INode3D,
-    InputEvent, Label, Node3D, Os,
+    AudioStreamPlayer, AudioStreamWav, Camera3D, Control, Engine, INode3D, InputEvent, Label,
+    Node3D,
 };
 use godot::prelude::*;
 use racer_core::career::{Career, Entry};
@@ -16,8 +18,8 @@ use racer_core::interior::Cockpit;
 use racer_core::lerp;
 use racer_core::rng::Rng;
 use racer_core::sound;
-use racer_core::track::{Event, LAPS};
-use racer_core::vehicle::{Controls, DT, Damage};
+use racer_core::track::Event;
+use racer_core::vehicle::{Controls, DT};
 
 use crate::assembly::{Assembly, Setup};
 use crate::camera::{Rig, Shot};
@@ -25,14 +27,17 @@ use crate::controls::{self, PlayerInput, TouchButton};
 use crate::convert::{self, vector};
 use crate::crash::Lookout;
 use crate::effects::MotionBlur;
-use crate::hud::{ByHand, Hud, HudState, Lamps, Standing};
+use crate::hud::Hud;
 use crate::loading::Loading;
 use crate::menu::{Choice, Menu};
 use crate::pace::{self, Pace, Watch};
 use crate::profile;
+use crate::radio::{self, Radio};
 use crate::records::{self, format_time};
 use crate::results::Results;
-use crate::settings::{Quality, Settings, conditions, course_name, rules, season_name};
+use crate::settings::{
+    Quality, Settings, conditions, course_name, next_station, rules, season_name,
+};
 use crate::stage::{Stage, Turn};
 use crate::switches::Switches;
 
@@ -74,6 +79,7 @@ pub struct Race {
     beeper: OnEditor<Gd<AudioStreamPlayer>>,
     /// For each lamp, and for the start.
     beeps: Option<[Gd<AudioStreamWav>; 2]>,
+    radio: Option<Radio>,
 
     menu: Option<Menu>,
     phase: Phase,
@@ -110,6 +116,7 @@ impl INode3D for Race {
             menu_root: OnEditor::default(),
             beeper: OnEditor::default(),
             beeps: None,
+            radio: None,
             menu: None,
             phase: Phase::Loading(3),
             at_title: true,
@@ -149,9 +156,16 @@ impl INode3D for Race {
             [(620.0, 0.22), (1240.0, 0.75)]
                 .map(|(pitch, seconds)| convert::sound(&sound::beep(pitch, seconds), false)),
         );
+        radio::add_channels();
+        self.beeper.set_bus(radio::CAR);
+        let radio = Radio::new();
+        self.base_mut().add_child(&radio.player);
+        self.radio = Some(radio);
         self.blur = Some(MotionBlur::new(&mut self.camera));
         if self.switches.inside {
             self.rig.sit_inside();
+        } else if self.switches.bonnet {
+            self.rig.look_over_bonnet();
         }
         self.seed = self.switches.seed.unwrap_or(1);
         self.entry = self.switches.entry;
@@ -160,6 +174,10 @@ impl INode3D for Race {
         self.at_title =
             !(self.switches.demo || self.switches.crash || self.switches.start_at.is_some());
         self.menu = Some(Menu::new(&self.menu_root, &self.to_gd()));
+        self.radio
+            .as_mut()
+            .expect("made just now")
+            .obey(&self.settings);
         self.refresh();
         self.start_loading();
     }
@@ -180,6 +198,8 @@ impl INode3D for Race {
             self.set_paused(true);
         } else if pressed(controls::CAMERA, TouchButton::Camera) {
             self.rig.next_view();
+        } else if pressed(controls::RADIO, TouchButton::Radio) {
+            self.choose(Choice::StepStation(1));
         } else if pressed(controls::SHIFT, TouchButton::Shift) {
             self.shift = true;
         } else if pressed(controls::RESET, TouchButton::Reset) && self.phase == Phase::Racing {
@@ -214,6 +234,7 @@ impl INode3D for Race {
     fn process(&mut self, delta: f64) {
         let delta = (delta as f32).min(0.1);
         self.lookout.watch(delta);
+        self.play_radio(delta);
         match self.phase {
             Phase::Loading(0) => {
                 self.apply_quality();
@@ -364,6 +385,18 @@ impl Race {
                 self.settings.save();
                 self.refresh();
             }
+            Choice::StepStation(by) => {
+                self.settings.station = next_station(self.settings.station, by);
+                self.sound_changed();
+            }
+            Choice::Music(loudness) => {
+                self.settings.music = loudness;
+                self.sound_changed();
+            }
+            Choice::Effects(loudness) => {
+                self.settings.effects = loudness;
+                self.sound_changed();
+            }
             Choice::Back => {
                 self.menu().back();
             }
@@ -377,6 +410,22 @@ impl Race {
                 self.lookout.all_well();
                 self.base().get_tree().quit();
             }
+        }
+    }
+
+    fn sound_changed(&mut self) {
+        self.settings.save();
+        if let Some(radio) = &mut self.radio {
+            radio.obey(&self.settings);
+        }
+        self.refresh();
+    }
+
+    fn play_radio(&mut self, delta: f32) {
+        if let Some(radio) = &mut self.radio {
+            radio.play(delta);
+            let playing = radio.playing();
+            self.menu().show_radio(playing);
         }
     }
 
@@ -471,6 +520,7 @@ impl Race {
         self.menu().close();
         self.hud.set_visible(false);
         self.paused = false;
+        self.hush_radio(false);
         if let Some(mut stage) = self.stage.take() {
             stage.root.queue_free();
         }
@@ -740,6 +790,7 @@ impl Race {
 
     fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+        self.hush_radio(paused);
         self.hud.set_visible(!paused);
         if paused {
             if let Some(stage) = &mut self.stage {
@@ -750,6 +801,12 @@ impl Race {
             self.menu().open_paused(&name);
         } else {
             self.menu().close();
+        }
+    }
+
+    fn hush_radio(&mut self, hushed: bool) {
+        if let Some(radio) = &mut self.radio {
+            radio.hush(hushed);
         }
     }
 
@@ -864,99 +921,9 @@ impl Race {
             self.rig.follow(&mut self.camera, &shot, delta);
         }
     }
-
-    fn show_hud(&mut self) {
-        let size = self.hud.get_size();
-        let inset = side_inset(size);
-        let menu_open = self.menu().is_open();
-        let Some(stage) = &mut self.stage else {
-            return;
-        };
-        self.input.arrange(size, inset, stage.car.gearbox.is_some());
-        let lamps = match self.phase {
-            Phase::Countdown(left) => Some(Lamps::Counting(lamps_lit(left))),
-            Phase::Racing if stage.time < 1.0 => Some(Lamps::Go),
-            _ => None,
-        };
-        let message = if matches!(lamps, Some(Lamps::Go)) {
-            "Go!".into()
-        } else {
-            String::new()
-        };
-        let touch = self.input.touch && self.phase != Phase::Finished;
-        let buttons = if touch {
-            let layout = &self.input.layout;
-            layout
-                .iter()
-                .map(|spot| (*spot, self.input.is_touched(spot.button)))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let state = HudState {
-            visible: true,
-            notes: if menu_open {
-                Vec::new()
-            } else {
-                let ahead = stage.track.notes_ahead(stage.progress + 2.0, 418.0);
-                ahead.take(4).collect()
-            },
-            standing: stage.field.as_ref().map(|(field, _)| Standing {
-                place: stage.place,
-                lap: (stage.event.course.goes_round())
-                    .then(|| (stage.splits.0.len() as u32 + 1).min(LAPS)),
-                rivals: field.rivals.iter().map(|r| r.progress).collect(),
-            }),
-            progress: stage.progress,
-            start: stage.track.start,
-            finish: stage.track.finish,
-            time: stage.time,
-            best: stage.best.total(),
-            split: stage.split(),
-            speed_kmh: stage.car.speed() * 3.6,
-            gear: stage.car.gear,
-            revs: stage.car.rpm / stage.car.spec.redline,
-            by_hand: stage.car.gearbox.as_ref().map(ByHand::of),
-            damage: broken_parts(&stage.car.damage),
-            lamps,
-            message,
-            buttons,
-            sliders: touch.then_some([self.input.steer, self.input.pedal]),
-            inset,
-        };
-        self.hud.bind_mut().show(state);
-    }
 }
 
 /// Red lamps on with this many seconds to go.
 fn lamps_lit(left: f32) -> usize {
     (4.0 - left.ceil()).clamp(0.0, 3.0) as usize
-}
-
-/// Parts with damage worth mentioning.
-fn broken_parts(damage: &Damage) -> Vec<(&'static str, f32)> {
-    let wheels = [
-        "Front left wheel",
-        "Front right wheel",
-        "Rear left wheel",
-        "Rear right wheel",
-    ];
-    std::iter::once(("Engine", damage.engine))
-        .chain(wheels.into_iter().zip(damage.wheels))
-        .filter(|(_, share)| *share >= 0.05)
-        .collect()
-}
-
-/// Width lost to camera cut-outs on either side, in interface units.
-fn side_inset(size: Vector2) -> f32 {
-    if !Os::singleton().has_feature("mobile") {
-        return 0.0;
-    }
-    let display = DisplayServer::singleton();
-    let window = display.window_get_size();
-    let safe = display.get_display_safe_area();
-    let left = safe.position.x;
-    let right = window.x - (safe.position.x + safe.size.x);
-    let scale = size.x / (window.x.max(1) as f32);
-    (left.max(right).max(0) as f32 * scale).min(size.x * 0.1)
 }

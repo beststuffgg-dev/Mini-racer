@@ -1,10 +1,11 @@
-//! Shadows of the trees on the ground, worked out once for the whole stage.
+//! Shadows of trees, bushes and rocks on the ground, worked out once for the whole stage.
 //! Real shadows only reach a short way from the camera; this map shows where
 //! they will be beyond that, so that none appear out of nowhere.
 
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
-use crate::scenery::{TREE_VARIANTS, Tree};
+use crate::rock::Rock;
+use crate::scenery::{Scenery, Shrub, TREE_VARIANTS, Tree};
 use crate::texture::Image;
 use crate::track::Track;
 
@@ -51,6 +52,59 @@ impl Outline {
     }
 }
 
+/// Something that stands in the light.
+pub struct Caster<'a> {
+    foot: Vec3,
+    /// Half its width, and its height.
+    half: f32,
+    tall: f32,
+    /// Without one it is a solid half ball.
+    outline: Option<&'a Outline>,
+}
+
+impl<'a> Caster<'a> {
+    /// `outlines` holds every variant of every species, in order.
+    fn tree(tree: &Tree, outlines: &'a [Outline]) -> Caster<'a> {
+        let outline = &outlines[tree.species as usize * TREE_VARIANTS + tree.variant];
+        Caster {
+            foot: tree.plant.pos,
+            half: outline.extent.x * tree.plant.scale,
+            tall: outline.extent.y * tree.plant.scale,
+            outline: Some(outline),
+        }
+    }
+
+    /// Everything that is large enough for its shadow to be seen from afar.
+    pub fn all(scenery: &Scenery, outlines: &'a [Outline]) -> Vec<Caster<'a>> {
+        let lump = |foot: Vec3, half: f32, tall: f32| Caster {
+            foot,
+            half,
+            tall,
+            outline: None,
+        };
+        let trees = scenery.trees.iter().map(|t| Caster::tree(t, outlines));
+        let bushes = scenery
+            .shrubs
+            .iter()
+            .filter(|(kind, _)| *kind == Shrub::Bush)
+            .map(|(_, p)| lump(p.pos, 0.85 * p.scale, 0.95 * p.scale));
+        let rocks = scenery.rocks.iter().filter_map(|(kind, _, p)| match kind {
+            Rock::Boulder => Some(lump(p.pos, 0.6 * p.scale, 0.75 * p.scale)),
+            Rock::Slab => Some(lump(p.pos, 0.8 * p.scale, 0.4 * p.scale)),
+            Rock::Stones => None,
+        });
+        trees.chain(bushes).chain(rocks).collect()
+    }
+
+    /// How much light it stops: `across` runs from -1 to 1, `up` from 0 to 1.
+    fn stops(&self, across: f32, up: f32) -> f32 {
+        match self.outline {
+            Some(outline) => outline.at(across, up),
+            None => (2.5 - 2.5 * (across * across + up * up)).clamp(0.0, 0.85),
+        }
+    }
+}
+
 /// One byte for each square metre: 255 is in the sun.
 pub struct ShadeMap {
     pub corner: Vec2,
@@ -60,8 +114,7 @@ pub struct ShadeMap {
 }
 
 impl ShadeMap {
-    /// `outlines` holds every variant of every species, in order.
-    pub fn cast(track: &Track, trees: &[Tree], outlines: &[Outline], to_sun: Vec3) -> ShadeMap {
+    pub fn cast(track: &Track, casters: &[Caster], to_sun: Vec3) -> ShadeMap {
         let (low, high) = track.bounds();
         let corner = (low - REACH).floor();
         let size = (high + REACH - corner).ceil();
@@ -90,12 +143,9 @@ impl ShadeMap {
         let climb = to_sun.y / flat.length();
         let away = -flat.normalize();
         let side = away.perp();
-        for tree in trees {
-            let plant = tree.plant;
-            let outline = &outlines[tree.species as usize * TREE_VARIANTS + tree.variant];
-            let half = outline.extent.x * plant.scale;
-            let tall = outline.extent.y * plant.scale;
-            let root = plant.pos.xz();
+        for caster in casters {
+            let (half, tall) = (caster.half, caster.tall);
+            let root = caster.foot.xz();
             // Longer than on level ground, in case the land falls away.
             let tip = root + away * tall / climb * 1.3;
             let from = (root.min(tip) - half - corner).max(Vec2::ZERO);
@@ -108,10 +158,10 @@ impl ShadeMap {
                     if along < 0.0 || off.abs() >= 1.0 {
                         continue;
                     }
-                    // How high up the tree the light to this spot passes.
-                    let up = (ground_at(at) - plant.pos.y + along * climb) / tall;
+                    // How high up the light to this spot passes.
+                    let up = (ground_at(at) - caster.foot.y + along * climb) / tall;
                     if (0.0..1.0).contains(&up) {
-                        let left = ((1.0 - outline.at(off, up)) * 255.0) as u8;
+                        let left = ((1.0 - caster.stops(off, up)) * 255.0) as u8;
                         let spot = &mut light[z * width + x];
                         *spot = (*spot).min(left);
                     }
@@ -151,7 +201,7 @@ mod tests {
             extent: Vec2::new(2.0, 10.0),
         };
         let to_sun = Vec3::new(1.0, 1.0, 0.0).normalize();
-        let map = ShadeMap::cast(&track, &[tree], &[solid], to_sun);
+        let map = ShadeMap::cast(&track, &[Caster::tree(&tree, &[solid])], to_sun);
         let light = |x: f32| {
             let at = root.xz() + Vec2::new(x, 0.0) - map.corner;
             map.light[at.y as usize * map.width + at.x as usize]

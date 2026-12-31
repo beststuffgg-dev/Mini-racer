@@ -29,6 +29,7 @@ use crate::cockpit_view::CockpitView;
 use crate::convert::{self, add_surface, quaternion, vector};
 use crate::effects::{self, UNREFLECTED};
 use crate::finish::{self, Finish};
+use crate::radio;
 use crate::settings::Quality;
 
 const LOOSE_LIFETIME: f32 = 12.0;
@@ -223,6 +224,7 @@ impl CarView {
         let mut player = |samples: &[i16], repeat: bool| {
             let mut player = AudioStreamPlayer::new_alloc();
             player.set_stream(&convert::sound(samples, repeat));
+            player.set_bus(radio::CAR);
             player.set_volume_db(-60.0);
             player.set_autoplay(repeat);
             root.add_child(&player);

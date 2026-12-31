@@ -866,10 +866,18 @@ custom_minimum_size = Vector2(680, 0)
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Settings"]
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="UI/Menu/Settings/Items"]
+[node name="Top" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+
+[node name="Title" type="Label" parent="UI/Menu/Settings/Items/Top"]
+size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
 theme_override_font_sizes/font_size = 48
 text = "Settings"
+
+[node name="SettingsDone" type="Button" parent="UI/Menu/Settings/Items/Top"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(170, 0)
+text = "Done"
 
 [node name="QualitiesRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
 theme_override_constants/separation = 12
@@ -940,15 +948,136 @@ theme_type_variation = &"Choice"
 toggle_mode = true
 text = "On"
 
+[node name="RadioRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/RadioRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Radio"
+
+[node name="LastStation" type="Button" parent="UI/Menu/Settings/Items/RadioRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 0)
+text = "<"
+
+[node name="Now" type="VBoxContainer" parent="UI/Menu/Settings/Items/RadioRow"]
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = -4
+
+[node name="Station" type="Label" parent="UI/Menu/Settings/Items/RadioRow/Now"]
+unique_name_in_owner = true
+theme_override_colors/font_color = Color(1, 0.75, 0.3, 1)
+theme_override_font_sizes/font_size = 26
+horizontal_alignment = 1
+
+[node name="Song" type="Label" parent="UI/Menu/Settings/Items/RadioRow/Now"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+
+[node name="NextStation" type="Button" parent="UI/Menu/Settings/Items/RadioRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 0)
+text = ">"
+
+[node name="MusicRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/MusicRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Music"
+
+[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/MusicRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Music" type="HBoxContainer" parent="UI/Menu/Settings/Items/MusicRow/Groove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Off" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Off"
+
+[node name="Quiet" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Quiet"
+
+[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Medium"
+
+[node name="Loud" type="Button" parent="UI/Menu/Settings/Items/MusicRow/Groove/Music"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Loud"
+
+[node name="EffectsRow" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="UI/Menu/Settings/Items/EffectsRow"]
+custom_minimum_size = Vector2(150, 0)
+theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
+theme_override_font_sizes/font_size = 26
+text = "Car"
+
+[node name="Groove" type="PanelContainer" parent="UI/Menu/Settings/Items/EffectsRow"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choices"
+
+[node name="Effects" type="HBoxContainer" parent="UI/Menu/Settings/Items/EffectsRow/Groove"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Off" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Off"
+
+[node name="Quiet" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Quiet"
+
+[node name="Medium" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Medium"
+
+[node name="Loud" type="Button" parent="UI/Menu/Settings/Items/EffectsRow/Groove/Effects"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 6
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "Loud"
+
 [node name="SettingsNote" type="Label" parent="UI/Menu/Settings/Items"]
 unique_name_in_owner = true
 theme_override_colors/font_color = Color(0.76, 0.71, 0.63, 1)
 theme_override_font_sizes/font_size = 24
 autowrap_mode = 3
-
-[node name="SettingsDone" type="Button" parent="UI/Menu/Settings/Items"]
-unique_name_in_owner = true
-text = "Done"
 
 [node name="Paused" type="PanelContainer" parent="UI/Menu"]
 visible = false

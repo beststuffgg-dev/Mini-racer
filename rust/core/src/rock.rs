@@ -5,6 +5,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::mesh::Mesh;
 use crate::rng::Rng;
+use crate::tree::Detail;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Rock {
@@ -32,23 +33,28 @@ impl Rock {
 
 pub const VARIANTS: usize = 3;
 
-/// A rock of about one metre, with the ground at height 0.
-pub fn rock(kind: Rock, variant: usize) -> Mesh {
+/// A rock of about one metre, with the ground at height 0. From further away
+/// it is the same rock with fewer facets.
+pub fn rock(kind: Rock, variant: usize, detail: Detail) -> Mesh {
+    let fine = match detail {
+        Detail::Near => 2,
+        Detail::Middle => 0,
+    };
     let mut rng = Rng::stream(variant as u32 + 1, 0x80C4 + kind as u32);
     let mut mesh = Mesh::default();
     match kind {
         Rock::Boulder => {
             let size = Vec3::new(0.62, 0.55, 0.52);
-            lump(&mut mesh, &mut rng, Vec3::Y * 0.22, size, 2);
+            lump(&mut mesh, &mut rng, Vec3::Y * 0.22, size, fine);
             // A piece that broke off.
             let beside = Vec3::new(rng.range(0.5, 0.68), 0.06, rng.range(-0.3, 0.3));
-            lump(&mut mesh, &mut rng, beside, Vec3::splat(0.19), 1);
+            lump(&mut mesh, &mut rng, beside, Vec3::splat(0.19), fine / 2);
         }
         Rock::Slab => {
             let size = Vec3::new(0.95, 0.3, 0.55);
-            lump(&mut mesh, &mut rng, Vec3::Y * 0.08, size, 2);
+            lump(&mut mesh, &mut rng, Vec3::Y * 0.08, size, fine);
             let above = Vec3::new(rng.range(-0.3, 0.3), 0.24, 0.12);
-            lump(&mut mesh, &mut rng, above, size * 0.55, 1);
+            lump(&mut mesh, &mut rng, above, size * 0.55, fine / 2);
         }
         Rock::Stones => {
             for _ in 0..7 {

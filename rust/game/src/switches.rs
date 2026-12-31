@@ -25,6 +25,8 @@ pub struct Switches {
     pub look: f32,
     /// Start in the driver's seat.
     pub inside: bool,
+    /// Start with the view over the bonnet.
+    pub bonnet: bool,
     /// Raises the eye while looking that way.
     pub above: f32,
     pub course: Option<Course>,
@@ -51,6 +53,7 @@ impl Switches {
                 }
                 "--above" => switches.above = value.parse().unwrap_or(0.0),
                 "--inside" => switches.inside = true,
+                "--bonnet" => switches.bonnet = true,
                 "--stats" => switches.stats = true,
                 "--orbit" => switches.orbit = true,
                 "--touch" => switches.touch = true,
