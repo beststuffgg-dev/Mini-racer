@@ -476,7 +476,13 @@ pub(crate) fn cockpit(shape: &BodyShape, paint: &mut Mesh, glass: &mut Mesh, dar
         );
     }
     for side in [-1.0, 1.0] {
-        let leather = [0.16, 0.08, 0.05, 1.0];
+        let leather = match shape.drawing {
+            Some(plan) => {
+                let [r, g, b] = plan.inside.seat;
+                [r, g, b, 1.0]
+            }
+            None => [0.16, 0.08, 0.05, 1.0],
+        };
         let x = side * 0.34;
         dark.cuboid(
             Vec3::new(x, floor + 0.12, to - 0.5),
