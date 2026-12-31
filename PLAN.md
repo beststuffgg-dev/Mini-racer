@@ -1,4 +1,4 @@
-# Mini Racer: game plan
+# Roadway Racer: game plan
 
 Version 0.2, 31 December 2026. Numbers marked `[P]` are starting guesses to be tuned in playtests.
 
@@ -314,5 +314,4 @@ Done when: the medium tier holds its frame-rate target on your phone.
 
 - Is the art compromise in section 2 what you meant?
 - Which controller will you test with? (The test phone has a Tensor G6.)
-- Working title: keep "Mini Racer"?
 - Sound: original synthesised engine sounds, or CC0 recordings?

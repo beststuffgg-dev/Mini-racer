@@ -1,47 +1,54 @@
 # Draws the wordmark and the emblem that the icons are made from. Usage: python3 scripts/logo.py godot
+# Needs fonttools (pip install fonttools), which reads the letters' outlines.
 import sys
 from math import atan2, cos, dist, pi, radians, sin
+from pathlib import Path
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.ttLib import TTFont
 OUT=sys.argv[1]
 RUST,GOLD,CREAM,DARK='#b4501c','#f2a93b','#ffe9bd','#17120e'
-# Letters on a 100 high grid, stroke centre lines; (path, width).
-H=100
-R="M0 100V0H34A26 26 0 0 1 34 52H0M30 52L60 100"
-L={
-'M':("M0 100V0L38 52L76 0V100",76),
-'I':("M0 0V100",0),
-'N':("M0 100V0L60 100V0",60),
-'R':(R,60),
-'A':("M0 100V30A30 30 0 0 1 60 30V100M0 62H60",60),
-'C':("M62 0H32A32 32 0 0 0 0 32V68A32 32 0 0 0 32 100H62",62),
-'E':("M58 0H0V100H58M0 50H50",58),
-}
-def stripes(d,scale=1.0):
-    # wide to narrow: rust, gap, gold, gap, cream
-    w=[(30,RUST),(23,DARK),(18,GOLD),(9.5,DARK),(5,CREAM)]
-    return ''.join(f'<path d="{d}" stroke="{c}" stroke-width="{x*scale}"/>' for x,c in w)
-def word(text,x0=0):
-    x=x0; parts=[]
+FONT=TTFont(Path(__file__).parent/'fonts/Saira-BlackItalic.ttf')
+CAP,SLANT=100,.21           # height of a capital, and how far it leans per unit of height
+def word(text,x,y,colour):
+    """Capitals standing on y from x on; gives the SVG and where they end."""
+    glyphs,names=FONT.getGlyphSet(),FONT.getBestCmap()
+    k=CAP/FONT['OS/2'].sCapHeight
+    pen=SVGPathPen(glyphs,lambda v:f'{v:.1f}')
     for ch in text:
-        if ch==' ': x+=52; continue
-        d,w=L[ch]
-        parts.append((d,x)); x+=w+46
-    return parts,x-46
-parts,w=word("MINI RACER")
-pad=26
-body=''.join(f'<g transform="translate({x+pad} {pad})">{stripes(d)}</g>' for d,x in parts)
-W=w+2*pad; HH=H+2*pad
-open(OUT+'/logo.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{HH}" viewBox="0 0 {W} {HH}"><g fill="none" stroke-linejoin="round" stroke-linecap="butt">{body}</g></svg>\n')
-# The emblem: an 80s rally hatchback flying at you over a jump, seen from below its
-# front corner. One line starts just clear of the nose, runs all the way round,
-# turns into the front bumper and goes on over the near front wheel. The back of
-# the car hangs free inside it. The car is a simple 3D shape, drawn far to near;
-# every face is filled so that it hides what is behind it.
+        glyph=glyphs[names[ord(ch)]]
+        glyph.draw(TransformPen(pen,(k,0,0,-k,x,y))); x+=glyph.width*k
+    return f'<path fill="{colour}" d="{pen.getCommands()}"/>',x
+def wordmark():
+    """ROADWAY over RACER, with a road of three stripes running into the second word."""
+    first,right=word('ROADWAY',4,CAP+4,GOLD)
+    low=2*CAP+24
+    _,width=word('RACER',0,low,CREAM)
+    start=right-width-SLANT*(CAP+20)
+    second,_=word('RACER',start,low,CREAM)
+    road=''
+    for top,tall,colour in ((0,30,RUST),(40,24,GOLD),(74,26,CREAM)):
+        a,b=low-CAP+top,low-CAP+top+tall
+        lean=lambda y:SLANT*(low-y)
+        left,end=-22,start-10
+        road+=f'<path fill="{colour}" d="M{left+lean(a):.1f} {a}H{end+lean(a):.1f}L{end+lean(b):.1f} {b}H{left+lean(b):.1f}Z"/>'
+    w,h=right+14,low+4
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.0f}" height="{h}" viewBox="-24 0 {w+24:.0f} {h}">{first}{road}{second}</svg>\n'
+Path(OUT,'logo.svg').write_text(wordmark())
+# The emblem: a saloon flying at you over a jump, seen from below its front corner.
+# One line starts just clear of the nose, runs all the way round, turns into the
+# front bumper and goes on over the near front wheel. The car is line art
+# before a yellow sky, or a silhouette as white as the line. It is a simple 3D
+# shape, drawn far to near into a mask that says where the colour goes.
 WHITE='#ffffff'
-RING,LINE=5.2,4.1            # line widths: the ring with the bumper, and the rest
-YAW,PITCH,ROLL,BELOW,AWAY=41,6,-4,13,5   # how the car is held, and the camera
-WIDE,BASE,NOSE,BELT,ROOF=.86,.27,0.8,0.92,1.95   # half width, then heights
-FRONT,BACK=1.7,-1.54        # ends of the body; +z is ahead
-AXLES,TYRE,HUB_Y=(-1.02,.98),0.36,.17
+BLACK='#000000'
+DUSK,GLOW,HILL='#5a3a12','#a8691a','#3a240e'   # the sky from the top down, and the hills
+RING,LINE,THIN=5.2,3.4,2.2   # line widths: the ring with the bumper, the car, its details
+SOLID_EDGE,GAP=2.4,1.5         # in the solid version: rounding, and the space round the wheels
+YAW,PITCH,ROLL,BELOW,AWAY=52,5,-3,8,6.5   # how the car is held, and the camera
+WIDE,BASE,NOSE,BELT,ROOF=.86,.27,.80,.96,1.58   # half width, then heights
+FRONT,BACK=1.86,-2.18        # ends of the body; +z is ahead
+AXLES,TYRE,HUB_Y=(-1.38,1.12),0.36,.17
 LIP=.16                      # how far the bumper sticks out beyond the far side
 
 def axes():
@@ -77,7 +84,7 @@ def outline(points,closed=True,r=0):
     """An SVG path through page points, its corners rounded by about r."""
     d=[]
     for i,p in enumerate(points):
-        if not r or not closed and i in (0,len(points)-1): d.append('%.1f %.1f'%p); continue
+        if not r or not closed and i in (0,len(points)-1): d.append('%.2f %.2f'%p); continue
         before,after=points[i-1],points[(i+1)%len(points)]
         a,b=(towards(p,q,min(r,dist(p,q)*.45)) for q in (before,after))
         d.append('%.1f %.1fQ%.1f %.1f %.1f %.1f'%(*a,*p,*b))
@@ -88,42 +95,60 @@ def arch(z):
     """The front to back edge of the body over a wheel."""
     return [(WIDE+.03,HUB_Y+.06+TYRE*sin(k*pi/14),z+TYRE*cos(k*pi/14)) for k in range(1,14)]
 
-def car(place):
-    """The car's lines; `place` takes points of the car to the page."""
+def car(place,solid):
+    """The car for a mask, white where it shows: line art that hides what is
+    behind it, or a solid shape with only the wheels set apart."""
     out=[]
-    def draw(points,r,colour,fill,width,closed=True):
-        out.append(f'<path d="{outline(points,closed,r)}" stroke="{colour}" fill="{fill}" stroke-width="{width}"/>')
-    def face(points,r=2,colour=WHITE,fill=DARK,width=LINE): draw([place(p) for p in points],r,colour,fill,width)
-    def line(points): draw([place(p) for p in points],2,WHITE,'none',LINE,False)
-    def spot(points,colour): face(points,0,colour,colour,.5)
+    def draw(points,r,fill,stroke,width):
+        out.append(f'<path d="{outline(points,True,r)}" fill="{fill}" stroke="{stroke}" stroke-width="{width}"/>')
+    def face(points,r=1.5):
+        points=[place(p) for p in points]
+        draw(points,r,WHITE,WHITE,SOLID_EDGE) if solid else draw(points,r,BLACK,WHITE,LINE)
+    def detail(points,r=1,width=THIN):
+        if not solid: draw([place(p) for p in points],r,'none',WHITE,width)
+    def spot(points):
+        points=[place(p) for p in points]
+        if not solid: draw(points,0,WHITE,WHITE,.4)
     def wheel(x,z,tread):
-        draw(hull([place(p) for side in (x,x-tread) for p in circle(side,HUB_Y,z,TYRE)]),0,WHITE,DARK,LINE)
-        if tread: face(circle(x,HUB_Y,z,TYRE),0)
-    def hub(x,z): spot(circle(x,HUB_Y,z,TYRE*.38),WHITE)
-    W,pillar=WIDE,WIDE-.14
-    # Roof wing, then the cabin: windscreen, side glass and door pillar.
-    face([(W+.06,2.00,-1.3),(W+.06,2.07,-2.0),(-W,2.07,-2.0),(-W,2.00,-1.3)],1,GOLD,GOLD,2.4)
-    face([(W-.05,BELT,.8),(pillar,ROOF,0.3),(-pillar,ROOF,0.3),(-W+.05,BELT,.8)])
-    face([(W,BELT,.86),(pillar,ROOF,0.3),(pillar,ROOF,-1.4),(W,BELT,BACK)])
-    line([(W,BELT,-.42),(pillar,ROOF,-.42)])
+        tyre=hull([place(p) for side in (x,x-tread) for p in circle(side,HUB_Y,z,TYRE)])
+        if solid: draw(tyre,0,WHITE,BLACK,2*GAP); return
+        draw(tyre,0,BLACK,WHITE,LINE)
+        if tread: detail(circle(x,HUB_Y,z,TYRE),0)
+        spot(circle(x,HUB_Y,z,TYRE*.42))
+    W,top=WIDE,WIDE-.2
+    # The cabin: windscreen, then the side with its two windows.
+    face([(W-.04,BELT,.82),(top,ROOF,.1),(-top,ROOF,.1),(-W+.04,BELT,.82)])
+    def side(y,z): return (W+(top-W)*(y-BELT)/(ROOF-BELT),y,z)
+    face([side(BELT,.86),side(ROOF,.1),side(ROOF,-.72),side(BELT,-1.22)])
+    detail([side(BELT,-.34),side(ROOF,-.34)],0)
     # Under tray and the far front wheel, whose top the nose hides.
-    face([(W,BASE,FRONT),(-W,BASE,FRONT),(-W,BASE,-1.5),(W,BASE,-1.5)],width=0)
-    line([(-W,BASE,FRONT),(-W,BASE,-1.5),(W-.25,BASE,-1.5)])
-    wheel(-W+.12,AXLES[1],0); hub(-W+.12,AXLES[1])
+    face([(W,BASE,FRONT),(-W,BASE,FRONT),(-W,BASE,BACK+.2),(W,BASE,BACK+.2)])
+    wheel(-W+.12,AXLES[1],0)
     # Near wheels, and the side of the body cut out over them.
-    for z,tread in zip(AXLES,(.3,.26)): wheel(W+.03,z,tread)
+    for z in AXLES: wheel(W+.03,z,.28)
     rear,front=map(arch,AXLES)
-    face([(W,BASE,FRONT),(W,NOSE,FRONT-.05),(W,BELT,.8),(W,BELT,BACK),(W,.45,BACK+.06)]+rear[-3::-1]+front[::-1],1.6)
-    for z in AXLES: hub(W+.03,z)
-    # The nose with two pairs of lamps.
+    face([(W,BASE,FRONT),(W,NOSE,FRONT-.05),(W,BELT,.84),(W,BELT,-1.22),(W,BELT-.02,BACK),(W,.45,BACK+.04),(W,BASE,BACK+.2)]+rear[::-1]+front[::-1])
+    for z in (.62,-.34): detail([(W,BELT,z),(W,BASE+.03,z)],0)
+    # The nose with two pairs of round lamps.
     face([(W,BASE,FRONT),(W,NOSE,FRONT-.05),(-W,NOSE,FRONT-.05),(-W,BASE,FRONT)])
-    for x in (.58,.24,-.17,-.5): spot([(x+a,(BASE+NOSE)/2+.02+b-HUB_Y,FRONT) for _,b,a in circle(0,HUB_Y,0,.135)],GOLD)
+    for x in (.6,.27,-.27,-.6):
+        spot([(x+a,(BASE+NOSE)/2+.02+b-HUB_Y,FRONT) for _,b,a in circle(0,HUB_Y,0,.14)])
     return ''.join(out)
 
-def emblem(square=False,back='',scale=1.0):
+def view(half,corner):
+    """What shows inside the ring: a sky at dusk with a low sun, hills, and a road below."""
+    edge=f'<clipPath id="ring"><rect x="{-half}" y="{-half}" width="{2*half}" height="{2*half}" rx="{corner}"/></clipPath>'
+    bands=''.join(f'<rect x="-60" y="{y}" width="120" height="60" fill="{c}"/>' for y,c in ((-60,DUSK),(-24,'#7f5016'),(4,GLOW)))
+    sun=f'<circle cx="-14" cy="27" r="13" fill="#d08a26"/>'
+    hills=f'<path d="M-60 32L-40 24L-24 31L-6 26L14 33L34 25L60 33V60H-60Z" fill="{HILL}"/>'
+    ground=f'<rect x="-60" y="35" width="120" height="30" fill="{DARK}"/>'
+    dashes=''.join(f'<path d="M{x} 44H{x+15}L{x+12} 47.5H{x-3}Z" fill="#a8691a"/>' for x in (-42,-16,10,36))
+    return f'{edge}<g clip-path="url(#ring)">{bands}{sun}{hills}{ground}{dashes}</g>'
+
+def emblem(square=False,back='',scale=1.0,solid=False):
     half,corner=57,30
     gap,turn=9,8             # clear space over the nose; size of the bend into the bumper
-    size,tilt,joins=(26.2,radians(-16),-8) if square else (25.4,radians(-12),-10)
+    size,tilt,joins=(25.2,radians(-16),-8) if square else (24.8,radians(-13),-10)
     def flat(p):
         x,y=look(p)
         return (x*cos(tilt)-y*sin(tilt))*size,(x*sin(tilt)+y*cos(tilt))*size
@@ -150,8 +175,10 @@ def emblem(square=False,back='',scale=1.0):
     ring+='C%.1f %.1f %.1f %.1f %.1f %.1f'%(*bend,*towards(end,near,turn*.35),*bumper)
     ring+=outline([bumper,near,over[1]],False,3).replace('M','L',1)+''.join('L%.1f %.1f'%p for p in over[2:])
     ring=f'<path d="{ring}" fill="none" stroke="{WHITE}" stroke-width="{RING}"/>'
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="-64 -64 128 128">{back}'
-        f'<g transform="scale({scale})" stroke-linejoin="round" stroke-linecap="round">{car(place)}{ring}</g></svg>\n')
+    scene='' if solid else view(half,corner if square else half)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="-64 -64 128 128">{back}<g transform="scale({scale})">'
+        f'<mask id="lines" maskUnits="userSpaceOnUse" x="-64" y="-64" width="128" height="128"><g stroke-linejoin="round" stroke-linecap="round">{car(place,solid)}{ring}</g></mask>'
+        f'{scene}<rect x="-64" y="-64" width="128" height="128" fill="{WHITE if solid else GOLD}" mask="url(#lines)"/></g></svg>\n')
 SOLID=f'<rect x="-64" y="-64" width="128" height="128" fill="{DARK}"/>'
 def save(name,svg): open(f'{OUT}/{name}.svg','w').write(svg)
 save('emblem',emblem())
@@ -160,4 +187,5 @@ save('icon_square',emblem(True,SOLID))
 # Android shows the middle two thirds of these, in a shape the phone chooses.
 save('icon_foreground_circle',emblem(scale=0.68))
 save('icon_foreground_square',emblem(True,scale=0.6))
+save('silhouette',emblem(solid=True))
 save('icon_background',f'<svg xmlns="http://www.w3.org/2000/svg" width="432" height="432" viewBox="-64 -64 128 128">{SOLID}</svg>\n')

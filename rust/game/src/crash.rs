@@ -163,7 +163,7 @@ fn android_report() -> Option<String> {
     }
     let graphics = RenderingServer::singleton();
     Some(format!(
-        "Mini Racer {}, {} {}\n\n{}",
+        "Roadway Racer {}, {} {}\n\n{}",
         version(),
         graphics.get_video_adapter_name(),
         graphics.get_video_adapter_api_version(),

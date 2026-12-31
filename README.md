@@ -1,4 +1,4 @@
-# Mini Racer
+# Roadway Racer
 
 A street and rally racing game for Android and Windows, made with Godot 4.7 and Rust. The design and milestones are in [PLAN.md](PLAN.md).
 
@@ -45,8 +45,8 @@ The game accepts test switches after `--`, for example `godot --path godot -- --
 
 Test APKs are signed with Godot's local debug key. An APK built on another machine has a different key, so uninstall the old one before installing it.
 
-The game opens on its main menu, unless `--demo`, `--crash` or `--at` is given. The career is kept in `career.txt` in the game's own folder.
+The game opens on its main menu, unless `--demo`, `--crash` or `--at` is given. The career is kept in `career.txt` in the game's own folder. That folder and the Android package keep the old name, Mini Racer, so that updates find the saved career.
 
 ## Logo and icons
 
-`python3 scripts/logo.py godot` draws the wordmark, the emblem and the app icons. The emblem comes in a circle and a square version. Android uses the circle; to use the square there, change `circle` to `square` in the two `launcher_icons` lines of `godot/export_presets.cfg`. Two pictures are made from these by hand: `splash.png` (emblem above wordmark, because the splash screen cannot show SVG) and `icon_monochrome.png` (the circle foreground with brightness as opacity, for themed icons).
+`python3 scripts/logo.py godot` draws the wordmark, the emblem and the app icons (it needs `pip install fonttools`). The letters are Saira, Black Italic, kept in `scripts/fonts` with its licence; only their outlines go into the game. The emblem comes in a circle and a square version. Android uses the circle; to use the square there, change `circle` to `square` in the two `launcher_icons` lines of `godot/export_presets.cfg`. Two pictures are made from these by hand: `splash.png` (emblem above wordmark, because the splash screen cannot show SVG) and `icon_monochrome.png` (from `silhouette.svg`, the all-white version, for themed icons).

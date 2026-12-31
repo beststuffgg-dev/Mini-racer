@@ -81,7 +81,7 @@ anchor_bottom = 1.0
 theme_override_constants/separation = 12
 
 [node name="Logo" type="TextureRect" parent="UI/Loading/Centre/Items"]
-custom_minimum_size = Vector2(420, 72)
+custom_minimum_size = Vector2(420, 112)
 texture = ExtResource("logo")
 expand_mode = 1
 stretch_mode = 5
