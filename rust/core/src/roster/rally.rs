@@ -34,24 +34,74 @@ const STEEL: Finish = Finish::Plain([0.3, 0.3, 0.31]);
 type Fit = (Part, Detail);
 
 const fn plate(part: Part, view: View, outline: Line, raise: f32, finish: Finish) -> Fit {
-    (part, Detail::Plate { view, outline, raise, finish })
+    (
+        part,
+        Detail::Plate {
+            view,
+            outline,
+            raise,
+            finish,
+        },
+    )
 }
 
 /// A round lamp or cap that faces straight out.
-const fn round(part: Part, view: View, at: (f32, f32), radius: f32, raise: f32, finish: Finish, rim: Finish) -> Fit {
-    (part, Detail::Round { view, at, radius, raise, turned: 0.0, finish, rim })
+const fn round(
+    part: Part,
+    view: View,
+    at: (f32, f32),
+    radius: f32,
+    raise: f32,
+    finish: Finish,
+    rim: Finish,
+) -> Fit {
+    (
+        part,
+        Detail::Round {
+            view,
+            at,
+            radius,
+            raise,
+            turned: 0.0,
+            finish,
+            rim,
+        },
+    )
 }
 
 const fn slab(part: Part, outline: Line, across: (f32, f32), finish: Finish) -> Fit {
-    (part, Detail::Slab { outline, across, finish })
+    (
+        part,
+        Detail::Slab {
+            outline,
+            across,
+            finish,
+        },
+    )
 }
 
 const fn bumper(part: Part, view: View, profile: Line, wrap: f32, finish: Finish) -> Fit {
-    (part, Detail::Bumper { view, profile, wrap, finish })
+    (
+        part,
+        Detail::Bumper {
+            view,
+            profile,
+            wrap,
+            finish,
+        },
+    )
 }
 
 const fn drum(part: Part, from: [f32; 3], to: [f32; 3], radius: f32, finish: Finish) -> Fit {
-    (part, Detail::Drum { from, to, radius, finish })
+    (
+        part,
+        Detail::Drum {
+            from,
+            to,
+            radius,
+            finish,
+        },
+    )
 }
 
 const fn row(part: Part, count: u8, step: [f32; 3], of: &'static Detail) -> Fit {
@@ -61,18 +111,38 @@ const fn row(part: Part, count: u8, step: [f32; 3], of: &'static Detail) -> Fit 
 /// The housing of an extra lamp, with its glass at `at`.
 const fn case(at: [f32; 3], radius: f32) -> Fit {
     let [x, y, z] = at;
-    drum(Part::LampPod, [x, y, z + 0.1], [x, y, z + 0.008], radius, Finish::Black)
+    drum(
+        Part::LampPod,
+        [x, y, z + 0.1],
+        [x, y, z + 0.008],
+        radius,
+        Finish::Black,
+    )
 }
 
 /// The glass of that lamp.
 const fn beam(at: [f32; 3], radius: f32) -> Fit {
     let [x, y, z] = at;
-    drum(Part::LampPod, [x, y, z + 0.009], [x, y, z], radius * 0.88, Finish::HeadLamp)
+    drum(
+        Part::LampPod,
+        [x, y, z + 0.009],
+        [x, y, z],
+        radius * 0.88,
+        Finish::HeadLamp,
+    )
 }
 
 /// A flap behind a wheel.
 const fn flap(across: f32, along: f32, finish: Finish) -> Fit {
-    (Part::Shell, Detail::Block { at: [across, 0.25, along], size: [0.22, 0.26, 0.015], tip: 0.12, finish })
+    (
+        Part::Shell,
+        Detail::Block {
+            at: [across, 0.25, along],
+            size: [0.22, 0.26, 0.015],
+            tip: 0.12,
+            finish,
+        },
+    )
 }
 
 /// After the Ford Escort RS1800 (second generation) in works form.

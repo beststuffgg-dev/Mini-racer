@@ -19,7 +19,7 @@ pub(super) const CARS: [Car; 10] = [
     built("tansy", "Tansy", Class::Hatchback, &TANSY,
         Drive { mass: 540.0, horsepower: 90.0, redline: 6000.0, pull: Pull::Low, front: 0.0, grip: 1.38, slip: 1.3, drag: 0.56, top: 165.0, ..HATCH_DRIVE }),
     built("jolt", "Jolt", Class::Hatchback, &JOLT,
-        Drive { mass: 1520.0, horsepower: 205.0, redline: 6400.0, pull: Pull::Low, front: 0.0, grip: 1.42, slip: 1.6, top: 205.0, ..HATCH_DRIVE }),
+        Drive { mass: 1520.0, horsepower: 205.0, redline: 6400.0, pull: Pull::Low, front: 0.0, grip: 1.42, slip: 1.6, top: 205.0, voice: EngineVoice::ELECTRIC, ..HATCH_DRIVE }),
     built("thimble", "Thimble Turbo", Class::Hatchback, &THIMBLE,
         Drive { mass: 970.0, horsepower: 200.0, redline: 6600.0, front: 0.0, grip: 1.46, slip: 1.4, top: 220.0, ..HATCH_DRIVE }),
     built("marten", "Marten S", Class::Hatchback, &MARTEN,

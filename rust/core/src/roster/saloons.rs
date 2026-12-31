@@ -47,7 +47,12 @@ const fn rect(left: f32, low: f32, right: f32, high: f32) -> [(f32, f32); 4] {
 }
 
 const fn plate(view: View, outline: Line, raise: f32, finish: Finish) -> Detail {
-    Detail::Plate { view, outline, raise, finish }
+    Detail::Plate {
+        view,
+        outline,
+        raise,
+        finish,
+    }
 }
 
 /// Plates as seen from ahead, from behind, from the side and from above.
@@ -68,16 +73,40 @@ const fn top(outline: Line, raise: f32, finish: Finish) -> Detail {
 }
 
 /// A round lamp that faces straight ahead or back.
-const fn lamp(view: View, at: (f32, f32), radius: f32, raise: f32, finish: Finish, rim: Finish) -> Detail {
-    Detail::Round { view, at, radius, raise, turned: 0.0, finish, rim }
+const fn lamp(
+    view: View,
+    at: (f32, f32),
+    radius: f32,
+    raise: f32,
+    finish: Finish,
+    rim: Finish,
+) -> Detail {
+    Detail::Round {
+        view,
+        at,
+        radius,
+        raise,
+        turned: 0.0,
+        finish,
+        rim,
+    }
 }
 
 const fn bumper(view: View, profile: Line, wrap: f32, finish: Finish) -> Detail {
-    Detail::Bumper { view, profile, wrap, finish }
+    Detail::Bumper {
+        view,
+        profile,
+        wrap,
+        finish,
+    }
 }
 
 const fn slab(outline: Line, across: (f32, f32), finish: Finish) -> Detail {
-    Detail::Slab { outline, across, finish }
+    Detail::Slab {
+        outline,
+        across,
+        finish,
+    }
 }
 
 const fn row(count: u8, step: [f32; 3], of: &'static Detail) -> Detail {
@@ -88,8 +117,14 @@ const fn row(count: u8, step: [f32; 3], of: &'static Detail) -> Detail {
 const fn disc(x: f32, y: f32, radius: f32) -> [(f32, f32); 8] {
     let (far, near) = (radius * 0.92, radius * 0.38);
     [
-        (x - near, y - far), (x + near, y - far), (x + far, y - near), (x + far, y + near),
-        (x + near, y + far), (x - near, y + far), (x - far, y + near), (x - far, y - near),
+        (x - near, y - far),
+        (x + near, y - far),
+        (x + far, y - near),
+        (x + far, y + near),
+        (x + near, y + far),
+        (x - near, y + far),
+        (x - far, y + near),
+        (x - far, y - near),
     ]
 }
 

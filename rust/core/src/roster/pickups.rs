@@ -35,52 +35,162 @@ pub(super) const CARS: [Car; 10] = [
 
 macro_rules! rect {
     ($left:expr, $low:expr, $right:expr, $high:expr) => {
-        &[($left, $low), ($right, $low), ($right, $high), ($left, $high)]
+        &[
+            ($left, $low),
+            ($right, $low),
+            ($right, $high),
+            ($left, $high),
+        ]
     };
 }
 
 macro_rules! row {
     ($count:expr, $step:expr, $first:expr) => {
-        ($first.0, Detail::Row { count: $count, step: $step, of: &$first.1 })
+        (
+            $first.0,
+            Detail::Row {
+                count: $count,
+                step: $step,
+                of: &$first.1,
+            },
+        )
     };
 }
 
-const fn plate(part: Part, view: View, outline: Line, raise: f32, finish: Finish) -> (Part, Detail) {
-    (part, Detail::Plate { view, outline, raise, finish })
+const fn plate(
+    part: Part,
+    view: View,
+    outline: Line,
+    raise: f32,
+    finish: Finish,
+) -> (Part, Detail) {
+    (
+        part,
+        Detail::Plate {
+            view,
+            outline,
+            raise,
+            finish,
+        },
+    )
 }
 
-const fn round(part: Part, view: View, at: (f32, f32), radius: f32, raise: f32, finish: Finish, rim: Finish) -> (Part, Detail) {
-    (part, Detail::Round { view, at, radius, raise, turned: 0.0, finish, rim })
+const fn round(
+    part: Part,
+    view: View,
+    at: (f32, f32),
+    radius: f32,
+    raise: f32,
+    finish: Finish,
+    rim: Finish,
+) -> (Part, Detail) {
+    (
+        part,
+        Detail::Round {
+            view,
+            at,
+            radius,
+            raise,
+            turned: 0.0,
+            finish,
+            rim,
+        },
+    )
 }
 
 const fn slab(part: Part, outline: Line, across: (f32, f32), finish: Finish) -> (Part, Detail) {
-    (part, Detail::Slab { outline, across, finish })
+    (
+        part,
+        Detail::Slab {
+            outline,
+            across,
+            finish,
+        },
+    )
 }
 
 const fn band(part: Part, view: View, profile: Line, wrap: f32, finish: Finish) -> (Part, Detail) {
-    (part, Detail::Bumper { view, profile, wrap, finish })
+    (
+        part,
+        Detail::Bumper {
+            view,
+            profile,
+            wrap,
+            finish,
+        },
+    )
 }
 
-const fn block(part: Part, at: [f32; 3], size: [f32; 3], tip: f32, finish: Finish) -> (Part, Detail) {
-    (part, Detail::Block { at, size, tip, finish })
+const fn block(
+    part: Part,
+    at: [f32; 3],
+    size: [f32; 3],
+    tip: f32,
+    finish: Finish,
+) -> (Part, Detail) {
+    (
+        part,
+        Detail::Block {
+            at,
+            size,
+            tip,
+            finish,
+        },
+    )
 }
 
-const fn tube(part: Part, path: &'static [[f32; 3]], radius: f32, finish: Finish) -> (Part, Detail) {
-    (part, Detail::Tube { path, radius, finish })
+const fn tube(
+    part: Part,
+    path: &'static [[f32; 3]],
+    radius: f32,
+    finish: Finish,
+) -> (Part, Detail) {
+    (
+        part,
+        Detail::Tube {
+            path,
+            radius,
+            finish,
+        },
+    )
 }
 
-const fn drum(part: Part, from: [f32; 3], to: [f32; 3], radius: f32, finish: Finish) -> (Part, Detail) {
-    (part, Detail::Drum { from, to, radius, finish })
+const fn drum(
+    part: Part,
+    from: [f32; 3],
+    to: [f32; 3],
+    radius: f32,
+    finish: Finish,
+) -> (Part, Detail) {
+    (
+        part,
+        Detail::Drum {
+            from,
+            to,
+            radius,
+            finish,
+        },
+    )
 }
 
 /// A solid axle between the wheels.
 const fn axle(along: f32, height: f32, half: f32) -> (Part, Detail) {
-    drum(Shell, [-half, height, along], [half, height, along], 0.055, Black)
+    drum(
+        Shell,
+        [-half, height, along],
+        [half, height, along],
+        0.055,
+        Black,
+    )
 }
 
 /// A band of paint along the sides.
 const fn painted(view: View, outline: Line, colour: [f32; 3]) -> Decal {
-    Decal { view, outline, colour }
+    Decal {
+        view,
+        outline,
+        colour,
+    }
 }
 
 const AMBER: Finish = Finish::Plain([0.8, 0.33, 0.03]);
