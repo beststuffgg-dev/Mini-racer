@@ -79,7 +79,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 
 [node name="Items" type="VBoxContainer" parent="UI/Loading/Centre"]
-theme_override_constants/separation = 12
+theme_override_constants/separation = 6
 
 [node name="Logo" type="TextureRect" parent="UI/Loading/Centre/Items"]
 custom_minimum_size = Vector2(420, 112)
@@ -89,7 +89,7 @@ stretch_mode = 5
 
 [node name="Road" type="Loading" parent="UI/Loading/Centre/Items"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(900, 250)
+custom_minimum_size = Vector2(900, 225)
 
 [node name="LoadingName" type="Label" parent="UI/Loading/Centre/Items"]
 unique_name_in_owner = true
@@ -99,6 +99,7 @@ theme_override_font_sizes/font_size = 48
 
 [node name="LoadingAbout" type="Label" parent="UI/Loading/Centre/Items"]
 unique_name_in_owner = true
+autowrap_mode = 3
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 26
 
@@ -428,6 +429,7 @@ size_flags_vertical = 3
 theme_override_constants/separation = 16
 
 [node name="Upper" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerKinds"]
+custom_minimum_size = Vector2(0, 165)
 size_flags_vertical = 3
 theme_override_constants/separation = 16
 
@@ -444,6 +446,7 @@ size_flags_horizontal = 3
 theme_type_variation = &"Card"
 
 [node name="Lower" type="HBoxContainer" parent="UI/Menu/Career/Items/CareerKinds"]
+custom_minimum_size = Vector2(0, 165)
 size_flags_vertical = 3
 theme_override_constants/separation = 16
 
@@ -483,6 +486,7 @@ text = "Back"
 
 [node name="CareerSeasons" type="HBoxContainer" parent="UI/Menu/Events/Items"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 220)
 size_flags_vertical = 3
 theme_override_constants/separation = 16
 
@@ -584,6 +588,7 @@ text = "Back"
 
 [node name="CarsPlaces" type="HBoxContainer" parent="UI/Menu/Cars/Items"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 300)
 size_flags_vertical = 3
 theme_override_constants/separation = 16
 
@@ -965,49 +970,49 @@ text = "Buy"
 
 [node name="Settings" type="PanelContainer" parent="UI/Menu"]
 visible = false
-custom_minimum_size = Vector2(740, 0)
+custom_minimum_size = Vector2(860, 0)
 
 [node name="Items" type="VBoxContainer" parent="UI/Menu/Settings"]
 theme_override_constants/separation = 12
 
 [node name="Top" type="HBoxContainer" parent="UI/Menu/Settings/Items"]
+theme_override_constants/separation = 18
 
 [node name="Title" type="Label" parent="UI/Menu/Settings/Items/Top"]
-size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.91, 0.74, 1)
 theme_override_font_sizes/font_size = 48
 text = "Settings"
 
-[node name="SettingsDone" type="Button" parent="UI/Menu/Settings/Items/Top"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(170, 0)
-text = "Done"
-
-[node name="SettingsTabsGroove" type="PanelContainer" parent="UI/Menu/Settings/Items"]
+[node name="SettingsTabsGroove" type="PanelContainer" parent="UI/Menu/Settings/Items/Top"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choices"
 
-[node name="SettingsTabs" type="HBoxContainer" parent="UI/Menu/Settings/Items/SettingsTabsGroove"]
+[node name="SettingsTabs" type="HBoxContainer" parent="UI/Menu/Settings/Items/Top/SettingsTabsGroove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
 
-[node name="Picture" type="Button" parent="UI/Menu/Settings/Items/SettingsTabsGroove/SettingsTabs"]
+[node name="Picture" type="Button" parent="UI/Menu/Settings/Items/Top/SettingsTabsGroove/SettingsTabs"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Picture"
 
-[node name="Sound" type="Button" parent="UI/Menu/Settings/Items/SettingsTabsGroove/SettingsTabs"]
+[node name="Sound" type="Button" parent="UI/Menu/Settings/Items/Top/SettingsTabsGroove/SettingsTabs"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Sound"
 
-[node name="Controls" type="Button" parent="UI/Menu/Settings/Items/SettingsTabsGroove/SettingsTabs"]
+[node name="Controls" type="Button" parent="UI/Menu/Settings/Items/Top/SettingsTabsGroove/SettingsTabs"]
 size_flags_horizontal = 3
 theme_type_variation = &"Choice"
 toggle_mode = true
 text = "Controls"
+
+[node name="SettingsDone" type="Button" parent="UI/Menu/Settings/Items/Top"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(170, 0)
+text = "Done"
 
 [node name="PictureRows" type="VBoxContainer" parent="UI/Menu/Settings/Items"]
 unique_name_in_owner = true
@@ -1140,6 +1145,12 @@ theme_type_variation = &"Choices"
 [node name="UiScales" type="HBoxContainer" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove"]
 unique_name_in_owner = true
 theme_override_constants/separation = 4
+
+[node name="Tiny" type="Button" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove/UiScales"]
+size_flags_horizontal = 3
+theme_type_variation = &"Choice"
+toggle_mode = true
+text = "50%"
 
 [node name="Small" type="Button" parent="UI/Menu/Settings/Items/PictureRows/UiScaleRow/UiScalesGroove/UiScales"]
 size_flags_horizontal = 3

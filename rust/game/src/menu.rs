@@ -1,8 +1,9 @@
 //! The pages shown while nobody drives: the main menu, its settings, and what
 //! covers a paused or finished race.
 
+use godot::classes::base_button::ActionMode;
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, Control, DisplayServer, GridContainer, Label, LineEdit};
+use godot::classes::{Button, ButtonGroup, Control, DisplayServer, GridContainer, Label, LineEdit};
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use racer_core::garage::Model;
@@ -112,15 +113,6 @@ pub enum Page {
     Settings,
     Paused,
     Results,
-}
-
-impl Page {
-    pub fn fills_the_screen(self) -> bool {
-        matches!(
-            self,
-            Page::Career | Page::Events | Page::Cars | Page::Garage | Page::Shop
-        )
-    }
 }
 
 impl Page {
@@ -310,16 +302,11 @@ impl Menu {
         self.is_open().then_some(self.page)
     }
 
-    /// Whether the open page has all the room it needs on a screen this big.
-    pub fn fits(&self, screen: Vector2) -> bool {
-        let needed = self.root.get_combined_minimum_size();
-        needed.x <= screen.x && needed.y <= screen.y
-    }
-
-    pub fn reveal(&mut self, seen: bool) {
-        let alpha = if seen { 1.0 } else { 0.0 };
-        self.root
-            .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, alpha));
+    /// How much of the open page a screen this big has room for; 1 or more if
+    /// it fits.
+    pub fn room(&self, screen: Vector2) -> f32 {
+        let share = screen / self.root.get_combined_minimum_size();
+        share.x.min(share.y)
     }
 
     pub fn close(&mut self) {
@@ -577,11 +564,20 @@ pub fn row<T: Copy>(
         .type_("Button")
         .done();
     assert_eq!(nodes.len(), values.len(), "buttons in {name}");
+    // Lighting one puts the others out.
+    let group = ButtonGroup::new_gd();
     values
         .iter()
         .zip(nodes.iter_shared())
         .map(|(value, node)| {
-            let button = node.cast::<Button>();
+            let mut button = node.cast::<Button>();
+            if button.is_toggle_mode() {
+                button.set_button_group(&group);
+            }
+            if button.get_theme_type_variation().to_string() == "Choice" {
+                // Otherwise both the old and the new one are lit while held.
+                button.set_action_mode(ActionMode::PRESS);
+            }
             connect(&button, choice(*value));
             (*value, button)
         })
